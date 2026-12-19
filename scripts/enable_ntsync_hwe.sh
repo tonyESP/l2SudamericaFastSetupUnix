@@ -87,7 +87,7 @@ log_info "Configurando carga automática del módulo ntsync..."
 echo "ntsync" | sudo tee /etc/modules-load.d/ntsync.conf >/dev/null
 sudo modprobe ntsync 2>/dev/null || true
 
-NEW_KERNEL="$(dpkg-query -W -f='${Package}\n' 'linux-image-*-generic' 2>/dev/null | sed 's/^linux-image-//' | sort -V | tail -n 1 || true)"
+NEW_KERNEL="$(dpkg-query -W -f='${Status}\t${Package}\n' 'linux-image-*-generic' 2>/dev/null | awk '$1=="install" && $3=="installed" {print $4}' | sed -E 's/^linux-image-(unsigned-)?//' | sort -Vu | tail -n 1 || true)"
 echo ""
 log_info "Validando compilación DKMS para el nuevo kernel (${NEW_KERNEL:-desconocido})..."
 DKMS_OUT="$(dkms status 2>/dev/null || true)"
