@@ -67,10 +67,12 @@ Si eres un modelo de IA (Antigravity, Cursor, Claude Code, Windsurf, Copilot, et
 ### B. Comandos de Control Diario
 - **Lanzar cliente Juego Diario (Remaster 60 FPS)**:
   `./scripts/l2_ctl.sh run l2suda-optimizado`
-- **Lanzar con Frame Generation (`lsfg-vk` + WoW64 puro + `fifo` pacing)**:
+- **Lanzar con Frame Generation (`lsfg-vk` + WoW64 puro + `fifo`/`vsync` pacing)**:
   `./scripts/l2_ctl.sh run l2suda-optimizado-plus --lsfg`
-- **Instalar / auditar stack moderno (DXVK `v3.2.1`, `NTSYNC`, `MangoHud v0.8.4`, `vkBasalt 64-bit`, `lsfg-vk`, pantalla)**:
-  `./scripts/setup_dxvk.sh --force` | `./scripts/enable_ntsync_hwe.sh --dry-run` | `./scripts/setup_mangohud.sh` | `./scripts/setup_vkbasalt.sh` | `./scripts/setup_lsfg.sh` | `./scripts/adapt_display.py --detect-only` (ver [`docs/MODERN_STACK_GUIDE.md`](docs/MODERN_STACK_GUIDE.md))
+- **Lanzar en modo PvP/Olimpiadas con NVIDIA Reflex experimental (opt-in, sin `--lsfg`)**:
+  `./scripts/l2_ctl.sh run l2suda-optimizado --reflex` (o `L2_NV_REFLEX=1`)
+- **Instalar / auditar stack moderno (DXVK `v3.2.1`, `NTSYNC`, `sched_ext`, `sysctl`, `MangoHud v0.8.4`, `vkBasalt 64-bit`, `lsfg-vk v1/v2`, pantalla)**:
+  `./scripts/setup_dxvk.sh --force` | `./scripts/enable_ntsync_hwe.sh --dry-run` | `./scripts/setup_scx.sh --dry-run` | `./scripts/setup_sys_tuning.sh --dry-run` | `./scripts/setup_mangohud.sh` | `./scripts/setup_vkbasalt.sh` | `./scripts/setup_lsfg.sh [--v1|--v2]` | `./scripts/adapt_display.py --detect-only` (ver [`docs/MODERN_STACK_GUIDE.md`](docs/MODERN_STACK_GUIDE.md))
 - **Lanzar cliente Asedios / Mass PvP (Ultra-FPS)**:
   `./scripts/l2_ctl.sh run l2suda-asedio`
 - **Auditar parches oficiales sin modificar disco**:
@@ -103,7 +105,7 @@ Si eres un modelo de IA (Antigravity, Cursor, Claude Code, Windsurf, Copilot, et
 
 ## 4. MATRIZ DE SERVIDORES Y PERFILES (`config/servers.json`)
 
-- `l2suda-optimizado`: Perfil diario con DXVK (`d3d9.maxFrameRate=60`, `AF 16x`, `LOD -0.25`), vkBasalt (`SMAA+Tonemap+Vibrance+Curves+CAS`), y rango de visión expandido (`Pawn=6.0`, `StaticMesh=8.0`). Primario de actualización (`updater.primary: true`).
+- `l2suda-optimizado`: Perfil diario con DXVK (`d3d9.maxFrameRate=60`, `AF 16x`, `LOD -0.25`), vkBasalt (`SMAA+Deband+Tonemap+Vibrance+Curves+CAS`), y rango de visión expandido (`Pawn=6.0`, `StaticMesh=8.0`). Primario de actualización (`updater.primary: true`).
 - `l2suda-optimizado-plus`: Perfil diario con QoL ético (mapas de Catacumbas/Necrópolis en `L2Font-e.utx` y mejoras de visibilidad) + `vkBasalt` 32/64-bit (pre-LSFG en `--lsfg`). Se espeja automáticamente en `update` preservando `preserve_files`.
 - `l2suda-asedio`: Perfil Ultra-FPS para Mass PvP sin vkBasalt, sombras ni post-procesado (`Pawn=3.0`, `SkipAnim=1`, `ModelDetail=1`). Espejado automáticamente en `update`.
 - `l2sudamerica-interlude`: Perfil fallback bajo WineD3D clásico sin Vulkan. Espejado automáticamente en `update`.

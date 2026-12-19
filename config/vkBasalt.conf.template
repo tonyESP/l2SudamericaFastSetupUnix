@@ -1,6 +1,6 @@
 # vkBasalt Remaster Extreme Profile for Lineage 2 Interlude (l2sudamerica-lab / optimized)
 # Toggle all effects on/off live in-game with Home key
-effects = smaa:tonemap:vibrance:curves:cas
+effects = smaa:deband:tonemap:vibrance:curves:cas
 
 reshadeTexturePath = "/mnt/disk4u/L2/tools/vkbasalt/reshade-shaders/Textures"
 reshadeIncludePath = "/mnt/disk4u/L2/tools/vkbasalt/reshade-shaders/Shaders"
@@ -20,6 +20,13 @@ Defog = 0.0
 # Balanced color & contrast
 Vibrance = 0.34
 Contrast = 0.32
+
+# Built-in SPIR-V deband (runs before tonemap/curves to eliminate 8-bit sky/fog banding without softening UI text)
+debandAvgdiff = 2.4
+debandMaxdiff = 5.0
+debandMiddiff = 2.2
+debandRange = 14.0
+debandIterations = 3
 
 # Built-in CAS + SMAA (0.45 avoids texel grid/trama on 2006 textures)
 casSharpness = 0.45

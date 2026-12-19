@@ -10,7 +10,10 @@ Guía técnica completa para reproducir **exactamente** en cualquier equipo Linu
 |---|---|---|---|
 | Traducción D3D9 → Vulkan | **DXVK `v3.2.1`** (32-bit) | Estabilidad D3D9, `VK_EXT_present_timing`, sin `openvr_api_dxvk.dll` | Por defecto en perfiles Vulkan |
 | Sincronización NT en Kernel | **`NTSYNC` (`/dev/ntsync`)** + Wine `11.22` | Elimina round-trips IPC de `wineserver` en UE 2.5 CPU-bound | Automático con kernel `>= 6.14` |
-| Frame Generation (opt-in) | **`lsfg-vk` `v1.0.0`** + **Wine `11.22` Pure WoW64** | Duplica fluidez visual en zonas CPU-bound (Giran, Asedios) con `fifo` pacing | Bajo demanda (`--lsfg` / `L2_LSFG=1`) |
+| Frame Generation (opt-in) | **`lsfg-vk` `v1.0.0` / `v2.0.0`** + **Wine `11.22` Pure WoW64** | Duplica fluidez visual en zonas CPU-bound (Giran, Asedios) con `fifo`/`vsync` pacing | Bajo demanda (`--lsfg` / `L2_LSFG=1`) |
+| CPU Scheduler (`sched_ext`) | **`scx_bpfland` / `scx_lavd`** (kernel `>= 6.12`) | Mejora `1% / 0.1% lows` en Giran y Asedios | Opcional (`./scripts/setup_scx.sh`) |
+| Perfil Sysctl TCP/VM | **`BBR + FQ + slow_start_after_idle=0 + max_map_count`** | Evita reset de ventana TCP y amplia mapas de memoria | Opcional y reversible (`./scripts/setup_sys_tuning.sh`) |
+| Baja latencia DXVK (opt-in) | **`VK_NV_low_latency2` (`--reflex` / `L2_NV_REFLEX=1`)** | A/B experimental para PvP/Olimpiadas **sin `--lsfg`** | Desactivado por defecto |
 
 > Todas las piezas operan **fuera** del cliente: nunca se modifican `L2.exe`, `l2.ini`, `.utx` ni `CliExt.dll`.
 
@@ -186,6 +189,25 @@ python3 -m unittest discover -s tests -p "test_*.py" -v
 ```
 
 ### Notas adicionales conocidas
+- **`vkBasalt` con `deband` SPIR-V nativo**: `config/vkBasalt.conf.template` usa `effects = smaa:deband:tonemap:vibrance:curves:cas` (`debandAvgdiff = 2.4`, `debandMaxdiff = 5.0`, `debandMiddiff = 2.2`, `debandRange = 14.0`, `debandIterations = 3`) para eliminar el *banding* de 8 bits en cielos/niebla **antes** de `tonemap`/`curves`/`cas` sin suavizar texto de UI.
+- **Soporte dual `lsfg-vk` (`--v1` / `--v2`)**: `./scripts/setup_lsfg.sh --v2` instala `lsfg-vk v2.0.0` (pipeline *bindless*, ~70% menos VRAM, `allow_fp16`, `conf.toml`, `lsfg-vk-cli`, manifiesto `DISABLE_LSFGVK=1`), y `--v1` restaura `v1.0.0` de forma atómica sin manifiestos duplicados. **Nota importante**: `v2.0.0` exige la rama beta **`lsfg-vk`** de *Lossless Scaling* en Steam (el DLL de la rama estable falla con `Unable to find base shader 'mipmaps' in DLL`); si tu Steam sigue en la rama estable, mantén `--v1`.
+  - Con `v2.0.0` activo, `scripts/l2_ctl.sh` genera automáticamente `tools/lsfg_vk/conf.toml`, exporta `LSFGVK_CONFIG`, `LSFGVK_PROFILE=L2` y `LSFGVK_DLL_PATH`, y permite ajustar FP16 con `L2_LSFG_FP16=0|1`.
+- **`sched_ext` (`scx_bpfland` / `scx_lavd`) y `sysctl` reversible**:
+  ```bash
+  ./scripts/setup_scx.sh --dry-run                 # Diagnóstico de /sys/kernel/sched_ext
+  ./scripts/setup_scx.sh --install                 # Instala scx_lavd y scx_bpfland (pacman / dnf / cargo)
+  ./scripts/setup_scx.sh --start bpfland           # Activa scx_bpfland vía systemd (o --start lavd)
+  ./scripts/setup_scx.sh --stop                    # Rollback instantáneo a EEVDF
+
+  ./scripts/setup_sys_tuning.sh --dry-run          # Diff live vs objetivo (incluye kernel.split_lock_mitigate=0 en Intel/x86)
+  ./scripts/setup_sys_tuning.sh --apply            # Persiste /etc/sysctl.d/99-l2-gaming.conf
+  ./scripts/setup_sys_tuning.sh --revert           # Revierte cambios del host
+  sudo usermod -aG gamemode "$USER"                # Permite a GameMode cambiar governor a performance (reiniciar sesión)
+  ```
+- **RAM Page-Cache Pre-Warm sin contención SATA y telemetría CSV bajo demanda**:
+  - `./scripts/l2_ctl.sh prewarm [server_id]` precarga todos los assets del cliente en la Page-Cache de RAM *antes* de lanzar L2 (persistente en disco, sin riesgo de `tmpfs` volátil). Durante `run`, el pre-warm automático se difiere `${L2_PREWARM_DELAY:-15}` segundos para no competir con la carga inicial de `L2.exe`.
+  - MangoHud guarda CSV de frametimes en `logs/` **bajo demanda** pulsando **`Shift_L+F2`** (HUD: `Shift_R+F12`).
+- **NVIDIA Reflex experimental (`--reflex` / `L2_NV_REFLEX=1`)**: añade `dxvk.enableNvLowLatency2=True` en `DXVK_CONFIG` únicamente en lanzamientos **sin `--lsfg`** para pruebas A/B en PvP/Olimpiadas (se omite con aviso si `--lsfg` está activo).
 - **MangoHud `v0.8.4` + `vkBasalt` 64-bit + orden obligatorio de 3 capas implícitas en `XDG_DATA_DIRS`**: `scripts/l2_ctl.sh` antepone `tools/mangohud/xdg`, luego `tools/lsfg_vk/xdg` y finalmente `tools/vkbasalt/xdg64` (en `--lsfg`) o `tools/vkbasalt/xdg32` (en 32-bit), dejando `XDG_DATA_DIRS="vkbasalt/xdg64:lsfg_vk/xdg:mangohud/xdg:..."`. Esto garantiza la cadena exacta `DXVK -> vkBasalt 64-bit -> lsfg-vk -> MangoHud v0.8.4 -> ICD`: `vkBasalt` procesa solo los frames reales (no los interpolados), MangoHud mide los FPS generados (post-LSFG) y desplaza al paquete del sistema (`0.6.9.1`).
 - **`vkBasalt` 64-bit compatible con `lsfg-vk`**: `./scripts/setup_vkbasalt.sh` compila `vkBasalt v0.3.2.10` en 64 bits con [`tools/patches/vkbasalt-lsfg-compat.patch`](../tools/patches/vkbasalt-lsfg-compat.patch) (omite `VK_KHR_swapchain_mutable_format` en dispositivos compute-only sin `VK_KHR_swapchain`, respeta `VkPhysicalDeviceFeatures2` y cambia `imageUsage =` a `|=`). Se puede desactivar en caliente con **`Home`** o en lanzamiento con **`--no-vkbasalt`** / `L2_VKBASALT=0`.
 - **Verificación del guard `DISABLE_LSFG=1`**:
