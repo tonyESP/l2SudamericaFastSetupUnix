@@ -102,6 +102,7 @@ class TestL2CtlOrchestrator(unittest.TestCase):
         with open(script_path, "r", encoding="utf-8") as f:
             script_content = f.read()
         self.assertIn("if ! sudo apt-get update; then", script_content)
+        self.assertIn("s/^linux-image-(unsigned-)?//", script_content)
 
 
 if __name__ == "__main__":
