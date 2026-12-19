@@ -16,6 +16,10 @@ downloads/*
 tools/runners/*
 !tools/runners/.gitkeep
 tools/winetricks
+tools/bin/*
+!tools/bin/.gitkeep
+tools/qol_components/*
+!tools/qol_components/.gitkeep
 
 # Archive formats
 *.zip
@@ -26,7 +30,9 @@ tools/winetricks
 *.iso
 
 # Logs and runtime artifacts
+logs/
 *.log
+*.log.lock
 *.tmp
 *.bak
 *~
@@ -52,6 +58,7 @@ l2sudamerica-launcher/
 # External runtime tools, caches, and compiled shims
 tools/mangohud/
 tools/vkbasalt/
+tools/lsfg_vk/
 tools/dxvk_cache/
 tools/dxvk_32/
 tools/patches/

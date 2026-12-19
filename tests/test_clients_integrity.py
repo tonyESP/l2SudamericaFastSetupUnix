@@ -111,6 +111,26 @@ class TestClientsIntegrity(unittest.TestCase):
                 opt_content = f.read()
                 self.assertIn("[Video]", opt_content)
 
+    def test_writable_runtime_files_not_hardlinked(self) -> None:
+        """Verifica que archivos escribibles en runtime no compartan inodo entre perfiles."""
+        writable_files = [
+            "Option.ini",
+            "WindowsInfo.ini",
+            "L2CompiledShader.bin",
+            "l2s_capas_test07.log",
+        ]
+        for s_id in self.servers:
+            system_dir = os.path.join(CLIENTS_DIR, s_id, "system")
+            for fname in writable_files:
+                fpath = os.path.join(system_dir, fname)
+                if os.path.isfile(fpath):
+                    nlink = os.stat(fpath).st_nlink
+                    self.assertEqual(
+                        nlink,
+                        1,
+                        f"Archivo runtime escribible compartido por hardlink (nlink={nlink}): {fpath}",
+                    )
+
 
 if __name__ == "__main__":
     unittest.main()

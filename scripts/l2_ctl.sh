@@ -164,35 +164,69 @@ print("1" if srv.get("vkbasalt") else "0")
         exit 1
     fi
 
+    _L2_RUN_SERVER_ID="${s_id}"
+    _L2_RUN_CLIENT_DIR="${client_dir}"
+    _L2_RUN_SYSTEM_DIR="${client_system_dir}"
     _L2_AUTH_PROXY_PID=""
     _L2_PREWARM_PID=""
     _L2_NETLOG_PID=""
-    local _netlog_file="${L2_PROJECT_ROOT}/net_telemetry.log"
+    _L2_NETLOG_FILE="${L2_PROJECT_ROOT}/net_telemetry.log"
+    _L2_SLOT_PID_FILE=""
+    _L2_CLEANUP_DONE=0
     local _dualbox_dir="/tmp/l2_dualbox_${UID}"
-    mkdir -p "${_dualbox_dir}"
-    local _slot_pid_file=""
+    mkdir -p "${_dualbox_dir}" "${L2_LOGS_DIR}"
     local _instance_slot=1
-    local _lock_fd
+
+    # Raise open file descriptor soft limit to hard limit (prevents FD exhaustion in Wine/DXVK/Vulkan)
+    local hard_nofile
+    hard_nofile=$(ulimit -Hn 2>/dev/null || true)
+    if [[ "${hard_nofile}" =~ ^[0-9]+$ ]] && (( hard_nofile > 1024 )); then
+        ulimit -Sn "${hard_nofile}" 2>/dev/null || true
+    fi
+
+    _break_runtime_hardlinks() {
+        local sys_dir="${1:-}"
+        [[ -d "${sys_dir}" ]] || return 0
+        local fname fpath nlink tmp_f
+        for fname in Option.ini WindowsInfo.ini L2CompiledShader.bin l2s_capas_test07.log chatfilter.ini user.ini; do
+            fpath="${sys_dir}/${fname}"
+            if [[ -f "${fpath}" ]]; then
+                nlink=$(stat -c '%h' "${fpath}" 2>/dev/null || echo 1)
+                if [[ "${nlink}" =~ ^[0-9]+$ ]] && (( nlink > 1 )); then
+                    tmp_f="${fpath}.unlnk.$$"
+                    if cp -p "${fpath}" "${tmp_f}" 2>/dev/null && mv -f "${tmp_f}" "${fpath}" 2>/dev/null; then
+                        log_info "Aislado archivo runtime (hardlink roto): ${fname}"
+                    else
+                        rm -f "${tmp_f}" 2>/dev/null || true
+                    fi
+                fi
+            fi
+        done
+    }
 
     sync_ui_state() {
         local peer_dir=""
-        if [[ "${s_id}" == "l2suda-optimizado" ]]; then
+        if [[ "${_L2_RUN_SERVER_ID:-}" == "l2suda-optimizado" ]]; then
             peer_dir="${L2_CLIENTS_DIR}/l2suda-asedio"
-        elif [[ "${s_id}" == "l2suda-asedio" ]]; then
+        elif [[ "${_L2_RUN_SERVER_ID:-}" == "l2suda-asedio" ]]; then
             peer_dir="${L2_CLIENTS_DIR}/l2suda-optimizado"
         fi
-        if [[ -n "${peer_dir}" && -d "${peer_dir}" ]]; then
-            mkdir -p "${client_dir}/iwo" "${client_dir}/crest"
-            [[ -f "${peer_dir}/system/WindowsInfo.ini" ]] && cp -pu "${peer_dir}/system/WindowsInfo.ini" "${client_system_dir}/WindowsInfo.ini" 2>/dev/null || true
-            cp -pu "${peer_dir}/iwo/"* "${client_dir}/iwo/" 2>/dev/null || true
-            cp -pu "${peer_dir}/crest/"* "${client_dir}/crest/" 2>/dev/null || true
-            [[ -f "${client_system_dir}/WindowsInfo.ini" ]] && cp -pu "${client_system_dir}/WindowsInfo.ini" "${peer_dir}/system/WindowsInfo.ini" 2>/dev/null || true
-            cp -pu "${client_dir}/iwo/"* "${peer_dir}/iwo/" 2>/dev/null || true
-            cp -pu "${client_dir}/crest/"* "${peer_dir}/crest/" 2>/dev/null || true
+        if [[ -n "${peer_dir}" && -d "${peer_dir}" && -n "${_L2_RUN_CLIENT_DIR:-}" && -n "${_L2_RUN_SYSTEM_DIR:-}" ]]; then
+            mkdir -p "${_L2_RUN_CLIENT_DIR}/iwo" "${_L2_RUN_CLIENT_DIR}/crest"
+            [[ -f "${peer_dir}/system/WindowsInfo.ini" ]] && cp -pu "${peer_dir}/system/WindowsInfo.ini" "${_L2_RUN_SYSTEM_DIR}/WindowsInfo.ini" 2>/dev/null || true
+            cp -pu "${peer_dir}/iwo/"* "${_L2_RUN_CLIENT_DIR}/iwo/" 2>/dev/null || true
+            cp -pu "${peer_dir}/crest/"* "${_L2_RUN_CLIENT_DIR}/crest/" 2>/dev/null || true
+            [[ -f "${_L2_RUN_SYSTEM_DIR}/WindowsInfo.ini" ]] && cp -pu "${_L2_RUN_SYSTEM_DIR}/WindowsInfo.ini" "${peer_dir}/system/WindowsInfo.ini" 2>/dev/null || true
+            cp -pu "${_L2_RUN_CLIENT_DIR}/iwo/"* "${peer_dir}/iwo/" 2>/dev/null || true
+            cp -pu "${_L2_RUN_CLIENT_DIR}/crest/"* "${peer_dir}/crest/" 2>/dev/null || true
         fi
     }
 
     cleanup_run() {
+        if [[ "${_L2_CLEANUP_DONE:-0}" == "1" ]]; then
+            return 0
+        fi
+        _L2_CLEANUP_DONE=1
         for _pid in "${_L2_AUTH_PROXY_PID:-}" "${_L2_PREWARM_PID:-}" "${_L2_NETLOG_PID:-}"; do
             if [[ -n "${_pid}" ]] && kill -0 "${_pid}" 2>/dev/null; then
                 kill "${_pid}" 2>/dev/null || true
@@ -200,16 +234,16 @@ print("1" if srv.get("vkbasalt") else "0")
             fi
         done
         sync_ui_state
-        if [[ -n "${_slot_pid_file:-}" && -f "${_slot_pid_file}" ]] && [[ "$(cat "${_slot_pid_file}" 2>/dev/null || true)" == "$$" ]]; then
-            rm -f "${_slot_pid_file}"
+        if [[ -n "${_L2_SLOT_PID_FILE:-}" && -f "${_L2_SLOT_PID_FILE}" ]] && [[ "$(cat "${_L2_SLOT_PID_FILE}" 2>/dev/null || true)" == "$$" ]]; then
+            rm -f "${_L2_SLOT_PID_FILE}"
         fi
-        if [[ -f "${_netlog_file}" ]]; then
+        if [[ -n "${_L2_NETLOG_FILE:-}" && -f "${_L2_NETLOG_FILE}" ]]; then
             (
                 if command -v flock >/dev/null 2>&1; then
                     flock -w 2 9 || exit 0
                 fi
-                tail -n 200 "${_netlog_file}" > "${_netlog_file}.tmp" 2>/dev/null && mv -f "${_netlog_file}.tmp" "${_netlog_file}" || true
-            ) 9>"${_netlog_file}.lock"
+                tail -n 200 "${_L2_NETLOG_FILE}" > "${_L2_NETLOG_FILE}.tmp" 2>/dev/null && mv -f "${_L2_NETLOG_FILE}.tmp" "${_L2_NETLOG_FILE}" || true
+            ) 9>"${_L2_NETLOG_FILE}.lock"
         fi
     }
     trap cleanup_run EXIT
@@ -225,12 +259,12 @@ print("1" if srv.get("vkbasalt") else "0")
         fi
         if [[ -n "${slot1_pid}" ]] && kill -0 "${slot1_pid}" 2>/dev/null; then
             _instance_slot=2
-            _slot_pid_file="${_dualbox_dir}/slot_2.pid"
+            _L2_SLOT_PID_FILE="${_dualbox_dir}/slot_2.pid"
         else
             _instance_slot=1
-            _slot_pid_file="${slot1_file}"
+            _L2_SLOT_PID_FILE="${slot1_file}"
         fi
-        printf '%s\n' "$$" > "${_slot_pid_file}"
+        printf '%s\n' "$$" > "${_L2_SLOT_PID_FILE}"
 
         if [[ -n "${proxy_host}" ]]; then
             local listen_port="${L2_AUTH_PROXY_PORT:-21060}"
@@ -291,9 +325,9 @@ print("1" if srv.get("vkbasalt") else "0")
                 snap=$(ss -tin state established '( dport = :7777 )' 2>/dev/null | grep -Ev '^(State|Recv-Q)' || true)
                 if [[ -n "${snap}" ]]; then
                     {
-                        printf '[%s] [%s]\n' "$(date '+%Y-%m-%d %H:%M:%S')" "${s_id}"
+                        printf '[%s] [%s]\n' "$(date '+%Y-%m-%d %H:%M:%S')" "${_L2_RUN_SERVER_ID}"
                         printf '%s\n' "${snap}"
-                    } >> "${_netlog_file}"
+                    } >> "${_L2_NETLOG_FILE}"
                 fi
             done
         ) &
@@ -318,6 +352,8 @@ print("1" if srv.get("vkbasalt") else "0")
         fi
     fi
 
+    _break_runtime_hardlinks "${client_system_dir}"
+
     if [[ -f "${client_system_dir}/Option.ini" ]]; then
         sed -i -E 's/^UseAGP=.*/UseAGP=False\r/; s/^GPUAnimation=.*/GPUAnimation=False\r/; s/^PostProc=.*/PostProc=0\r/; s/^StartupFullScreen=.*/StartupFullScreen=False\r/' "${client_system_dir}/Option.ini"
     fi
@@ -327,7 +363,9 @@ print("1" if srv.get("vkbasalt") else "0")
     export WINE="${runner_bin}"
     export WINEPREFIX="${prefix_path}"
     export DXVK_CONFIG_FILE="${client_system_dir}/dxvk.conf"
-    export WINEDEBUG="${WINEDEBUG:--all}"
+    export DXVK_LOG_LEVEL="${DXVK_LOG_LEVEL:-error}"
+    export DXVK_LOG_PATH="${L2_LOGS_DIR}"
+    export WINEDEBUG="${WINEDEBUG:--all,err+seh,err+virtual,err+vulkan,err+winediag}"
     export PULSE_LATENCY_MSEC="${PULSE_LATENCY_MSEC:-60}"
     if [[ "${opt_dxvk}" != "1" ]]; then
         export __GL_THREADED_OPTIMIZATIONS="${__GL_THREADED_OPTIMIZATIONS:-1}"
@@ -420,9 +458,24 @@ print("1" if srv.get("vkbasalt") else "0")
         fi
     fi
 
-    log_info "Iniciando Lineage 2 [${s_id}] con aceleración NVIDIA Turing..."
+    local run_log="${L2_LOGS_DIR}/last_run_${s_id}.log"
+    local prev_log="${L2_LOGS_DIR}/prev_run_${s_id}.log"
+    [[ -f "${run_log}" ]] && mv -f "${run_log}" "${prev_log}" 2>/dev/null || true
+    {
+        printf '=== L2 Launch [%s] ===\n' "$(date '+%Y-%m-%d %H:%M:%S')"
+        printf 'Profile: %s | Slot: %s | Runner: %s | ulimit -n: %s\n' "${s_id}" "${_instance_slot}" "${WINE}" "$(ulimit -Sn 2>/dev/null || echo '?')"
+        printf 'DXVK_LOG_LEVEL=%s | WINEDEBUG=%s\n' "${DXVK_LOG_LEVEL}" "${WINEDEBUG}"
+    } > "${run_log}"
+
+    log_info "Iniciando Lineage 2 [${s_id}] (ulimit -n=$(ulimit -Sn), log de fallos: logs/last_run_${s_id}.log)..."
     cd "${client_system_dir}"
-    "${launch_prefix[@]}" "${WINE}" "${l2_exe}"
+    local l2_rc=0
+    set +e
+    "${launch_prefix[@]}" "${WINE}" "${l2_exe}" 2>>"${run_log}"
+    l2_rc=$?
+    set -e
+    printf '=== L2 Exit [%s] rc=%d ===\n' "$(date '+%Y-%m-%d %H:%M:%S')" "${l2_rc}" >> "${run_log}"
+    return "${l2_rc}"
 }
 
 cmd_download() {
@@ -430,19 +483,43 @@ cmd_download() {
 }
 
 cmd_update() {
-    local target_id="${1:-l2suda-optimizado}"
+    local target_id="l2suda-optimizado"
+    local check_flag=""
+
+    for arg in "$@"; do
+        case "${arg}" in
+            --check|-n|--dry-run)
+                check_flag="--check"
+                ;;
+            all)
+                target_id="l2suda-optimizado"
+                ;;
+            -*)
+                log_error "Opción no reconocida para update: ${arg}"
+                exit 1
+                ;;
+            *)
+                target_id="${arg}"
+                ;;
+        esac
+    done
+
     local target_dir="${L2_CLIENTS_DIR}/${target_id}"
     if [[ ! -d "${target_dir}" ]]; then
         log_error "No existe el cliente '${target_dir}'."
         exit 1
     fi
 
-    local -a updater_args=("${target_dir}")
-    if [[ "${target_id}" == "l2suda-optimizado" && -d "${L2_CLIENTS_DIR}/l2suda-asedio" ]]; then
-        updater_args+=(--mirror-dir "${L2_CLIENTS_DIR}/l2suda-asedio")
-        log_info "Actualizando '${target_id}' y replicando parches en 'l2suda-asedio'..."
+    local -a updater_args=(
+        --config "${L2_CONFIG_DIR}/servers.json"
+        --project-root "${L2_PROJECT_ROOT}"
+        --server-id "${target_id}"
+    )
+    if [[ -n "${check_flag}" ]]; then
+        updater_args+=("${check_flag}")
+        log_info "Auditando parches disponibles para '${target_id}' (modo solo lectura)..."
     else
-        log_info "Actualizando '${target_id}' desde updater.ini..."
+        log_info "Sincronizando parches oficiales para '${target_id}' (plan declarativo en servers.json)..."
     fi
 
     python3 "${SCRIPT_DIR}/l2_updater.py" "${updater_args[@]}"
@@ -516,13 +593,13 @@ cmd_stop() {
 }
 
 usage() {
-    echo "Uso: $0 {list|doctor|download <args>|update [id]|setup <server_id>|run <server_id>|stop [server_id|all]}"
+    echo "Uso: $0 {list|doctor|download <args>|update [id|all] [--check]|setup <server_id>|run <server_id>|stop [server_id|all]}"
     echo ""
     echo "Comandos:"
-    echo "  list                 Lista los servidores y el estado de clientes y prefijos"
-    echo "  doctor               Verifica hardware, controladores y dependencias de ejecución"
-    echo "  download <args>      Gestiona la descarga y extracción de clientes (download_clients.sh)"
-    echo "  update [id]          Sincroniza parches del servidor (sin pisar DXVK) y re-parchea D3DDrv.dll"
+    echo "  list                     Lista los servidores y el estado de clientes y prefijos"
+    echo "  doctor                   Verifica hardware, controladores y dependencias de ejecución"
+    echo "  download <args>          Gestiona la descarga y extracción de clientes (download_clients.sh)"
+    echo "  update [id|all] [--check] Sincroniza parches oficiales, espeja perfiles preservando QoL y re-parchea D3DDrv.dll"
     echo "  setup <server_id>    Aprovisiona de forma desatendida el prefijo Wine y aplica el fine-tuning"
     echo "  run <server_id>      Lanza el juego con aceleración NVIDIA y DXVK"
     echo "  stop [server_id|all] Detiene limpiamente las instancias de L2 y libera bloqueos dual-box"

@@ -84,6 +84,187 @@ class TestL2Updater(unittest.TestCase):
         res = subprocess.run([L2_CTL, "invalid_cmd"], capture_output=True, text=True)
         self.assertIn("update", res.stdout)
 
+    def test_patch_noagp_breaks_hardlink_safely(self):
+        import l2_updater
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            dir_a = os.path.join(tmpdir, "a")
+            dir_b = os.path.join(tmpdir, "b")
+            os.makedirs(dir_a)
+            os.makedirs(dir_b)
+            dll_a = os.path.join(dir_a, "D3DDrv.dll")
+            dll_b = os.path.join(dir_b, "D3DDrv.dll")
+
+            buf = bytearray(l2_updater.MSG_OFFSET + len(l2_updater.MSG_ORIG) + 16)
+            buf[l2_updater.JMP_OFFSET : l2_updater.JMP_OFFSET + len(l2_updater.JMP_ORIG)] = (
+                l2_updater.JMP_ORIG
+            )
+            buf[l2_updater.MSG_OFFSET : l2_updater.MSG_OFFSET + len(l2_updater.MSG_ORIG)] = (
+                l2_updater.MSG_ORIG
+            )
+            with open(dll_a, "wb") as f:
+                f.write(buf)
+            os.link(dll_a, dll_b)
+
+            self.assertEqual(os.stat(dll_a).st_ino, os.stat(dll_b).st_ino)
+            self.assertEqual(l2_updater.patch_noagp(dll_a), "patched")
+            self.assertNotEqual(os.stat(dll_a).st_ino, os.stat(dll_b).st_ino)
+            self.assertFalse(l2_updater._is_noagp_patched(dll_b))
+
+    def test_sync_client_atomic_hardlink_isolation_and_qol_preservation(self):
+        import gzip
+        import hashlib
+        from unittest import mock
+        import l2_updater
+
+        engine_new = b"NEW_ENGINE_BINARY_2026"
+        font_official = b"OFFICIAL_L2FONT_BYTES"
+        font_qol = b"CUSTOM_CATACOMBS_MAP_QOL"
+        d3d9_remote = b"REMOTE_D3D9_SHOULD_SKIP"
+        d3d9_dxvk = b"LOCAL_DXVK_D3D9"
+        old_engine = b"OLD_ENGINE_BINARY"
+
+        def md5_hex(data: bytes) -> str:
+            return hashlib.md5(data).hexdigest().upper()
+
+        updater_ini = (
+            "Version|1\n"
+            f"{md5_hex(engine_new)}|system\\Engine.dll|{len(engine_new)}\n"
+            f"{md5_hex(font_official)}|systextures\\L2Font-e.utx|{len(font_official)}\n"
+            f"{md5_hex(d3d9_remote)}|system\\d3d9.dll|{len(d3d9_remote)}\n"
+        ).encode("utf-8")
+
+        remote_map = {
+            "http://mock/updater.ini": updater_ini,
+            "http://mock/system/Engine.dll.gzip": gzip.compress(engine_new),
+            "http://mock/systextures/L2Font-e.utx.gzip": gzip.compress(font_official),
+            "http://mock/system/d3d9.dll.gzip": gzip.compress(d3d9_remote),
+        }
+
+        class _FakeResp:
+            def __init__(self, payload: bytes):
+                self._payload = payload
+
+            def read(self) -> bytes:
+                return self._payload
+
+        def fake_urlopen(req, timeout=30):
+            url = req.full_url if hasattr(req, "full_url") else str(req)
+            if url not in remote_map:
+                raise AssertionError(f"Unexpected URL fetched: {url}")
+            return _FakeResp(remote_map[url])
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            primary = os.path.join(tmpdir, "opt")
+            mirror_siege = os.path.join(tmpdir, "asedio")
+            mirror_plus = os.path.join(tmpdir, "plus")
+            sandbox = os.path.join(tmpdir, "clan-mod")
+
+            for d in (primary, mirror_siege, mirror_plus, sandbox):
+                os.makedirs(os.path.join(d, "system"))
+                os.makedirs(os.path.join(d, "systextures"))
+                with open(os.path.join(d, "system", "d3d9.dll"), "wb") as f:
+                    f.write(d3d9_dxvk)
+
+            # Simulate cp -al hardlink between primary, mirror_plus, and isolated sandbox
+            with open(os.path.join(primary, "system", "engine.dll"), "wb") as f:
+                f.write(old_engine)
+            os.link(
+                os.path.join(primary, "system", "engine.dll"),
+                os.path.join(mirror_plus, "system", "engine.dll"),
+            )
+            os.link(
+                os.path.join(primary, "system", "engine.dll"),
+                os.path.join(sandbox, "system", "engine.dll"),
+            )
+
+            # Custom QoL L2Font-e.utx in mirror_plus
+            with open(os.path.join(mirror_plus, "systextures", "L2Font-e.utx"), "wb") as f:
+                f.write(font_qol)
+
+            with mock.patch("urllib.request.urlopen", side_effect=fake_urlopen):
+                specs = [
+                    l2_updater.MirrorSpec(path=mirror_siege, preserve_files=set()),
+                    l2_updater.MirrorSpec(
+                        path=mirror_plus,
+                        preserve_files={"systextures\\L2Font-e.utx"},
+                    ),
+                ]
+                ok, dl, mir, err = l2_updater.sync_client(
+                    primary,
+                    base_url="http://mock/",
+                    skip_d3d9=True,
+                    mirror_specs=specs,
+                )
+
+            self.assertEqual(err, 0)
+            self.assertEqual(dl, 2)  # Engine.dll + L2Font-e.utx
+            self.assertEqual(mir, 3)  # siege(Engine + L2Font) + plus(Engine only)
+
+            # Primary updated (case-insensitive match on engine.dll)
+            with open(os.path.join(primary, "system", "engine.dll"), "rb") as f:
+                self.assertEqual(f.read(), engine_new)
+            # Isolated sandbox was NOT mutated despite original hardlink!
+            with open(os.path.join(sandbox, "system", "engine.dll"), "rb") as f:
+                self.assertEqual(f.read(), old_engine)
+            # mirror_plus got Engine.dll but KEPT custom QoL L2Font-e.utx
+            with open(os.path.join(mirror_plus, "system", "engine.dll"), "rb") as f:
+                self.assertEqual(f.read(), engine_new)
+            with open(os.path.join(mirror_plus, "systextures", "L2Font-e.utx"), "rb") as f:
+                self.assertEqual(f.read(), font_qol)
+            # DXVK d3d9.dll untouched everywhere
+            for d in (primary, mirror_siege, mirror_plus):
+                with open(os.path.join(d, "system", "d3d9.dll"), "rb") as f:
+                    self.assertEqual(f.read(), d3d9_dxvk)
+
+    def test_sync_client_check_only_does_not_modify_disk(self):
+        import hashlib
+        from unittest import mock
+        import l2_updater
+
+        payload = b"NEW_FILE_DATA"
+        ini = f"Version|1\n{hashlib.md5(payload).hexdigest().upper()}|system\\Engine.dll|{len(payload)}\n".encode()
+
+        class _FakeResp:
+            def read(self) -> bytes:
+                return ini
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            os.makedirs(os.path.join(tmpdir, "system"))
+            with mock.patch("urllib.request.urlopen", return_value=_FakeResp()):
+                ok, dl, mir, err = l2_updater.sync_client(
+                    tmpdir, base_url="http://mock/", check_only=True
+                )
+            self.assertEqual((ok, dl, mir, err), (0, 0, 0, 0))
+            self.assertFalse(os.path.exists(os.path.join(tmpdir, "updater.ini")))
+            self.assertFalse(os.path.exists(os.path.join(tmpdir, "system", "Engine.dll")))
+
+    def test_load_update_plan_from_servers_json(self):
+        import l2_updater
+
+        config_path = os.path.join(PROJECT_ROOT, "config", "servers.json")
+        target_dir, target_preserve, mirrors = l2_updater.load_update_plan(
+            config_path, PROJECT_ROOT, "l2suda-optimizado"
+        )
+        self.assertEqual(target_dir, os.path.join(PROJECT_ROOT, "clients", "l2suda-optimizado"))
+        self.assertEqual(target_preserve, set())
+
+        mirror_by_name = {os.path.basename(m.path): m for m in mirrors}
+        self.assertIn("l2suda-asedio", mirror_by_name)
+        self.assertIn("l2suda-optimizado-plus", mirror_by_name)
+        self.assertIn("l2sudamerica-interlude", mirror_by_name)
+        self.assertNotIn("l2suda-clan-mod", mirror_by_name)
+        self.assertIn("systextures\\l2font-e.utx", mirror_by_name["l2suda-optimizado-plus"].preserve_files)
+
+        clan_dir, clan_preserve, clan_mirrors = l2_updater.load_update_plan(
+            config_path, PROJECT_ROOT, "l2suda-clan-mod"
+        )
+        self.assertEqual(clan_dir, os.path.join(PROJECT_ROOT, "clients", "l2suda-clan-mod"))
+        self.assertEqual(clan_mirrors, [])
+        self.assertIn("systextures\\l2font-e.utx", clan_preserve)
+        self.assertIn("system\\skillgrp.dat", clan_preserve)
+        self.assertIn("system\\systemmsg-e.dat", clan_preserve)
+
 
 if __name__ == "__main__":
     unittest.main()
