@@ -1,0 +1,210 @@
+#!/usr/bin/env bash
+# Builds and installs patched 64-bit vkBasalt v0.3.2.10 (compatible with lsfg-vk's
+# compute-only internal Vulkan device) and generates implicit Vulkan layer manifests
+# under tools/vkbasalt/xdg64 and tools/vkbasalt/xdg32.
+
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+source "${SCRIPT_DIR}/env.sh"
+
+VKBASALT_TAG="v0.3.2.10"
+VKBASALT_REPO="https://github.com/DadSchoorse/vkBasalt.git"
+VKBASALT_DIR="${L2_TOOLS_DIR}/vkbasalt"
+VKBASALT_SRC="${VKBASALT_DIR}/src"
+VKBASALT_BUILD64="${VKBASALT_SRC}/builddir.64"
+VKBASALT_INSTALL="${VKBASALT_DIR}/install"
+VKBASALT_LIB64="${VKBASALT_INSTALL}/lib64/libvkbasalt.so"
+VKBASALT_LIB32="${VKBASALT_INSTALL}/lib32/libvkbasalt.so"
+VKBASALT_XDG64_DIR="${VKBASALT_DIR}/xdg64/vulkan/implicit_layer.d"
+VKBASALT_XDG64_JSON="${VKBASALT_XDG64_DIR}/vkBasalt.x86_64.json"
+VKBASALT_XDG32_DIR="${VKBASALT_DIR}/xdg32/vulkan/implicit_layer.d"
+VKBASALT_XDG32_JSON="${VKBASALT_XDG32_DIR}/vkBasalt.x86.json"
+VKBASALT_CONF="${VKBASALT_DIR}/vkBasalt.conf"
+COMPAT_PATCH="${L2_TOOLS_DIR}/patches/vkbasalt-lsfg-compat.patch"
+
+MODE="install"
+FORCE=0
+for arg in "$@"; do
+    case "${arg}" in
+        --check|-c) MODE="check" ;;
+        --force|-f) FORCE=1 ;;
+        --help|-h)
+            echo "Uso: $0 [--check | --force]"
+            echo "  --check   Diagnostica el estado de vkBasalt 32/64-bit y sus manifiestos implícitos."
+            echo "  --force   Recompila libvkbasalt.so 64-bit y regenera los manifiestos implícitos."
+            exit 0
+            ;;
+        *)
+            log_error "Opción no reconocida: ${arg}"
+            exit 1
+            ;;
+    esac
+done
+
+report_status() {
+    if [[ -f "${VKBASALT_LIB64}" ]]; then
+        log_success "vkBasalt 64-bit encontrado: ${VKBASALT_LIB64}"
+    else
+        log_warn "Falta librería 64-bit: ${VKBASALT_LIB64}"
+    fi
+    if [[ -f "${VKBASALT_XDG64_JSON}" ]]; then
+        log_success "Manifiesto implícito 64-bit: ${VKBASALT_XDG64_JSON}"
+    else
+        log_warn "Falta manifiesto implícito 64-bit: ${VKBASALT_XDG64_JSON}"
+    fi
+    if [[ -f "${VKBASALT_LIB32}" ]]; then
+        log_success "vkBasalt 32-bit encontrado: ${VKBASALT_LIB32}"
+    else
+        log_warn "Falta librería 32-bit: ${VKBASALT_LIB32}"
+    fi
+    if [[ -f "${VKBASALT_XDG32_JSON}" ]]; then
+        log_success "Manifiesto implícito 32-bit: ${VKBASALT_XDG32_JSON}"
+    else
+        log_warn "Falta manifiesto implícito 32-bit: ${VKBASALT_XDG32_JSON}"
+    fi
+}
+
+write_manifest() {
+    local lib_path="$1"
+    local out_path="$2"
+    mkdir -p "$(dirname "${out_path}")"
+    python3 -c '
+import json, sys
+lib_path, out_path = sys.argv[1:3]
+manifest = {
+    "file_format_version": "1.0.0",
+    "layer": {
+        "name": "VK_LAYER_VKBASALT_post_processing",
+        "type": "GLOBAL",
+        "library_path": lib_path,
+        "api_version": "1.3.223",
+        "implementation_version": "1",
+        "description": "a post processing layer",
+        "functions": {
+            "vkGetInstanceProcAddr": "vkBasalt_GetInstanceProcAddr",
+            "vkGetDeviceProcAddr": "vkBasalt_GetDeviceProcAddr",
+        },
+        "enable_environment": {"ENABLE_VKBASALT": "1"},
+        "disable_environment": {"DISABLE_VKBASALT": "1"},
+    },
+}
+with open(out_path, "w", encoding="utf-8") as f:
+    json.dump(manifest, f, indent=2)
+    f.write("\n")
+' "${lib_path}" "${out_path}"
+}
+
+if [[ "${MODE}" == "check" ]]; then
+    report_status
+    exit 0
+fi
+
+for req in meson ninja g++ glslangValidator patch python3; do
+    if ! command -v "${req}" >/dev/null 2>&1; then
+        log_error "Falta herramienta requerida para compilar vkBasalt 64-bit: ${req}"
+        exit 1
+    fi
+done
+
+if [[ ! -f "${COMPAT_PATCH}" ]]; then
+    log_error "No se encontró el parche de compatibilidad: ${COMPAT_PATCH}"
+    exit 1
+fi
+
+mkdir -p "${VKBASALT_DIR}" "${VKBASALT_INSTALL}/lib64"
+
+if [[ ! -d "${VKBASALT_SRC}" ]]; then
+    log_info "Clonando vkBasalt ${VKBASALT_TAG} en ${VKBASALT_SRC}..."
+    git clone --depth 1 --branch "${VKBASALT_TAG}" "${VKBASALT_REPO}" "${VKBASALT_SRC}"
+fi
+
+# Apply compatibility patch idempotently
+if patch -d "${VKBASALT_SRC}" -p1 -R --dry-run -s < "${COMPAT_PATCH}" >/dev/null 2>&1; then
+    log_info "Parche vkbasalt-lsfg-compat ya estaba aplicado."
+else
+    log_info "Aplicando parche vkbasalt-lsfg-compat.patch..."
+    patch -d "${VKBASALT_SRC}" -p1 --forward < "${COMPAT_PATCH}"
+fi
+
+if [[ ! -f "${VKBASALT_LIB64}" || "${FORCE}" == "1" ]]; then
+    TMP_SHIM_DIR=""
+    cleanup_shim() {
+        [[ -n "${TMP_SHIM_DIR}" && -d "${TMP_SHIM_DIR}" ]] && rm -rf "${TMP_SHIM_DIR}"
+    }
+    trap cleanup_shim EXIT
+
+    EXTRA_PKG_CONFIG=""
+    if ! pkg-config --exists x11 2>/dev/null; then
+        X11_SO64=""
+        for cand in /usr/lib/x86_64-linux-gnu/libX11.so.6 /usr/lib64/libX11.so.6 /usr/lib/libX11.so.6; do
+            if [[ -e "${cand}" ]]; then
+                X11_SO64="${cand}"
+                break
+            fi
+        done
+        if [[ -z "${X11_SO64}" || ! -f /usr/include/X11/Xlib.h ]]; then
+            log_error "No se encontraron cabeceras/librería libX11 de 64 bits (instala libx11-dev)."
+            exit 1
+        fi
+        log_info "pkg-config x11 ausente (entorno multilib); creando shim temporal enlazando ${X11_SO64}..."
+        TMP_SHIM_DIR="$(mktemp -d)"
+        ln -sf "${X11_SO64}" "${TMP_SHIM_DIR}/libX11.so"
+        cat > "${TMP_SHIM_DIR}/x11.pc" <<EOF
+prefix=/usr
+exec_prefix=\${prefix}
+libdir=${TMP_SHIM_DIR}
+includedir=/usr/include
+
+Name: X11
+Description: X Library (local multilib shim)
+Version: 1.8.0
+Libs: -L\${libdir} -Wl,--as-needed -lX11
+Cflags: -I\${includedir}
+EOF
+        EXTRA_PKG_CONFIG="${TMP_SHIM_DIR}"
+    fi
+
+    if [[ "${FORCE}" == "1" && -d "${VKBASALT_BUILD64}" ]]; then
+        rm -rf "${VKBASALT_BUILD64}"
+    fi
+
+    log_info "Configurando y compilando vkBasalt 64-bit..."
+    if [[ ! -f "${VKBASALT_BUILD64}/build.ninja" ]]; then
+        PKG_CONFIG_PATH="${EXTRA_PKG_CONFIG}${PKG_CONFIG_PATH:+:${PKG_CONFIG_PATH}}" \
+            meson setup "${VKBASALT_BUILD64}" "${VKBASALT_SRC}" \
+            --buildtype=release \
+            --prefix="${VKBASALT_INSTALL}" \
+            --libdir=lib64 \
+            -Dwith_so=true \
+            -Dwith_json=false \
+            -Dappend_libdir_vkbasalt=false
+    fi
+
+    ninja -C "${VKBASALT_BUILD64}"
+    cp -f "${VKBASALT_BUILD64}/src/libvkbasalt.so" "${VKBASALT_LIB64}.tmp.$$"
+    chmod 755 "${VKBASALT_LIB64}.tmp.$$"
+    mv -f "${VKBASALT_LIB64}.tmp.$$" "${VKBASALT_LIB64}"
+    log_success "libvkbasalt.so 64-bit instalado en ${VKBASALT_LIB64}"
+else
+    log_success "libvkbasalt.so 64-bit ya instalado en ${VKBASALT_LIB64}"
+fi
+
+write_manifest "${VKBASALT_LIB64}" "${VKBASALT_XDG64_JSON}"
+if [[ -f "${VKBASALT_LIB32}" ]]; then
+    write_manifest "${VKBASALT_LIB32}" "${VKBASALT_XDG32_JSON}"
+fi
+
+if [[ ! -f "${VKBASALT_CONF}" && -f "${L2_CONFIG_DIR}/vkBasalt.conf.template" ]]; then
+    python3 -c '
+import sys
+src, dst, root = sys.argv[1:4]
+with open(src, "r", encoding="utf-8") as f:
+    text = f.read()
+with open(dst, "w", encoding="utf-8") as f:
+    f.write(text.replace("/mnt/disk4u/L2", root))
+' "${L2_CONFIG_DIR}/vkBasalt.conf.template" "${VKBASALT_CONF}" "${L2_PROJECT_ROOT}"
+    log_success "vkBasalt.conf generado desde plantilla en ${VKBASALT_CONF}"
+fi
+
+report_status

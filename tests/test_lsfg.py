@@ -137,7 +137,7 @@ class TestLsfgVkSupport(unittest.TestCase):
             content = f.read()
         self.assertIn("wine-11.22-staging-amd64-wow64", content)
         self.assertIn("${s_id}-wow64", content)
-        self.assertIn("vkBasalt 32-bit omitido", content)
+        self.assertIn("vkBasalt 64-bit activo", content)
 
     def test_wow64_runner_has_no_i386_unix_loader_when_installed(self):
         runner_dir = os.path.join(

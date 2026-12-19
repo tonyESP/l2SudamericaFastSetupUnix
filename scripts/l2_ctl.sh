@@ -101,6 +101,20 @@ cmd_doctor() {
         echo -e "${C_YELLOW}No instalado (ejecuta ./scripts/setup_lsfg.sh)${C_RESET}"
     fi
 
+    # vkBasalt (32-bit + 64-bit WoW64)
+    echo -n "vkBasalt: "
+    local vb32="${L2_TOOLS_DIR}/vkbasalt/install/lib32/libvkbasalt.so"
+    local vb64="${L2_TOOLS_DIR}/vkbasalt/install/lib64/libvkbasalt.so"
+    if [[ -f "${vb32}" && -f "${vb64}" ]]; then
+        echo -e "${C_GREEN}32-bit + 64-bit WoW64${C_RESET}"
+    elif [[ -f "${vb32}" ]]; then
+        echo -e "${C_YELLOW}Solo 32-bit (ejecuta ./scripts/setup_vkbasalt.sh para WoW64 --lsfg)${C_RESET}"
+    elif [[ -f "${vb64}" ]]; then
+        echo -e "${C_GREEN}Solo 64-bit WoW64${C_RESET}"
+    else
+        echo -e "${C_YELLOW}No instalado (ejecuta ./scripts/setup_vkbasalt.sh)${C_RESET}"
+    fi
+
     # Runner
     echo -n "Runner Wine activo: "
     local runner
@@ -142,8 +156,12 @@ cmd_run() {
     local cli_lsfg=0
     local cli_lsfg_mult=""
     local cli_lsfg_present=""
+    local cli_no_vkbasalt=0
     while [[ $# -gt 0 ]]; do
         case "$1" in
+            --no-vkbasalt)
+                cli_no_vkbasalt=1
+                ;;
             --lsfg)
                 cli_lsfg=1
                 ;;
@@ -583,22 +601,12 @@ print("1" if srv.get("lsfg") else "0")
         log_info "GameMode activo (CPU performance + GPU high-perf)."
     fi
 
-    if [[ "${opt_vkbasalt}" == "1" && -f "${L2_TOOLS_DIR}/vkbasalt/install/lib32/libvkbasalt.so" ]]; then
-        if [[ "${use_lsfg}" == "1" ]]; then
-            log_info "vkBasalt 32-bit omitido en modo WoW64 64-bit (--lsfg)."
-        else
-            export ENABLE_VKBASALT=1
-            export VKBASALT_CONFIG_FILE="${L2_TOOLS_DIR}/vkbasalt/vkBasalt.conf"
-            export VK_ADD_LAYER_PATH="${L2_TOOLS_DIR}/vkbasalt/layer.d${VK_ADD_LAYER_PATH:+:${VK_ADD_LAYER_PATH}}"
-            export VK_INSTANCE_LAYERS="VK_LAYER_VKBASALT_post_processing${VK_INSTANCE_LAYERS:+:${VK_INSTANCE_LAYERS}}"
-            log_info "vkBasalt 32-bit activo (SMAA + Tonemap + Vibrance + Curves + CAS, toggle: Home)."
-        fi
-    fi
-
-    # Prepend mangohud/xdg BEFORE lsfg_vk/xdg so final XDG_DATA_DIRS starts with
-    # lsfg_vk/xdg:mangohud/xdg:... — enforcing DXVK -> lsfg-vk -> MangoHud v0.8.4 -> ICD.
-    # This ensures MangoHud measures post-LSFG output frames and lsfg-vk does not interpolate the HUD,
-    # while still shadowing the older system MangoHud 0.6.9.1 package.
+    # Mandatory 3-layer implicit Vulkan chain via XDG_DATA_DIRS (prepend bottom-to-top):
+    #   1. mangohud/xdg  -> prepended first (outermost, closest to ICD)
+    #   2. lsfg_vk/xdg   -> prepended second (middle)
+    #   3. vkbasalt/xdg* -> prepended last (innermost, closest to DXVK)
+    # Final XDG_DATA_DIRS: vkbasalt/xdg64:lsfg_vk/xdg:mangohud/xdg:...
+    # Runtime chain: DXVK -> vkBasalt 64-bit -> lsfg-vk -> MangoHud v0.8.4 -> ICD
     if [[ "${opt_mangohud}" == "1" ]]; then
         if [[ "${opt_dxvk}" == "1" && -d "${L2_TOOLS_DIR}/mangohud/xdg/vulkan/implicit_layer.d" ]]; then
             export XDG_DATA_DIRS="${L2_TOOLS_DIR}/mangohud/xdg:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
@@ -634,6 +642,38 @@ print("1" if srv.get("lsfg") else "0")
         export LSFG_PERFORMANCE_MODE="${LSFG_PERFORMANCE_MODE:-1}"
         export LSFG_EXPERIMENTAL_PRESENT_MODE="${cli_lsfg_present:-${LSFG_EXPERIMENTAL_PRESENT_MODE:-fifo}}"
         log_info "Frame Generation (lsfg-vk x${LSFG_MULTIPLIER} vía capa implícita WoW64 64-bit, proc=${LSFG_PROCESS}, flow=${LSFG_FLOW_SCALE}, perf=${LSFG_PERFORMANCE_MODE}, present=${LSFG_EXPERIMENTAL_PRESENT_MODE}) activo."
+    fi
+
+    local effective_vkbasalt="${opt_vkbasalt}"
+    if [[ "${cli_no_vkbasalt}" == "1" || "${L2_VKBASALT:-1}" == "0" ]]; then
+        effective_vkbasalt=0
+    fi
+    if [[ "${effective_vkbasalt}" == "1" ]]; then
+        if [[ "${use_lsfg}" == "1" ]]; then
+            local vb64_so="${L2_TOOLS_DIR}/vkbasalt/install/lib64/libvkbasalt.so"
+            local vb64_json="${L2_TOOLS_DIR}/vkbasalt/xdg64/vulkan/implicit_layer.d/vkBasalt.x86_64.json"
+            if [[ -f "${vb64_so}" && -f "${vb64_json}" ]]; then
+                export ENABLE_VKBASALT=1
+                export VKBASALT_CONFIG_FILE="${L2_TOOLS_DIR}/vkbasalt/vkBasalt.conf"
+                export XDG_DATA_DIRS="${L2_TOOLS_DIR}/vkbasalt/xdg64:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
+                log_info "vkBasalt 64-bit activo (WoW64, pre-LSFG: SMAA + Tonemap + Vibrance + Curves + CAS, toggle: Home)."
+            else
+                log_warn "vkBasalt 64-bit no encontrado (ejecuta ./scripts/setup_vkbasalt.sh); continuando sin vkBasalt."
+            fi
+        elif [[ -f "${L2_TOOLS_DIR}/vkbasalt/xdg32/vulkan/implicit_layer.d/vkBasalt.x86.json" && -f "${L2_TOOLS_DIR}/vkbasalt/install/lib32/libvkbasalt.so" ]]; then
+            export ENABLE_VKBASALT=1
+            export VKBASALT_CONFIG_FILE="${L2_TOOLS_DIR}/vkbasalt/vkBasalt.conf"
+            export XDG_DATA_DIRS="${L2_TOOLS_DIR}/vkbasalt/xdg32:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
+            log_info "vkBasalt 32-bit activo (capa implícita: SMAA + Tonemap + Vibrance + Curves + CAS, toggle: Home)."
+        elif [[ -f "${L2_TOOLS_DIR}/vkbasalt/install/lib32/libvkbasalt.so" ]]; then
+            export ENABLE_VKBASALT=1
+            export VKBASALT_CONFIG_FILE="${L2_TOOLS_DIR}/vkbasalt/vkBasalt.conf"
+            export VK_ADD_LAYER_PATH="${L2_TOOLS_DIR}/vkbasalt/layer.d${VK_ADD_LAYER_PATH:+:${VK_ADD_LAYER_PATH}}"
+            export VK_INSTANCE_LAYERS="VK_LAYER_VKBASALT_post_processing${VK_INSTANCE_LAYERS:+:${VK_INSTANCE_LAYERS}}"
+            log_info "vkBasalt 32-bit activo (SMAA + Tonemap + Vibrance + Curves + CAS, toggle: Home)."
+        fi
+    elif [[ "${opt_vkbasalt}" == "1" ]]; then
+        log_info "vkBasalt desactivado por usuario (--no-vkbasalt / L2_VKBASALT=0)."
     fi
 
     local run_log="${L2_LOGS_DIR}/last_run_${s_id}.log"
@@ -800,7 +840,7 @@ with open(sys.argv[1], "r", encoding="utf-8") as f:
 }
 
 usage() {
-    echo "Uso: $0 {list|doctor|download <args>|update [id|all] [--check]|setup <server_id>|run <server_id> [--lsfg]|stop [server_id|all]}"
+    echo "Uso: $0 {list|doctor|download <args>|update [id|all] [--check]|setup <server_id>|run <server_id> [--lsfg] [--no-vkbasalt]|stop [server_id|all]}"
     echo ""
     echo "Comandos:"
     echo "  list                     Lista los servidores y el estado de clientes y prefijos"
@@ -808,7 +848,7 @@ usage() {
     echo "  download <args>          Gestiona la descarga y extracción de clientes (download_clients.sh)"
     echo "  update [id|all] [--check] Sincroniza parches oficiales, espeja perfiles preservando QoL y re-parchea D3DDrv.dll"
     echo "  setup <server_id>        Aprovisiona de forma desatendida el prefijo Wine y aplica el fine-tuning"
-    echo "  run <server_id> [--lsfg] Lanza el juego con aceleración NVIDIA y DXVK (opcional: --lsfg [--lsfg-mult N])"
+    echo "  run <server_id> [--lsfg] Lanza el juego con aceleración NVIDIA y DXVK (opcional: --lsfg [--lsfg-mult N] [--no-vkbasalt])"
     echo "  stop [server_id|all]     Detiene limpiamente las instancias de L2 y libera bloqueos dual-box"
     echo ""
 }

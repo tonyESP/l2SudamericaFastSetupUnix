@@ -65,6 +65,7 @@ tools/vkbasalt/
 tools/lsfg_vk/
 tools/dxvk_cache/
 tools/dxvk_32/
-tools/patches/
+tools/patches/*
+!tools/patches/*.patch
 tools/shims/*.so
 tools/shims/**/*.so
