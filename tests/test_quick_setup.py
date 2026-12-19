@@ -64,12 +64,26 @@ class TestQuickSetup(unittest.TestCase):
         self.assertEqual(res.returncode, 0, f"git ls-files failed: {res.stderr}")
         files = res.stdout.splitlines()
 
-        forbidden_extensions = (".zip", ".rar", ".7z", ".iso", ".tar.gz", ".tar.xz")
+        forbidden_extensions = (".zip", ".rar", ".7z", ".iso", ".tar.gz", ".tar.xz", ".so", ".key", ".pem")
         for f in files:
-            self.assertFalse(f.endswith(forbidden_extensions), f"Forbidden archive tracked in git: {f}")
+            self.assertFalse(f.endswith(forbidden_extensions), f"Forbidden archive/binary/key tracked in git: {f}")
+            self.assertFalse(
+                f.startswith("config/relay/") and f.endswith(".conf"),
+                f"Live WireGuard config tracked in git: {f}",
+            )
             self.assertFalse(f.startswith("clients/") and not f.endswith(".gitkeep"), f"Client file tracked: {f}")
             self.assertFalse(f.startswith("prefixes/") and not f.endswith(".gitkeep"), f"Prefix file tracked: {f}")
             self.assertFalse(f == ".env" or f.endswith(".local") or f.endswith(".local.json"), f"Secret file tracked: {f}")
+
+        for ignored_sample in (
+            "config/relay/wg-l2suda.conf",
+            "tools/shims/lib/x86_64-linux-gnu/l2_auth_redir.so",
+            "tools/shims/lib/i386-linux-gnu/l2_auth_redir.so",
+        ):
+            chk = subprocess.run(
+                ["git", "check-ignore", "-q", ignored_sample], cwd=PROJECT_ROOT
+            )
+            self.assertEqual(chk.returncode, 0, f"Path must be gitignored: {ignored_sample}")
 
     def test_ai_agent_instructions_exist(self):
         """Verifies AGENTS.md, CLAUDE.md, and .cursorrules exist with operational commands."""

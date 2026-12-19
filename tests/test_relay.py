@@ -43,6 +43,24 @@ class TestRelayRouting(unittest.TestCase):
         self.assertEqual(res.returncode, 0)
         self.assertIn("iproute2", res.stdout)
 
+    def test_relay_and_vps_security_hardening(self):
+        relay_ctl = os.path.join(PROJECT_ROOT, "scripts", "relay_ctl.sh")
+        setup_vps = os.path.join(PROJECT_ROOT, "tools", "relay", "setup_vps.sh")
+        with open(relay_ctl, "r", encoding="utf-8") as f:
+            rc = f.read()
+        self.assertIn("_validate_relay_conf", rc)
+        self.assertIn("LC_ALL=C", rc)
+        self.assertIn("-- \"${target_ip}\"", rc)
+
+        with open(setup_vps, "r", encoding="utf-8") as f:
+            sv = f.read()
+        self.assertIn('GAME_SERVER_IP="45.235.99.29"', sv)
+        self.assertIn("-d ${GAME_SERVER_IP}/32", sv)
+        self.assertIn("ESTABLISHED,RELATED", sv)
+        self.assertIn("PresharedKey", sv)
+        self.assertNotIn('cat "${CLIENT_CONF}"', sv)
+        self.assertLess(sv.index("umask 077"), sv.index("mkdir -p /etc/wireguard"))
+
 
 if __name__ == "__main__":
     unittest.main()

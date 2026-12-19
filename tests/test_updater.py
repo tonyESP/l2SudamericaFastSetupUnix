@@ -144,9 +144,22 @@ class TestL2Updater(unittest.TestCase):
         class _FakeResp:
             def __init__(self, payload: bytes):
                 self._payload = payload
+                self._pos = 0
 
-            def read(self) -> bytes:
-                return self._payload
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def read(self, n: int = -1) -> bytes:
+                if n < 0:
+                    data = self._payload[self._pos :]
+                    self._pos = len(self._payload)
+                    return data
+                data = self._payload[self._pos : self._pos + n]
+                self._pos += len(data)
+                return data
 
         def fake_urlopen(req, timeout=30):
             url = req.full_url if hasattr(req, "full_url") else str(req)
@@ -226,12 +239,28 @@ class TestL2Updater(unittest.TestCase):
         ini = f"Version|1\n{hashlib.md5(payload).hexdigest().upper()}|system\\Engine.dll|{len(payload)}\n".encode()
 
         class _FakeResp:
-            def read(self) -> bytes:
-                return ini
+            def __init__(self, payload: bytes):
+                self._payload = payload
+                self._pos = 0
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def read(self, n: int = -1) -> bytes:
+                if n < 0:
+                    data = self._payload[self._pos :]
+                    self._pos = len(self._payload)
+                    return data
+                data = self._payload[self._pos : self._pos + n]
+                self._pos += len(data)
+                return data
 
         with tempfile.TemporaryDirectory() as tmpdir:
             os.makedirs(os.path.join(tmpdir, "system"))
-            with mock.patch("urllib.request.urlopen", return_value=_FakeResp()):
+            with mock.patch("urllib.request.urlopen", return_value=_FakeResp(ini)):
                 ok, dl, mir, err = l2_updater.sync_client(
                     tmpdir, base_url="http://mock/", check_only=True
                 )
@@ -264,6 +293,53 @@ class TestL2Updater(unittest.TestCase):
         self.assertIn("systextures\\l2font-e.utx", clan_preserve)
         self.assertIn("system\\skillgrp.dat", clan_preserve)
         self.assertIn("system\\systemmsg-e.dat", clan_preserve)
+
+    def test_updater_rejects_path_traversal_and_normalizes_bypass_variants(self):
+        import l2_updater
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            for bad in (
+                "..\\outside.txt",
+                "system\\..\\..\\evil.sh",
+                "/tmp/absolute.txt",
+                "C:\\Windows\\System32\\cmd.exe",
+                "system\\bad\x00name.dll",
+            ):
+                with self.assertRaises(ValueError, msg=f"Should reject {bad!r}"):
+                    l2_updater.resolve_case_insensitive(tmpdir, bad)
+
+            bad_ini = "AA578B2FE930C6ECB1739AB5768DE1CA|../../etc/cron.d/pwn|12\n"
+            with self.assertRaises(ValueError):
+                l2_updater.parse_updater_ini(bad_ini)
+
+            self.assertEqual(l2_updater._norm_rel("system\\.\\d3d9.dll"), "system\\d3d9.dll")
+            self.assertEqual(l2_updater._norm_rel("system\\\\d3d9.dll"), "system\\d3d9.dll")
+
+    def test_updater_rejects_invalid_md5_and_negative_size(self):
+        import l2_updater
+
+        with self.assertRaises(ValueError):
+            l2_updater.parse_updater_ini("NOT_AN_MD5|system\\Engine.dll|10\n")
+        with self.assertRaises(ValueError):
+            l2_updater.parse_updater_ini("AA578B2FE930C6ECB1739AB5768DE1CA|system\\Engine.dll|-5\n")
+
+    def test_updater_blocks_symlink_escape_and_uses_safe_mirror_temp(self):
+        import l2_updater
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            base = os.path.join(tmpdir, "client")
+            outside = os.path.join(tmpdir, "outside")
+            os.makedirs(base)
+            os.makedirs(outside)
+            os.symlink(outside, os.path.join(base, "system"))
+            with self.assertRaises(ValueError):
+                l2_updater.resolve_case_insensitive(base, "system\\Engine.dll")
+
+        updater_src = os.path.join(SCRIPTS_DIR, "l2_updater.py")
+        with open(updater_src, "r", encoding="utf-8") as f:
+            src = f.read()
+        self.assertNotIn("shutil.copy2(dll_path, orig_path)", src)
+        self.assertNotIn('.l2mir_{os.getpid()}_', src)
 
 
 if __name__ == "__main__":
