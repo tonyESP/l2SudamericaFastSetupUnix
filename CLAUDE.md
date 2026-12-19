@@ -6,7 +6,7 @@ See `AGENTS.md` for full engineering standards and architectural invariants.
 ```bash
 ./quick_setup.sh --non-interactive
 ```
-*(Accepts `--client-path <path_to_client_or_rar>` if client is stored outside).*
+*(Interactive wizard: `./quick_setup.sh` — free add-ons ON by default, paid Lossless Scaling `lsfg-vk` opt-in OFF. Steam Deck/SteamOS: `./quick_setup.sh --deck --no-vkbasalt`. Accepts `--client-path <path_to_client_or_rar>` if client is stored outside).*
 
 ## Verification & Diagnostics
 ```bash
@@ -17,15 +17,15 @@ python3 -m unittest discover -s tests -p "test_*.py" -v
 ## Running the Game
 - Daily Remaster (60 FPS):   `./scripts/l2_ctl.sh run l2suda-optimizado`
 - Daily Ethical QoL Plus:    `./scripts/l2_ctl.sh run l2suda-optimizado-plus`
-- With Frame Gen (WoW64):    `./scripts/l2_ctl.sh run l2suda-optimizado-plus --lsfg`
+- With Frame Gen (WoW64):    `./scripts/l2_ctl.sh run l2suda-optimizado-plus --lsfg` *(add `--no-vkbasalt` to disable post-processing)*
 - Siege / Ultra-FPS:         `./scripts/l2_ctl.sh run l2suda-asedio`
 - Audit Official Updates:    `./scripts/l2_ctl.sh update --check`
 - Sync Official Updates:     `./scripts/l2_ctl.sh update`
-- Modern Stack Setup:        `./scripts/setup_dxvk.sh --force` | `./scripts/enable_ntsync_hwe.sh` | `./scripts/setup_lsfg.sh` (see `docs/MODERN_STACK_GUIDE.md`)
+- Modern Stack Setup:        `./scripts/setup_dxvk.sh --force` | `./scripts/enable_ntsync_hwe.sh` | `./scripts/setup_mangohud.sh` | `./scripts/setup_vkbasalt.sh` | `./scripts/setup_lsfg.sh` | `./scripts/adapt_display.py --detect-only` (see `docs/MODERN_STACK_GUIDE.md`)
 - Stop all instances:        `./scripts/l2_ctl.sh stop all`
 
 ## Strict Invariants
 1. Never commit `clients/`, `prefixes/`, `downloads/`, `tools/lsfg_vk/`, `.env`, or `.rar`/`.zip`/`.7z`/`.tar.*` archives.
 2. 100% Ban-Safe: never modify `.utx`, `l2.ini`, or `L2.exe`. All tuning is injected via DXVK, Option.ini, vkBasalt, `lsfg-vk`, and socket shims.
 3. Keep `StartupFullScreen=False`, `UseAGP=False`, `GPUAnimation=False`, `PostProc=0` to prevent UE2.5 GPF crashes.
-4. Load `lsfg-vk` ONLY as an implicit Vulkan layer via `XDG_DATA_DIRS` on pure WoW64 (`wine-11.22-staging-amd64-wow64`), never via `VK_INSTANCE_LAYERS` (breaks `DISABLE_LSFG=1` recursion guard). Default `LSFG_EXPERIMENTAL_PRESENT_MODE=fifo`.
+4. Load `lsfg-vk` ONLY as an implicit Vulkan layer via `XDG_DATA_DIRS` on pure WoW64 (`wine-11.22-staging-amd64-wow64`), never via `VK_INSTANCE_LAYERS` (breaks `DISABLE_LSFG=1` recursion guard). Mandatory 3-layer order: `vkbasalt/xdg64:lsfg_vk/xdg:mangohud/xdg:...` (`DXVK -> vkBasalt 64-bit -> lsfg-vk -> MangoHud v0.8.4 -> ICD`), with `tools/patches/vkbasalt-lsfg-compat.patch`. Default `LSFG_EXPERIMENTAL_PRESENT_MODE=fifo`.

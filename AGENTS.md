@@ -53,11 +53,11 @@ Si eres un modelo de IA (Antigravity, Cursor, Claude Code, Windsurf, Copilot, et
    # En Fedora:
    sudo dnf install -y python3 curl p7zip p7zip-plugins gamemode winetricks
    ```
-2. **Ejecutar el Setup Automatizado**:
+2. **Ejecutar el Setup Automatizado (o Asistente Interactivo)**:
    ```bash
    ./quick_setup.sh --non-interactive
    ```
-   *Nota: Si el cliente `.rar`/`.zip` está en otra ruta, pasa `--client-path <ruta>`.*
+   *Nota: `./quick_setup.sh` sin flags lanza el asistente interactivo (add-ons gratis activos por defecto; `lsfg-vk` de pago opt-in `N`). En Steam Deck/SteamOS usa `--deck --no-vkbasalt`. Si el cliente `.rar`/`.zip` está en otra ruta, pasa `--client-path <ruta>`.*
 3. **Validar la salud del sistema y tests**:
    ```bash
    ./scripts/l2_ctl.sh doctor
@@ -69,8 +69,8 @@ Si eres un modelo de IA (Antigravity, Cursor, Claude Code, Windsurf, Copilot, et
   `./scripts/l2_ctl.sh run l2suda-optimizado`
 - **Lanzar con Frame Generation (`lsfg-vk` + WoW64 puro + `fifo` pacing)**:
   `./scripts/l2_ctl.sh run l2suda-optimizado-plus --lsfg`
-- **Instalar / auditar stack moderno (DXVK `v3.2.1`, `NTSYNC`, `lsfg-vk`)**:
-  `./scripts/setup_dxvk.sh --force` | `./scripts/enable_ntsync_hwe.sh --dry-run` | `./scripts/setup_lsfg.sh` (ver [`docs/MODERN_STACK_GUIDE.md`](docs/MODERN_STACK_GUIDE.md))
+- **Instalar / auditar stack moderno (DXVK `v3.2.1`, `NTSYNC`, `MangoHud v0.8.4`, `vkBasalt 64-bit`, `lsfg-vk`, pantalla)**:
+  `./scripts/setup_dxvk.sh --force` | `./scripts/enable_ntsync_hwe.sh --dry-run` | `./scripts/setup_mangohud.sh` | `./scripts/setup_vkbasalt.sh` | `./scripts/setup_lsfg.sh` | `./scripts/adapt_display.py --detect-only` (ver [`docs/MODERN_STACK_GUIDE.md`](docs/MODERN_STACK_GUIDE.md))
 - **Lanzar cliente Asedios / Mass PvP (Ultra-FPS)**:
   `./scripts/l2_ctl.sh run l2suda-asedio`
 - **Auditar parches oficiales sin modificar disco**:
