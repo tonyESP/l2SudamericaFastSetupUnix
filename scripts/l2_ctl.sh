@@ -45,12 +45,31 @@ cmd_doctor() {
     echo -n "Kernel: "
     uname -r
 
-    # GPU
-    echo -n "GPU NVIDIA: "
-    if command -v nvidia-smi >/dev/null 2>&1; then
-        nvidia-smi --query-gpu=name,driver_version --format=csv,noheader
+    # GPU (NVIDIA / AMD / Intel / SteamOS)
+    echo -n "GPU: "
+    local os_id_str=""
+    if [[ -f /etc/os-release ]]; then
+        os_id_str=$(grep -E '^(ID|ID_LIKE|PRETTY_NAME)=' /etc/os-release | tr '[:upper:]' '[:lower:]' || true)
+    fi
+    if command -v nvidia-smi >/dev/null 2>&1 && nvidia-smi --query-gpu=name,driver_version --format=csv,noheader >/dev/null 2>&1; then
+        nvidia-smi --query-gpu=name,driver_version --format=csv,noheader | head -n 1
+    elif command -v vulkaninfo >/dev/null 2>&1; then
+        local gpu_name
+        gpu_name=$(vulkaninfo --summary 2>/dev/null | grep -m1 "deviceName" | sed 's/.*deviceName[[:space:]]*=[[:space:]]*//' || true)
+        if [[ -n "${gpu_name}" ]]; then
+            echo -e "${C_GREEN}${gpu_name}${C_RESET}"
+        else
+            echo -e "${C_YELLOW}No detectada vía Vulkan${C_RESET}"
+        fi
+    elif command -v lspci >/dev/null 2>&1; then
+        local pci_gpu
+        pci_gpu=$(lspci 2>/dev/null | grep -iE 'vga|3d controller' | head -n 1 | sed 's/^[^:]*:[^:]*: //' || true)
+        echo "${pci_gpu:-No detectada}"
     else
-        echo -e "${C_RED}No detectada${C_RESET}"
+        echo -e "${C_YELLOW}No detectada${C_RESET}"
+    fi
+    if [[ "${os_id_str}" == *steamos* || "${os_id_str}" == *steamdeck* ]]; then
+        echo -e "  ${C_CYAN}[SteamOS / Steam Deck detectado]${C_RESET} Usa '--deck' en quick_setup.sh y distrobox si deseas compilar shims/vkBasalt."
     fi
 
     # Vulkan
@@ -113,6 +132,18 @@ cmd_doctor() {
         echo -e "${C_GREEN}Solo 64-bit WoW64${C_RESET}"
     else
         echo -e "${C_YELLOW}No instalado (ejecuta ./scripts/setup_vkbasalt.sh)${C_RESET}"
+    fi
+
+    # MangoHud
+    echo -n "MangoHud: "
+    if [[ -f "${L2_TOOLS_DIR}/mangohud/pkg/usr/lib/mangohud/lib64/libMangoHud.so" && -f "${L2_TOOLS_DIR}/mangohud/xdg/vulkan/implicit_layer.d/MangoHud.x86_64.json" ]]; then
+        echo -e "${C_GREEN}v0.8.4 (local xdg)${C_RESET}"
+    elif command -v mangohud >/dev/null 2>&1; then
+        local mh_ver
+        mh_ver=$(mangohud --version 2>/dev/null | head -n 1 || echo "sistema")
+        echo -e "${C_YELLOW}Sistema (${mh_ver}; ejecuta ./scripts/setup_mangohud.sh para v0.8.4 local)${C_RESET}"
+    else
+        echo -e "${C_YELLOW}No instalado (ejecuta ./scripts/setup_mangohud.sh)${C_RESET}"
     fi
 
     # Runner

@@ -172,12 +172,16 @@ grep lsfg /proc/$(pgrep -f 'L2\.exe' | head -n1)/maps
 
 ```bash
 git clone git@github.com:tonyESP/l2SudamericaFastSetupUnix.git L2 && cd L2
-./quick_setup.sh --non-interactive          # Dependencias, shims, cliente y perfiles base
-./scripts/setup_dxvk.sh --force             # DXVK v3.2.1 (sin openvr_api_dxvk.dll)
+./quick_setup.sh                            # Asistente interactivo (adapt_display, MangoHud, vkBasalt; lsfg-vk opt-in)
+# o desatendido (sin add-ons de pago):
+./quick_setup.sh --non-interactive
+# o Steam Deck / SteamOS:
+./quick_setup.sh --deck --no-vkbasalt
 ./scripts/enable_ntsync_hwe.sh --apply      # Ubuntu 24.04 / Mint 22.x -> reiniciar y validar
-./scripts/setup_lsfg.sh                     # lsfg-vk v1.0.0 implícito + Wine 11.22 WoW64
-# (Instalar Lossless Scaling en Steam con Proton forzado)
-./scripts/l2_ctl.sh doctor                  # Todo en verde
+./scripts/setup_mangohud.sh                 # MangoHud v0.8.4 local (gratis, sin sudo)
+./scripts/setup_vkbasalt.sh                 # vkBasalt 64-bit + reshade-shaders + SweetFX (gratis)
+./scripts/setup_lsfg.sh                     # Solo si tienes Lossless Scaling comprado en Steam
+./scripts/l2_ctl.sh doctor                  # Todo en verde (NVIDIA / AMD / Intel / SteamOS)
 python3 -m unittest discover -s tests -p "test_*.py" -v
 ```
 

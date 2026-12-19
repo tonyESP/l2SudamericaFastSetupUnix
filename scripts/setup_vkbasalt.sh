@@ -21,6 +21,12 @@ VKBASALT_XDG64_JSON="${VKBASALT_XDG64_DIR}/vkBasalt.x86_64.json"
 VKBASALT_XDG32_DIR="${VKBASALT_DIR}/xdg32/vulkan/implicit_layer.d"
 VKBASALT_XDG32_JSON="${VKBASALT_XDG32_DIR}/vkBasalt.x86.json"
 VKBASALT_CONF="${VKBASALT_DIR}/vkBasalt.conf"
+RESHADE_SHADERS_DIR="${VKBASALT_DIR}/reshade-shaders"
+RESHADE_SHADERS_REPO="https://github.com/crosire/reshade-shaders.git"
+RESHADE_SHADERS_BRANCH="slim"
+SWEETFX_DIR="${VKBASALT_DIR}/sweetfx"
+SWEETFX_REPO="https://github.com/CeeJayDK/SweetFX.git"
+SWEETFX_BRANCH="master"
 COMPAT_PATCH="${L2_TOOLS_DIR}/patches/vkbasalt-lsfg-compat.patch"
 
 MODE="install"
@@ -63,6 +69,16 @@ report_status() {
     else
         log_warn "Falta manifiesto implícito 32-bit: ${VKBASALT_XDG32_JSON}"
     fi
+    if [[ -d "${RESHADE_SHADERS_DIR}/Shaders" ]]; then
+        log_success "Shaders ReShade encontrados: ${RESHADE_SHADERS_DIR}"
+    else
+        log_warn "Faltan shaders ReShade: ${RESHADE_SHADERS_DIR} (ejecuta ./scripts/setup_vkbasalt.sh)"
+    fi
+    if [[ -d "${SWEETFX_DIR}/Shaders/SweetFX" ]]; then
+        log_success "Shaders SweetFX encontrados: ${SWEETFX_DIR}"
+    else
+        log_warn "Faltan shaders SweetFX: ${SWEETFX_DIR} (ejecuta ./scripts/setup_vkbasalt.sh)"
+    fi
 }
 
 write_manifest() {
@@ -100,9 +116,16 @@ if [[ "${MODE}" == "check" ]]; then
     exit 0
 fi
 
-for req in meson ninja g++ glslangValidator patch python3; do
+for req in meson ninja g++ glslangValidator patch python3 git; do
     if ! command -v "${req}" >/dev/null 2>&1; then
         log_error "Falta herramienta requerida para compilar vkBasalt 64-bit: ${req}"
+        if [[ -f /etc/os-release ]] && grep -qiE 'steamos|steamdeck|bazzite|immutable' /etc/os-release; then
+            log_info "Sistema inmutable detectado (p. ej. SteamOS/Steam Deck):"
+            log_info "  1) Compila dentro de distrobox (Ubuntu/Arch) montando esta carpeta, o"
+            log_info "  2) Lanza el juego sin post-procesado usando '--no-vkbasalt' (o L2_VKBASALT=0)."
+        else
+            log_info "Instala dependencias (Ubuntu/Mint: sudo apt install -y meson ninja-build g++ glslang-tools patch git) o usa '--no-vkbasalt'."
+        fi
         exit 1
     fi
 done
@@ -117,6 +140,18 @@ mkdir -p "${VKBASALT_DIR}" "${VKBASALT_INSTALL}/lib64"
 if [[ ! -d "${VKBASALT_SRC}" ]]; then
     log_info "Clonando vkBasalt ${VKBASALT_TAG} en ${VKBASALT_SRC}..."
     git clone --depth 1 --branch "${VKBASALT_TAG}" "${VKBASALT_REPO}" "${VKBASALT_SRC}"
+fi
+
+if [[ ! -d "${RESHADE_SHADERS_DIR}/Shaders" ]]; then
+    log_info "Descargando reshade-shaders (${RESHADE_SHADERS_BRANCH})..."
+    rm -rf "${RESHADE_SHADERS_DIR}"
+    git clone --depth 1 --branch "${RESHADE_SHADERS_BRANCH}" "${RESHADE_SHADERS_REPO}" "${RESHADE_SHADERS_DIR}"
+fi
+
+if [[ ! -d "${SWEETFX_DIR}/Shaders/SweetFX" ]]; then
+    log_info "Descargando SweetFX (${SWEETFX_BRANCH})..."
+    rm -rf "${SWEETFX_DIR}"
+    git clone --depth 1 --branch "${SWEETFX_BRANCH}" "${SWEETFX_REPO}" "${SWEETFX_DIR}"
 fi
 
 # Apply compatibility patch idempotently
