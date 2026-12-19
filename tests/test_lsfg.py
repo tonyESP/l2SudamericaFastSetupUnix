@@ -50,6 +50,7 @@ class TestLsfgVkSupport(unittest.TestCase):
             "LSFG_MULTIPLIER",
             "LSFG_FLOW_SCALE",
             "LSFG_PERFORMANCE_MODE",
+            "LSFG_EXPERIMENTAL_PRESENT_MODE:-fifo",
         ):
             self.assertIn(token, content, f"Missing '{token}' in scripts/l2_ctl.sh")
 
@@ -134,6 +135,37 @@ class TestLsfgVkSupport(unittest.TestCase):
         self.assertIn("ELF 64-bit", file_res.stdout)
         i386_loader = os.path.join(runner_dir, "lib", "wine", "i386-unix", "wine")
         self.assertFalse(os.path.exists(i386_loader), "Pure WoW64 runner must not ship i386-unix/wine")
+
+    def test_modern_stack_reproducibility_docs_exist(self):
+        guide_path = os.path.join(PROJECT_ROOT, "docs", "MODERN_STACK_GUIDE.md")
+        self.assertTrue(os.path.isfile(guide_path), "docs/MODERN_STACK_GUIDE.md missing")
+        with open(guide_path, "r", encoding="utf-8") as f:
+            guide = f.read()
+
+        for token in (
+            "DXVK",
+            "3.2.1",
+            "enable_ntsync_hwe.sh",
+            "/dev/ntsync",
+            "setup_lsfg.sh",
+            "wine-11.22-staging-amd64-wow64",
+            "XDG_DATA_DIRS",
+            "DISABLE_LSFG",
+            "LSFG_EXPERIMENTAL_PRESENT_MODE",
+            "fifo",
+        ):
+            self.assertIn(token, guide, f"Missing '{token}' in docs/MODERN_STACK_GUIDE.md")
+
+        for doc_name in ("README.md", "AGENTS.md", "CLAUDE.md"):
+            doc_path = os.path.join(PROJECT_ROOT, doc_name)
+            with open(doc_path, "r", encoding="utf-8") as f:
+                content = f.read()
+            self.assertIn("--lsfg", content, f"Missing '--lsfg' in {doc_name}")
+            self.assertIn(
+                "MODERN_STACK_GUIDE.md",
+                content,
+                f"Missing 'MODERN_STACK_GUIDE.md' reference in {doc_name}",
+            )
 
 
 if __name__ == "__main__":

@@ -66,10 +66,12 @@ Todos los perfiles arrancan con **lanzador blindado** (`scripts/l2_ctl.sh`): ant
 
 ## 2. Arquitectura y Optimizaciones Implementadas
 
-### A. Gráficos externos (DXVK + vkBasalt 32-bit + UE2.5)
-- **DXVK (`config/dxvk.conf.template` / `dxvk.siege.conf.template`)**: `d3d9.maxFrameRate = 60`, `presentInterval = 0`, `maxFrameLatency = 1`, `latencySleep = True`, `allowFse = False`, `deviceLossOnFocusLoss = False`, `enableGraphicsPipelineLibrary = Auto` y `numCompilerThreads = 4`.
-- **vkBasalt (`config/vkBasalt.conf.template`)**: cadena `smaa:tonemap:vibrance:curves:cas` (sin `deband` ni `FakeHDR` para no crear trama sobre texturas DXT de 2006), con `Gamma = 0.96`, `Exposure = 0.04`, `Vibrance = 0.34`, `Contrast = 0.32`, `casSharpness = 0.45` (tecla **`Home`** para activar/desactivar en vivo).
-- **MangoHud 32-bit**: `fps,fps_metrics=0.01,frametime,frame_timing=1,cpu_stats,gpu_stats` (tecla **`Shift_R+F12`**).
+### A. Gráficos externos (DXVK `v3.2.1` + vkBasalt 32-bit + `lsfg-vk` WoW64 + UE2.5)
+- **DXVK `v3.2.1` (`config/dxvk.conf.template` / `dxvk.siege.conf.template`)**: `d3d9.maxFrameRate = 60`, `presentInterval = 0`, `maxFrameLatency = 1`, `latencySleep = True`, `allowFse = False`, `deviceLossOnFocusLoss = False`, `enableGraphicsPipelineLibrary = Auto` y `numCompilerThreads = 4`. Sin `openvr_api_dxvk.dll`.
+- **Sincronización NT nativa (`NTSYNC`)**: `scripts/l2_ctl.sh` detecta `/dev/ntsync` (kernel `>= 6.14`, activable en Ubuntu/Mint vía `./scripts/enable_ntsync_hwe.sh`) y hace `unset WINEESYNC WINEFSYNC` para usar el driver nativo de `wine-11.22-staging`.
+- **Frame Generation opt-in (`--lsfg`)**: `lsfg-vk` `v1.0.0` cargado como **capa implícita** vía `XDG_DATA_DIRS` sobre el runner puro **`wine-11.22-staging-amd64-wow64`** (`prefixes/<perfil>-wow64`), con `LSFG_EXPERIMENTAL_PRESENT_MODE=fifo` por defecto para eliminar *judder* en paneles 60 Hz X11. Guía completa: [`docs/MODERN_STACK_GUIDE.md`](docs/MODERN_STACK_GUIDE.md).
+- **vkBasalt (`config/vkBasalt.conf.template`)**: cadena `smaa:tonemap:vibrance:curves:cas` (sin `deband` ni `FakeHDR` para no crear trama sobre texturas DXT de 2006), con `Gamma = 0.96`, `Exposure = 0.04`, `Vibrance = 0.34`, `Contrast = 0.32`, `casSharpness = 0.45` (tecla **`Home`** para activar/desactivar en vivo). Se omite automáticamente en modo `--lsfg` (64-bit).
+- **MangoHud**: `fps,fps_metrics=0.01,frametime,frame_timing=1,cpu_stats,gpu_stats` (tecla **`Shift_R+F12`**).
 
 ### B. Ergonomía Dual-Box (2 cuentas simultáneas en ventana)
 Al lanzar una segunda ventana con `./scripts/l2_ctl.sh run <perfil>`, `l2_ctl.sh` detecta la instancia activa (`pgrep`) y automáticamente:
@@ -145,6 +147,12 @@ for f in config/l2suda-*.desktop; do sed "s|/mnt/disk4u/L2|$(pwd)|g" "$f" > ~/.l
 # Arrancar
 ./scripts/l2_ctl.sh run l2suda-optimizado
 
+# Opcional: Stack Moderno (DXVK v3.2.1 + NTSYNC + Frame Generation opt-in)
+./scripts/setup_dxvk.sh --force          # Actualiza DXVK a v3.2.1 (sin openvr_api_dxvk.dll)
+./scripts/enable_ntsync_hwe.sh --apply   # Kernel HWE >= 6.14 en Ubuntu 24.04 / Mint 22.x (requiere reinicio)
+./scripts/setup_lsfg.sh                  # Instala lsfg-vk v1.0.0 implícito + Wine 11.22 WoW64 puro
+./scripts/l2_ctl.sh run l2suda-optimizado-plus --lsfg   # Frame Gen x2 con pacing fifo por defecto
+
 # Detener limpiamente instancias y liberar bloqueos dual-box en caso de cuelgue
 ./scripts/l2_ctl.sh stop all
 ```
@@ -189,6 +197,7 @@ Para jugadores en Europa que deseen recortar la latencia de ~262 ms (ruta están
 
 ## 6. Documentación Relacionada y Tests
 
+- Stack moderno reproducible (DXVK `v3.2.1` + `NTSYNC` + `lsfg-vk` WoW64 `fifo`): [`docs/MODERN_STACK_GUIDE.md`](docs/MODERN_STACK_GUIDE.md)
 - Guía de optimización de enrutamiento y relay: [`docs/ROUTING_RELAY_GUIDE.md`](docs/ROUTING_RELAY_GUIDE.md)
 - Informe técnico detallado de diagnóstico: [`docs/L2_SUDAMERICA_LINUX.md`](docs/L2_SUDAMERICA_LINUX.md)
 - Arquitectura y reglas del proyecto: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md), [`AGENTS.md`](AGENTS.md)

@@ -1,0 +1,190 @@
+# Guía Reproducible del Stack Moderno L2 Linux Core (DXVK 3.2.1 + NTSYNC + `lsfg-vk` WoW64)
+
+Guía técnica completa para reproducir **exactamente** en cualquier equipo Linux las optimizaciones externas 100% *ban-safe* aplicadas al entorno de Lineage 2 Interlude (Sudamérica).
+
+---
+
+## Resumen del Stack
+
+| Capa | Tecnología | Rol | Estado |
+|---|---|---|---|
+| Traducción D3D9 → Vulkan | **DXVK `v3.2.1`** (32-bit) | Estabilidad D3D9, `VK_EXT_present_timing`, sin `openvr_api_dxvk.dll` | Por defecto en perfiles Vulkan |
+| Sincronización NT en Kernel | **`NTSYNC` (`/dev/ntsync`)** + Wine `11.22` | Elimina round-trips IPC de `wineserver` en UE 2.5 CPU-bound | Automático con kernel `>= 6.14` |
+| Frame Generation (opt-in) | **`lsfg-vk` `v1.0.0`** + **Wine `11.22` Pure WoW64** | Duplica fluidez visual en zonas CPU-bound (Giran, Asedios) con `fifo` pacing | Bajo demanda (`--lsfg` / `L2_LSFG=1`) |
+
+> Todas las piezas operan **fuera** del cliente: nunca se modifican `L2.exe`, `l2.ini`, `.utx` ni `CliExt.dll`.
+
+---
+
+## 1. DXVK `v3.2.1` (sin `openvr_api_dxvk.dll`)
+
+### Por qué
+- Incorpora `VK_EXT_present_timing` (mejor *frame pacing* en modo ventana/VRR) y correcciones para motores Direct3D 9 legacy.
+- `scripts/setup_dxvk.sh` deja de copiar `openvr_api_dxvk.dll` (y borra copias previas), eliminando los avisos `Unable to read VR Path Registry` en los logs.
+- Las plantillas `config/dxvk.conf.template` y `config/dxvk.siege.conf.template` están alineadas con `v3.2.1`.
+
+### Cómo reproducir en otro equipo
+```bash
+./scripts/setup_dxvk.sh --force
+```
+Para desplegar de forma atómica (rompiendo posibles *hardlinks* compartidos entre perfiles) `tools/dxvk_32/d3d9.dll` y `dxgi.dll`:
+- `scripts/l2_ctl.sh run <perfil>` actualiza automáticamente el `system/` del perfil al arrancar si difiere.
+- Si deseas pre-desplegar en todos los perfiles DXVK:
+  ```bash
+  for p in l2suda-optimizado l2suda-optimizado-plus l2suda-asedio l2suda-clan-mod; do
+    cp -f tools/dxvk_32/d3d9.dll "clients/$p/system/d3d9.dll.tmp" && mv -f "clients/$p/system/d3d9.dll.tmp" "clients/$p/system/d3d9.dll"
+    cp -f tools/dxvk_32/dxgi.dll "clients/$p/system/dxgi.dll.tmp" && mv -f "clients/$p/system/dxgi.dll.tmp" "clients/$p/system/dxgi.dll"
+  done
+  ```
+
+### Verificación
+```bash
+./scripts/l2_ctl.sh doctor | grep DXVK
+# Esperado: DXVK 32-bit: v3.2.1
+```
+
+---
+
+## 2. `NTSYNC` Nativo en Kernel (`>= 6.14`) + Wine `11.22`
+
+### Por qué importa
+El runner `wine-11.22-staging` soporta `/dev/ntsync` de serie en `wineserver` (ya no necesita los parches `esync`/`fsync`). En kernels anteriores (`6.8`, por defecto en Linux Mint 22.x sin HWE), `/dev/ntsync` no existe y Wine cae a sincronización IPC más lenta.
+
+### Reproducción según distribución
+
+#### Ubuntu 24.04 / Linux Mint 22.x (`noble`)
+```bash
+# 1. Diagnóstico en solo lectura (kernel actual, candidato HWE y estado DKMS)
+./scripts/enable_ntsync_hwe.sh --dry-run
+
+# 2. Instalar kernel HWE (linux-generic-hwe-24.04), configurar /etc/modules-load.d/ntsync.conf
+#    y validar que DKMS compiló el módulo NVIDIA antes de reiniciar
+./scripts/enable_ntsync_hwe.sh --apply
+
+# 3. Reiniciar (manteniendo el kernel anterior 6.8 como respaldo en GRUB)
+```
+Notas técnicas de `scripts/enable_ntsync_hwe.sh`:
+- Tolera errores de repositorios APT de terceros (ej. claves GPG externas caducadas como Spotify) emitiendo `[WARN]` y continuando con los repositorios oficiales de Ubuntu.
+- Filtra `Status == "install ok installed"` y elimina el prefijo `unsigned-` en `linux-image-*-generic` para cruzar con exactitud el nombre de kernel contra `dkms status`.
+
+#### Arch Linux / Manjaro / Fedora / SteamOS
+1. Asegúrate de arrancar un kernel `>= 6.14`.
+2. Activa la carga automática del módulo:
+   ```bash
+   echo ntsync | sudo tee /etc/modules-load.d/ntsync.conf
+   sudo modprobe ntsync
+   ```
+
+### Comportamiento en `scripts/l2_ctl.sh`
+Cuando `/dev/ntsync` es legible:
+- Hace `unset WINEESYNC WINEFSYNC` para evitar heredar variables antiguas de `scripts/env.sh`.
+- Registra `[INFO] Sincronización NT: NTSYNC nativo (/dev/ntsync) activo.`
+
+### Verificación real
+```bash
+ls -la /dev/ntsync
+# Esperado: crw-rw-rw- ... /dev/ntsync
+
+./scripts/l2_ctl.sh doctor | grep NTSYNC
+# Esperado: NTSYNC (/dev/ntsync): Activo (sincronización NT nativa en kernel)
+
+# Con L2 ejecutándose, confirmar descriptores reales en wineserver:
+ls -la /proc/$(pgrep -f wineserver | head -n1)/fd | grep ntsync | head -n 5
+```
+
+---
+
+## 3. Frame Generation (`lsfg-vk` `v1.0.0`) vía Wine `11.22` Pure WoW64
+
+### Dos invariantes críticas aprendidas en vivo
+
+1. **Pure WoW64 es obligatorio para `L2.exe` (32-bit)**:
+   - Un prefijo `#arch=win32` con Wine multilib (`wine-11.22-staging-amd64`) carga `i386-unix/winevulkan.so` y Vulkan 32-bit, que **ignora en silencio** `liblsfg-vk.so` (ELF 64-bit).
+   - La variante **`wine-11.22-staging-amd64-wow64`** (solo `i386-windows`, `x86_64-unix`, `x86_64-windows`, **sin** `i386-unix/wine`) ejecuta `L2.exe` + DXVK 32-bit sobre el cargador Vulkan de 64 bits (`x86_64-unix/winevulkan.so`), permitiendo que `liblsfg-vk.so` enganche nativamente.
+   - El modo `--lsfg` usa un prefijo aislado `prefixes/<server_id>-wow64` (`#arch=win64`) para no tocar jamás los prefijos `win32` diarios.
+
+2. **Debe cargarse SIEMPRE como capa implícita vía `XDG_DATA_DIRS` (NUNCA `VK_INSTANCE_LAYERS`)**:
+   - Al crear el swapchain de `L2.exe`, `lsfg-vk` `v1.0.0` crea un dispositivo Vulkan interno de cómputo (sin `VK_KHR_swapchain`) protegido con `setenv("DISABLE_LSFG", "1", 1)` (`src/context.cpp:97`).
+   - El cargador Vulkan **ignora `disable_environment` en capas explícitas** (`VK_INSTANCE_LAYERS`). Si se fuerza así, `lsfg-vk` se engancha recursivamente a sí mismo → `(no function pointer for vkCreateSwapchainKHR)` → crash `0xc0000005` en `vkQueuePresentKHR`.
+   - Por eso `scripts/setup_lsfg.sh` instala el manifiesto en `tools/lsfg_vk/xdg/vulkan/implicit_layer.d/VkLayer_LS_frame_generation.json` y `scripts/l2_ctl.sh` exporta **únicamente** `XDG_DATA_DIRS="${L2_TOOLS_DIR}/lsfg_vk/xdg:..."`.
+
+### Reproducción paso a paso en cualquier equipo
+
+1. **Instalar `lsfg-vk` + manifiesto implícito + runner WoW64 puro**:
+   ```bash
+   ./scripts/setup_lsfg.sh
+   ```
+   *(Crea `tools/lsfg_vk/` —ignorado por Git— y descarga `wine-11.22-staging-amd64-wow64` en `tools/runners/`).*
+
+2. **Obtener `Lossless.dll` legal desde Steam**:
+   - En Steam, clic derecho en **Lossless Scaling** → **Propiedades…** → **Compatibilidad** → marcar **Forzar el uso de una herramienta específica de compatibilidad de Steam Play** (cualquier Proton).
+   - Instalar (~100 MB). No hace falta ejecutar la aplicación.
+   - `scripts/setup_lsfg.sh` y `scripts/l2_ctl.sh` detectan `Lossless.dll` automáticamente en:
+     1. `$LSFG_DLL_PATH`
+     2. `tools/lsfg_vk/Lossless.dll`
+     3. Todas las bibliotecas declaradas en `libraryfolders.vdf` de Steam (nativo y Flatpak)
+     4. Rutas estándar (`~/.local/share/Steam/...`, `~/.steam/steam/...`, `/mnt/*/SteamLibrary/...`)
+
+3. **Aprovisionar prefijo WoW64 (opcional; si no existe, `l2_ctl.sh --lsfg` lo crea solo)**:
+   ```bash
+   ./scripts/provision_prefix.sh l2suda-optimizado-plus --wow64
+   ./scripts/provision_prefix.sh l2suda-optimizado --wow64
+   ```
+   *(Reutiliza fuentes y DLLs Win32 del prefijo base `win32` si existe, y aplica `MouseSpeed=0`, `ShowCrashDialog=0` y `UseTakeFocus=N`).*
+
+4. **Lanzar con Frame Generation (`fifo` por defecto)**:
+   ```bash
+   ./scripts/l2_ctl.sh run l2suda-optimizado-plus --lsfg
+   ```
+
+### Variables de entorno y tuning
+
+| Variable | Por defecto | Efecto |
+|---|---|---|
+| `LSFG_EXPERIMENTAL_PRESENT_MODE` | **`fifo`** | Usa VSync como metrónomo en salida de `lsfg-vk`: elimina el *diente de sierra* (`6.5 ms ↔ 26.8 ms`) en paneles 60 Hz bajo X11 y evita generar >60 FPS inútiles. Sobrescribible a `mailbox` o `immediate`. |
+| `LSFG_MULTIPLIER` | `2` | Multiplicador de frames (`--lsfg-mult N`). |
+| `LSFG_FLOW_SCALE` | `0.85` | Resolución del flujo óptico (bajar a `0.7` si la GPU va justa). |
+| `LSFG_PERFORMANCE_MODE` | `1` | Modo rendimiento (menor coste GPU en portátiles). |
+| `LSFG_LEGACY` | `1` | Lee configuración desde variables de entorno en lugar de `~/.config/lsfg-vk/conf.toml`. |
+| `LSFG_DLL_PATH` | *(auto)* | Ruta manual a `Lossless.dll`. |
+| `L2_LSFG` | `0` | Poner `L2_LSFG=1` equivale a pasar `--lsfg`. |
+| `DXVK_FRAME_RATE` | *(sin override)* | Opcional (`DXVK_FRAME_RATE=30`) si usas `--lsfg` en panel de 60 Hz fuera de zonas CPU-bound. |
+
+### Cuándo usar `--lsfg` y cuándo NO
+- **Sí compensa**: Giran abarrotado (~26 FPS → ~52–60 FPS visuales), asedios masivos, o monitores externos **120–144 Hz**.
+- **No compensa**: PvP/Olimpiadas competitivas o farmeo donde ya sostienes **60 FPS nativos** (añade ~16 ms de latencia con `fifo` y puede generar artefactos menores en texto/HUD).
+
+### Verificación real en vivo
+```bash
+# Estado general + detección Lossless.dll + runner WoW64
+./scripts/l2_ctl.sh doctor
+./scripts/setup_lsfg.sh --check
+
+# Con el juego abierto: confirmar que liblsfg-vk.so está mapeado y el swapchain activo
+grep -i "Swapchain context created" logs/last_run_l2suda-optimizado-plus.log
+grep lsfg /proc/$(pgrep -f 'L2\.exe' | head -n1)/maps
+```
+
+---
+
+## 4. Checklist Rápido en un Equipo Nuevo (De Cero a 100%)
+
+```bash
+git clone git@github.com:tonyESP/l2SudamericaFastSetupUnix.git L2 && cd L2
+./quick_setup.sh --non-interactive          # Dependencias, shims, cliente y perfiles base
+./scripts/setup_dxvk.sh --force             # DXVK v3.2.1 (sin openvr_api_dxvk.dll)
+./scripts/enable_ntsync_hwe.sh --apply      # Ubuntu 24.04 / Mint 22.x -> reiniciar y validar
+./scripts/setup_lsfg.sh                     # lsfg-vk v1.0.0 implícito + Wine 11.22 WoW64
+# (Instalar Lossless Scaling en Steam con Proton forzado)
+./scripts/l2_ctl.sh doctor                  # Todo en verde
+python3 -m unittest discover -s tests -p "test_*.py" -v
+```
+
+### Notas adicionales conocidas
+- **MangoHud en modo WoW64**: al cargar en 64 bits puede usar `libMangoHud.so` del sistema (si es versión antigua, loguea `Unknown option 'fps_metrics'` y no muestra la línea `1%`, pero es puramente cosmético y no afecta a `lsfg-vk`).
+- **`vkBasalt` 32-bit**: se omite automáticamente cuando `--lsfg` está activo (arquitectura 64 bits).
+- **Verificación del guard `DISABLE_LSFG=1`**:
+  ```bash
+  DISABLE_LSFG=1 XDG_DATA_DIRS="$PWD/tools/lsfg_vk/xdg:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}" \
+    vulkaninfo --summary >/dev/null && echo "GUARD_OK"
+  ```

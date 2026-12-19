@@ -67,6 +67,10 @@ Si eres un modelo de IA (Antigravity, Cursor, Claude Code, Windsurf, Copilot, et
 ### B. Comandos de Control Diario
 - **Lanzar cliente Juego Diario (Remaster 60 FPS)**:
   `./scripts/l2_ctl.sh run l2suda-optimizado`
+- **Lanzar con Frame Generation (`lsfg-vk` + WoW64 puro + `fifo` pacing)**:
+  `./scripts/l2_ctl.sh run l2suda-optimizado-plus --lsfg`
+- **Instalar / auditar stack moderno (DXVK `v3.2.1`, `NTSYNC`, `lsfg-vk`)**:
+  `./scripts/setup_dxvk.sh --force` | `./scripts/enable_ntsync_hwe.sh --dry-run` | `./scripts/setup_lsfg.sh` (ver [`docs/MODERN_STACK_GUIDE.md`](docs/MODERN_STACK_GUIDE.md))
 - **Lanzar cliente Asedios / Mass PvP (Ultra-FPS)**:
   `./scripts/l2_ctl.sh run l2suda-asedio`
 - **Auditar parches oficiales sin modificar disco**:
@@ -85,8 +89,13 @@ Si eres un modelo de IA (Antigravity, Cursor, Claude Code, Windsurf, Copilot, et
    - `StartupFullScreen=False` (obligatorio: fullscreen exclusivo congela X11/Wine).
    - `UseAGP=False`, `GPUAnimation=False`, `PostProc=0` (obligatorio: previene GPF `UHDREffect::PostRender`).
    - `d3d9.deviceLossOnFocusLoss = False` y `UseTakeFocus=N` en registro Wine (obligatorio: previene pantalla negra al usar tecla Super/Windows o Alt-Tab).
-3. **Higiene Git y Secretos**:
-   - **NUNCA** commitear carpetas `clients/*`, `prefixes/*`, `downloads/*`, `.env`, ni archivos `.zip`, `.rar`, `.7z`, `.iso`, `.log`.
+3. **Invariantes del Stack Moderno (`DXVK v3.2.1` + `NTSYNC` + `lsfg-vk`)**:
+   - Cuando `/dev/ntsync` está disponible, `l2_ctl.sh` ejecuta `unset WINEESYNC WINEFSYNC` para usar el driver nativo del kernel en `wine-11.22-staging`.
+   - `lsfg-vk` (64-bit) **exige** el runner puro `wine-11.22-staging-amd64-wow64` (sin `i386-unix/wine`) y prefijos aislados `prefixes/<id>-wow64` (`#arch=win64`); los prefijos `win32` descartan en silencio `liblsfg-vk.so`.
+   - `lsfg-vk` **debe** cargarse como capa Vulkan **implícita** vía `XDG_DATA_DIRS` (`tools/lsfg_vk/xdg/vulkan/implicit_layer.d/`), **nunca** vía `VK_INSTANCE_LAYERS`, porque el cargador Vulkan ignora `DISABLE_LSFG=1` en capas explícitas y provoca recursión fatal (`0xc0000005` en `vkQueuePresentKHR`).
+   - `LSFG_EXPERIMENTAL_PRESENT_MODE` usa `fifo` por defecto para estabilizar el *frame pacing* en paneles 60 Hz X11.
+4. **Higiene Git y Secretos**:
+   - **NUNCA** commitear carpetas `clients/*`, `prefixes/*`, `downloads/*`, `tools/lsfg_vk/`, `.env`, ni archivos `.zip`, `.rar`, `.7z`, `.iso`, `.log`.
    - Toda credencial sensible vive exclusivamente en `.env` (ignorado por Git).
 
 ---

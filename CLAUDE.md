@@ -17,12 +17,15 @@ python3 -m unittest discover -s tests -p "test_*.py" -v
 ## Running the Game
 - Daily Remaster (60 FPS):   `./scripts/l2_ctl.sh run l2suda-optimizado`
 - Daily Ethical QoL Plus:    `./scripts/l2_ctl.sh run l2suda-optimizado-plus`
+- With Frame Gen (WoW64):    `./scripts/l2_ctl.sh run l2suda-optimizado-plus --lsfg`
 - Siege / Ultra-FPS:         `./scripts/l2_ctl.sh run l2suda-asedio`
 - Audit Official Updates:    `./scripts/l2_ctl.sh update --check`
 - Sync Official Updates:     `./scripts/l2_ctl.sh update`
+- Modern Stack Setup:        `./scripts/setup_dxvk.sh --force` | `./scripts/enable_ntsync_hwe.sh` | `./scripts/setup_lsfg.sh` (see `docs/MODERN_STACK_GUIDE.md`)
 - Stop all instances:        `./scripts/l2_ctl.sh stop all`
 
 ## Strict Invariants
-1. Never commit `clients/`, `prefixes/`, `downloads/`, `.env`, or `.rar`/`.zip`/`.7z`/`.tar.*` archives.
-2. 100% Ban-Safe: never modify `.utx`, `l2.ini`, or `L2.exe`. All tuning is injected via DXVK, Option.ini, vkBasalt, and socket shims.
+1. Never commit `clients/`, `prefixes/`, `downloads/`, `tools/lsfg_vk/`, `.env`, or `.rar`/`.zip`/`.7z`/`.tar.*` archives.
+2. 100% Ban-Safe: never modify `.utx`, `l2.ini`, or `L2.exe`. All tuning is injected via DXVK, Option.ini, vkBasalt, `lsfg-vk`, and socket shims.
 3. Keep `StartupFullScreen=False`, `UseAGP=False`, `GPUAnimation=False`, `PostProc=0` to prevent UE2.5 GPF crashes.
+4. Load `lsfg-vk` ONLY as an implicit Vulkan layer via `XDG_DATA_DIRS` on pure WoW64 (`wine-11.22-staging-amd64-wow64`), never via `VK_INSTANCE_LAYERS` (breaks `DISABLE_LSFG=1` recursion guard). Default `LSFG_EXPERIMENTAL_PRESENT_MODE=fifo`.
