@@ -589,7 +589,8 @@ print("1" if srv.get("lsfg") else "0")
         export LSFG_MULTIPLIER="${cli_lsfg_mult:-${LSFG_MULTIPLIER:-2}}"
         export LSFG_FLOW_SCALE="${LSFG_FLOW_SCALE:-0.85}"
         export LSFG_PERFORMANCE_MODE="${LSFG_PERFORMANCE_MODE:-1}"
-        log_info "Frame Generation (lsfg-vk x${LSFG_MULTIPLIER} vía capa implícita WoW64 64-bit, flow=${LSFG_FLOW_SCALE}, perf=${LSFG_PERFORMANCE_MODE}) activo."
+        export LSFG_EXPERIMENTAL_PRESENT_MODE="${LSFG_EXPERIMENTAL_PRESENT_MODE:-fifo}"
+        log_info "Frame Generation (lsfg-vk x${LSFG_MULTIPLIER} vía capa implícita WoW64 64-bit, flow=${LSFG_FLOW_SCALE}, perf=${LSFG_PERFORMANCE_MODE}, present=${LSFG_EXPERIMENTAL_PRESENT_MODE}) activo."
     fi
 
     if [[ "${opt_mangohud}" == "1" ]]; then
@@ -597,7 +598,11 @@ print("1" if srv.get("lsfg") else "0")
             export VK_ADD_LAYER_PATH="${L2_TOOLS_DIR}/mangohud/layer.d${VK_ADD_LAYER_PATH:+:${VK_ADD_LAYER_PATH}}"
             export MANGOHUD=1
             export MANGOHUD_CONFIG="${MANGOHUD_CONFIG:-position=top-right,fps,fps_metrics=0.01,frametime,frame_timing=1,cpu_stats,gpu_stats,font_size=18,background_alpha=0.45,toggle_hud=Shift_R+F12}"
-            log_info "Telemetría MangoHud 32-bit activa (top-right, toggle: Shift_R+F12)."
+            if [[ "${use_lsfg}" == "1" ]]; then
+                log_info "Telemetría MangoHud 64-bit activa (WoW64, top-right, toggle: Shift_R+F12)."
+            else
+                log_info "Telemetría MangoHud 32-bit activa (top-right, toggle: Shift_R+F12)."
+            fi
         elif [[ "${opt_dxvk}" == "1" ]]; then
             export DXVK_HUD="${DXVK_HUD:-fps,frametimes,gpuload,scale=0.85,opacity=0.8}"
             log_info "Telemetría DXVK HUD activa (fps, frametimes, gpuload)."
