@@ -136,7 +136,10 @@ python3 -m unittest discover -s tests -p "test_*.py" -v
 # Instalar lanzadores en el menú de aplicaciones (adapta rutas automáticamente a tu carpeta)
 for f in config/l2suda-*.desktop; do sed "s|/mnt/disk4u/L2|$(pwd)|g" "$f" > ~/.local/share/applications/"$(basename "$f")"; done
 
-# Actualizar parches oficiales del servidor (sin pisar DXVK y copiando cambios a asedio)
+# Auditar si hay parches oficiales disponibles sin tocar archivos locales
+./scripts/l2_ctl.sh update --check
+
+# Actualizar parches oficiales del servidor (descarga 1 vez, espeja con hardlinks a asedio/plus/interlude preservando QoL y DXVK)
 ./scripts/l2_ctl.sh update
 
 # Arrancar
@@ -190,6 +193,8 @@ Para jugadores en Europa que deseen recortar la latencia de ~262 ms (ruta están
 - Informe técnico detallado de diagnóstico: [`docs/L2_SUDAMERICA_LINUX.md`](docs/L2_SUDAMERICA_LINUX.md)
 - Arquitectura y reglas del proyecto: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md), [`AGENTS.md`](AGENTS.md)
 - Guía de tuning y troubleshooting: [`.agents/skills/l2-graphics-tuning/SKILL.md`](.agents/skills/l2-graphics-tuning/SKILL.md)
+- Guía y skill del updater inteligente multi-perfil: [`.agents/skills/l2-smart-updater/SKILL.md`](.agents/skills/l2-smart-updater/SKILL.md)
+- Especificación de telemetría y estadísticas Fair-Play (PvE + PvP): [`docs/L2_TELEMETRY_STATS_SPEC.md`](docs/L2_TELEMETRY_STATS_SPEC.md)
 - Suite de tests (`unittest`):
   ```bash
   python3 -m unittest discover -s tests -p "test_*.py" -v

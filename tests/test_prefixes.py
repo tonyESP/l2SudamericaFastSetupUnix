@@ -113,8 +113,9 @@ class TestWinePrefixes(unittest.TestCase):
                 user_reg = os.path.join(prefix_path, "user.reg")
                 with open(user_reg, "r", encoding="utf-8", errors="ignore") as f:
                     content = f.read()
+                self.assertIn(r'[Software\\Wine\\WineDbg]', content)
                 self.assertIn('"ShowCrashDialog"=dword:00000000', content)
-                self.assertIn(r'[Software\Wine\X11 Driver]', content)
+                self.assertIn(r'[Software\\Wine\\X11 Driver]', content)
                 self.assertIn('"UseTakeFocus"="N"', content)
 
 

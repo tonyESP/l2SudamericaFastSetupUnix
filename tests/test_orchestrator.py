@@ -52,6 +52,28 @@ class TestL2CtlOrchestrator(unittest.TestCase):
             f"Unexpected output: {res.stdout}"
         )
 
+    def test_l2_ctl_runtime_hardening_and_global_cleanup_state(self):
+        with open(L2_CTL, "r", encoding="utf-8") as f:
+            content = f.read()
+
+        # State used by EXIT trap must NOT be local to cmd_run()
+        self.assertNotIn("local _netlog_file=", content)
+        self.assertNotIn("local _slot_pid_file=", content)
+        self.assertIn("_L2_NETLOG_FILE=", content)
+        self.assertIn("_L2_SLOT_PID_FILE=", content)
+
+        # Runtime hardening: file descriptor limit, crash log, hardlink break
+        self.assertIn("ulimit -Sn", content)
+        self.assertIn("_break_runtime_hardlinks", content)
+        self.assertIn("last_run_", content)
+        self.assertIn("DXVK_LOG_LEVEL", content)
+
+    def test_gitignore_excludes_logs_directory(self):
+        gitignore = os.path.join(PROJECT_ROOT, ".gitignore")
+        with open(gitignore, "r", encoding="utf-8") as f:
+            lines = [line.strip() for line in f]
+        self.assertIn("logs/", lines)
+
 
 if __name__ == "__main__":
     unittest.main()

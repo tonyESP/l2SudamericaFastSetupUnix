@@ -69,8 +69,10 @@ Si eres un modelo de IA (Antigravity, Cursor, Claude Code, Windsurf, Copilot, et
   `./scripts/l2_ctl.sh run l2suda-optimizado`
 - **Lanzar cliente Asedios / Mass PvP (Ultra-FPS)**:
   `./scripts/l2_ctl.sh run l2suda-asedio`
-- **Sincronizar parches oficiales del servidor**:
-  `./scripts/l2_ctl.sh update` (descarga parches vía `updater.ini` sin tocar DXVK y parchea el diálogo de AGP en `D3DDrv.dll`).
+- **Auditar parches oficiales sin modificar disco**:
+  `./scripts/l2_ctl.sh update --check`
+- **Sincronizar parches oficiales del servidor (multi-perfil inteligente)**:
+  `./scripts/l2_ctl.sh update` (descarga una sola vez vía `updater.ini`, escribe atómicamente rompiendo *hardlinks* previos, espeja según el plan declarativo de `config/servers.json` preservando archivos QoL como `L2Font-e.utx` en `l2suda-optimizado-plus`, omite `d3d9.dll` de DXVK y re-parchea `D3DDrv.dll`).
 - **Detener procesos y liberar bloqueos Dual-Box**:
   `./scripts/l2_ctl.sh stop all`
 
@@ -91,7 +93,9 @@ Si eres un modelo de IA (Antigravity, Cursor, Claude Code, Windsurf, Copilot, et
 
 ## 4. MATRIZ DE SERVIDORES Y PERFILES (`config/servers.json`)
 
-- `l2suda-optimizado`: Perfil diario con DXVK (`d3d9.maxFrameRate=60`, `latencySleep=True`, `AF 16x`, `LOD -0.25`), vkBasalt (`SMAA+Tonemap+Vibrance+Curves+CAS`), y rango de visión expandido (`Pawn=6.0`, `StaticMesh=8.0`).
-- `l2suda-asedio`: Perfil Ultra-FPS para Mass PvP sin vkBasalt, sombras ni post-procesado (`Pawn=3.0`, `SkipAnim=1`, `ModelDetail=1`).
-- `l2sudamerica-interlude`: Perfil fallback bajo WineD3D clásico sin Vulkan.
+- `l2suda-optimizado`: Perfil diario con DXVK (`d3d9.maxFrameRate=60`, `latencySleep=True`, `AF 16x`, `LOD -0.25`), vkBasalt (`SMAA+Tonemap+Vibrance+Curves+CAS`), y rango de visión expandido (`Pawn=6.0`, `StaticMesh=8.0`). Primario de actualización (`updater.primary: true`).
+- `l2suda-optimizado-plus`: Perfil diario con QoL ético (mapas de Catacumbas/Necrópolis en `L2Font-e.utx` y mejoras de visibilidad). Se espeja automáticamente en `update` preservando `preserve_files`.
+- `l2suda-asedio`: Perfil Ultra-FPS para Mass PvP sin vkBasalt, sombras ni post-procesado (`Pawn=3.0`, `SkipAnim=1`, `ModelDetail=1`). Espejado automáticamente en `update`.
+- `l2sudamerica-interlude`: Perfil fallback bajo WineD3D clásico sin Vulkan. Espejado automáticamente en `update`.
+- `l2suda-clan-mod`: Laboratorio sandbox aislado (`mirror_with_primary: false`, solo se actualiza si se invoca explícitamente `./scripts/l2_ctl.sh update l2suda-clan-mod`).
 

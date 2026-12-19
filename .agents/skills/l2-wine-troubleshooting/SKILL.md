@@ -104,3 +104,21 @@ Para terminar de forma segura instancias colgadas sin dejar sockets huérfanos n
 ./scripts/l2_ctl.sh stop l2suda-optimizado
 ```
 El comando purga los PIDs en `/tmp/l2_dualbox_${UID}/slot_*.pid`, libera `launch.lock` y mata los procesos huérfanos con SIGTERM y SIGKILL si no responden.
+
+## 9. Análisis Forense de Crashes (`logs/last_run_*.log` y `systemd-coredump`)
+
+- **Logs rotados de bajo coste (0 FPS)**: `scripts/l2_ctl.sh` eleva `ulimit -Sn` al límite duro (`ulimit -Hn`, ej. `131072`), configura `DXVK_LOG_LEVEL=error` (`DXVK_LOG_PATH=logs/`) y `WINEDEBUG=-all,err+seh,err+virtual,err+vulkan,err+winediag`, guardando la salida de errores y código de salida en `logs/last_run_<perfil>.log` (con rotación a `logs/prev_run_<perfil>.log`).
+- **Aislamiento de archivos runtime**: Antes de arrancar `L2.exe`, `l2_ctl.sh` rompe automáticamente cualquier *hardlink* (`nlink > 1`) sobre archivos escribibles (`Option.ini`, `WindowsInfo.ini`, `L2CompiledShader.bin`, `l2s_capas_test07.log`, `chatfilter.ini`, `user.ini`) para evitar corrupción en Dual-Box o al alternar perfiles.
+- **Inspección de `SIGSEGV` en `ntdll.so`**: Si `L2.exe` genera un coredump de Linux, usar `coredumpctl list` y `coredumpctl info <PID>` junto con `objdump -d` sobre `ntdll.so` para distinguir carreras internas del runner (p. ej. `server_call_unlocked` en `wine-11.22-staging`) frente a excepciones de UE2.5 (`setup_raise_exception`) o fallos de Vulkan/DXVK.
+- **Invariante de traps en Bash**: Las variables usadas por `cleanup_run()` en `trap cleanup_run EXIT` (`_L2_NETLOG_FILE`, `_L2_SLOT_PID_FILE`, `_L2_RUN_*`) deben ser globales, nunca `local` a `cmd_run()`, porque el trap `EXIT` se ejecuta tras salir del ámbito de la función.
+
+## 10. Crash `Runaway loop detected` en `InventoryWnd` al craftear o actualizar inventario
+
+### Síntoma
+- *Critical Error* de UE2.5 al craftear en tiendas de enanas (*Dwarven Manufacture*) o recibir cambios de inventario:
+  `InventoryWnd Transient.InventoryWnd0 (Function Interface.InventoryWnd.496:0144) Runaway loop detected (over 1000000 iterations)`
+  `History: ... <- (InventoryWnd, Function Interface.InventoryWnd.OnEvent) <- NConsoleWnd::AddInventoryItem <- ItemListPacket`
+- `logs/last_run_<perfil>.log` no muestra errores de DXVK/Vulkan/Wine (es un bug interno de UnrealScript de `Interface.u` 3.0 ante una caché de posiciones de mochila corrupta).
+
+### Solución verificada
+- Con el cliente cerrado, eliminar el archivo `.dat` más reciente del personaje en `clients/<perfil>/iwo/` (caché local *Inventory Window Order*; no borra ítems del personaje, solo reinicia el orden visual de la mochila). Al reloguear, Interface 3.0 regenera un `.dat` limpio (sin *hardlinks*) y el crafteo rápido vuelve a funcionar sin crashes.

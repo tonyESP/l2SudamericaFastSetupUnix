@@ -10,6 +10,10 @@ export L2_TOOLS_DIR="${L2_PROJECT_ROOT}/tools"
 export L2_RUNNERS_DIR="${L2_TOOLS_DIR}/runners"
 export L2_DOWNLOADS_DIR="${L2_PROJECT_ROOT}/downloads"
 export L2_CONFIG_DIR="${L2_PROJECT_ROOT}/config"
+export L2_LOGS_DIR="${L2_PROJECT_ROOT}/logs"
+
+# Tools bin directory in PATH
+export PATH="${L2_TOOLS_DIR}/bin:${PATH}"
 
 # Load local non-committed credentials if present
 if [[ -f "${L2_PROJECT_ROOT}/.env" ]]; then
@@ -30,11 +34,12 @@ export __VK_LAYER_NV_optimus=NVIDIA_only
 # Wine DLL overrides for custom server loaders (dsetup.dll)
 export WINEDLLOVERRIDES="dsetup=n,b;${WINEDLLOVERRIDES:-}"
 
-# DXVK optimizations
-export DXVK_LOG_LEVEL=none
+# DXVK optimizations (error-only logging: 0 FPS cost, full crash visibility)
+export DXVK_LOG_LEVEL="${DXVK_LOG_LEVEL:-error}"
+export DXVK_LOG_PATH="${DXVK_LOG_PATH:-${L2_LOGS_DIR}}"
 export DXVK_STATE_CACHE=1
 export DXVK_STATE_CACHE_PATH="${L2_TOOLS_DIR}/dxvk_cache"
-mkdir -p "${DXVK_STATE_CACHE_PATH}"
+mkdir -p "${DXVK_STATE_CACHE_PATH}" "${L2_LOGS_DIR}"
 
 # WINE performance variables
 export WINEESYNC=1

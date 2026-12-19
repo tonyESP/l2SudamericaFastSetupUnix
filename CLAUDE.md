@@ -15,10 +15,12 @@ python3 -m unittest discover -s tests -p "test_*.py" -v
 ```
 
 ## Running the Game
-- Daily Remaster (60 FPS): `./scripts/l2_ctl.sh run l2suda-optimizado`
-- Siege / Ultra-FPS:       `./scripts/l2_ctl.sh run l2suda-asedio`
-- Sync Official Updates:   `./scripts/l2_ctl.sh update`
-- Stop all instances:      `./scripts/l2_ctl.sh stop all`
+- Daily Remaster (60 FPS):   `./scripts/l2_ctl.sh run l2suda-optimizado`
+- Daily Ethical QoL Plus:    `./scripts/l2_ctl.sh run l2suda-optimizado-plus`
+- Siege / Ultra-FPS:         `./scripts/l2_ctl.sh run l2suda-asedio`
+- Audit Official Updates:    `./scripts/l2_ctl.sh update --check`
+- Sync Official Updates:     `./scripts/l2_ctl.sh update`
+- Stop all instances:        `./scripts/l2_ctl.sh stop all`
 
 ## Strict Invariants
 1. Never commit `clients/`, `prefixes/`, `downloads/`, `.env`, or `.rar`/`.zip`/`.7z`/`.tar.*` archives.
