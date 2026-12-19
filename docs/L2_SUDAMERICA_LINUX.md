@@ -4,18 +4,24 @@ Este documento registra el diagnóstico completo, las optimizaciones gráficas, 
 
 ## 1. Perfiles de Cliente y Cadena de Montaje
 
-Se mantienen 3 perfiles declarativos en [`config/servers.json`](../config/servers.json) y [`config/downloads.json`](../config/downloads.json):
+Se mantienen 5 perfiles declarativos en [`config/servers.json`](../config/servers.json) y [`config/downloads.json`](../config/downloads.json):
 
 1. **`l2sudamerica-interlude` (Fallback Seguro / WineD3D)**:
    - Base limpia de Interlude + sincronización oficial de `updater.ini`.
    - Parche [`tools/patches/D3DDrv.dll.noagp`](../tools/patches/D3DDrv.dll.noagp) cuando aplica sobre `system/D3DDrv.dll` para suprimir el modal bloqueante de AGP desactivado.
 2. **`l2suda-optimizado` (Perfil Diario — Remaster Extreme)**:
-   - DXVK 32-bit (`d3d9.dll`, `dxgi.dll`, GPL `Auto`, `numCompilerThreads = 4`, `maxFrameRate = 60`, `presentInterval = 0`, `maxFrameLatency = 1`, `latencySleep = True`, `allowFse = False`, `deviceLossOnFocusLoss = False`, `samplerAnisotropy = 16`, `samplerLodBias = -0.25`).
+   - DXVK `v3.2.1` 32-bit (`d3d9.dll`, `dxgi.dll`, GPL `Auto`, `numCompilerThreads = 4`, `maxFrameRate = 60`, `presentInterval = 0`, `maxFrameLatency = 1`, `d3d9.cachedWriteOnlyBuffers = True`, `allowFse = False`, `deviceLossOnFocusLoss = False`, `samplerAnisotropy = 16`, `samplerLodBias = -0.25`).
    - `vkBasalt` 32-bit en swapchain Vulkan (`effects = smaa:tonemap:vibrance:curves:cas`, `Gamma = 0.96`, `Exposure = 0.04`, `Vibrance = 0.34`, `Contrast = 0.32`, `casSharpness = 0.45`, toggle en vivo **`Home`**).
    - `Option.ini`: `Gamma=1.000000`, `PostProc=0`, `GPUAnimation=False`, `AntiAliasing=0`, `L2WaterEffect.EffectType=2`, `[ClippingRange]` ampliado (`Terrain=10`, `Actor=8`, `StaticMesh=8`, `StaticMeshLod=8`, `Pawn=6`).
-3. **`l2suda-asedio` (Perfil Asedio / Mass PvP Ultra-FPS)**:
+   - Primario del updater oficial (`updater.primary: true`).
+3. **`l2suda-optimizado-plus` (Perfil Diario + QoL Ético)**:
+   - DXVK `v3.2.1` sin `vkBasalt`, preservando `preserve_files` (mapas de Catacumbas/Necrópolis en `L2Font-e.utx` y mejoras de visibilidad). Espejado en `update`.
+   - Perfil recomendado para `--lsfg` (`lsfg-vk v1.0.0` implícito + Wine 11.22 WoW64 puro + `LSFG_EXPERIMENTAL_PRESENT_MODE=fifo`).
+4. **`l2suda-asedio` (Perfil Asedio / Mass PvP Ultra-FPS)**:
    - DXVK puro (`vkbasalt: false`, `samplerAnisotropy = 4`, `samplerLodBias = 0.0`).
-   - `Option.ini` optimizado para eliminar el cuello de botella de animación/UI en CPU (`ModelDetail=1`, `SkipAnim=1`, `PawnShadow=False`, `RenderDeco=False`, `WeatherEffect=0`, `RenderActorLimited=2`, `L2WaterEffect.IsUseEffect=False`, `Pawn=3.0`, música/voz `.ogg` a `0.0`, y sin textos flotantes `HP+/MP+/CP+/EXP+`).
+   - `Option.ini` optimizado para eliminar el cuello de botella de animación/UI en CPU (`ModelDetail=1`, `SkipAnim=1`, `PawnShadow=False`, `RenderDeco=False`, `WeatherEffect=0`, `RenderActorLimited=2`, `L2WaterEffect.IsUseEffect=False`, `Pawn=3.0`, música/voz `.ogg` a `0.0`, y sin textos flotantes `HP+/MP+/CP+/EXP+`). Espejado en `update`.
+5. **`l2suda-clan-mod` (Laboratorio / Sandbox Aislado)**:
+   - Aislado (`mirror_with_primary: false`); solo se actualiza si se invoca explícitamente `./scripts/l2_ctl.sh update l2suda-clan-mod`.
 
 ### Hallazgos Críticos de Estabilidad (Verificados)
 - `PostProc=3` (HDR nativo UE2.5) provoca GPF en `FD3DRenderInterface::SetPixelShaderConstant <- UHDREffect::PostRender`.
@@ -36,8 +42,8 @@ Se mantienen 3 perfiles declarativos en [`config/servers.json`](../config/server
 ### Implementación Por Socket (`LD_PRELOAD` + Proxy)
 - **Shim C 32/64-bit (`tools/shims/l2_auth_redir.c`)**:
   - Redirige puerto `2106` a `127.0.0.1:L2_AUTH_PROXY_PORT` (`21060`, `21061`... en dual-box).
-  - Por cada socket `AF_INET` (preservando `errno` de `EINPROGRESS` y sin tocar `sysctl` globales): aplica `TCP_NODELAY=1` (blindado en `setsockopt()`), `TCP_THIN_LINEAR_TIMEOUTS=1`, `IP_TOS=0xb8` (DSCP EF / Wi-Fi WMM Voz `AC_VO`) y rastrea hasta 8 FDs IPv4 en `g_ipv4_fds` para re-armar **`TCP_QUICKACK=1`** tras cada `recv`/`recvfrom`/`recvmsg` (ignorando sockets IPC de `wineserver`).
-- **Relay TCP (`scripts/l2_auth_proxy.py`)**: aplica los mismos flags por socket en ambos extremos (`_tune_tcp_socket` + `TCP_QUICKACK` continuo).
+  - Por cada socket `AF_INET` `SOCK_STREAM` (preservando `errno` de `EINPROGRESS` y sin tocar `sysctl` globales): aplica `TCP_NODELAY=1` (blindado en `setsockopt()`), `TCP_THIN_LINEAR_TIMEOUTS=1`, `IP_TOS=0xb8` (DSCP EF / Wi-Fi WMM Voz `AC_VO`) y rastrea hasta **1024 FDs** en un bitset atómico (`uint64_t[16]`) para re-armar **`TCP_QUICKACK=1`** tras cada `recv`/`recvfrom`/`recvmsg` (ignorando sockets UDP/IPC). Todos los símbolos `orig_*` se resuelven en un constructor (`__attribute__((constructor))`).
+- **Relay TCP (`scripts/l2_auth_proxy.py`)**: multiplexado con `selectors.DefaultSelector()`, límite `max_connections=64`, `idle_timeout=300.0`, `SO_KEEPALIVE`, half-close `SHUT_WR` y los mismos flags TCP de baja latencia.
 - **Telemetría persistente**: `l2_ctl.sh` muestrea cada 30 s `ss -tin state established '( dport = :7777 )'` hacia `net_telemetry.log` (recortado a 200 líneas al salir).
 
 ---
@@ -53,11 +59,12 @@ Se mantienen 3 perfiles declarativos en [`config/servers.json`](../config/server
 ## 4. Ejecución y Verificación
 
 ```bash
-# Ejecutar tests automatizados (35/35)
+# Ejecutar tests automatizados
 python3 -m unittest discover -s tests -p "test_*.py" -v
 
-# Lanzar L2 Sudamérica (Diario Remaster / Asedio / Fallback)
+# Lanzar L2 Sudamérica (Diario Remaster / QoL+LSFG / Asedio / Fallback)
 ./scripts/l2_ctl.sh run l2suda-optimizado
+./scripts/l2_ctl.sh run l2suda-optimizado-plus --lsfg
 ./scripts/l2_ctl.sh run l2suda-asedio
 ./scripts/l2_ctl.sh run l2sudamerica-interlude
 ```

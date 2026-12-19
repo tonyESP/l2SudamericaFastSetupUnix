@@ -5,7 +5,7 @@
 # Automatiza de punta a punta:
 # 1. Comprobación de arquitectura y dependencias (i386, Wine, Vulkan)
 # 2. Compilación y verificación de shims de red (l2_auth_redir.so)
-# 3. Descarga y configuración de Wine-GE (GloriousEggroll) y DXVK 32-bit
+# 3. Descarga y configuración de Wine 11.22 Staging (Kron4ek) y DXVK 32-bit
 # 4. Detección, extracción y normalización del cliente L2 Sudamérica
 # 5. Generación de perfiles duales (Remaster Diario vs Asedio Ultra-FPS)
 # 6. Aprovisionamiento de prefijos Wine 32-bit (ratón 1:1, crash-guard)
@@ -47,7 +47,11 @@ EOF
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --client-path)
-            CLIENT_PATH_ARG="${2:-}"
+            if [[ $# -lt 2 || -z "${2:-}" ]]; then
+                log_error "--client-path requiere una ruta válida."
+                exit 1
+            fi
+            CLIENT_PATH_ARG="$2"
             shift 2
             ;;
         --dry-run)
@@ -109,7 +113,7 @@ check_cmd curl curl || MISSING_DEPS=$((MISSING_DEPS + 1))
 check_cmd tar tar || MISSING_DEPS=$((MISSING_DEPS + 1))
 
 # Check 7z or unrar
-if ! command -v 7z >/dev/null 2>&1 && ! command -v unrar >/dev/null 2>&1; then
+if ! command -v unrar >/dev/null 2>&1 && ! command -v 7z >/dev/null 2>&1; then
     echo -e "  ${C_YELLOW}[FALTA]${C_RESET} 7z o unrar (paquete sugerido: p7zip-full o unrar)"
     MISSING_DEPS=$((MISSING_DEPS + 1))
 else
@@ -117,7 +121,7 @@ else
 fi
 
 # Check optional performance tools
-check_cmd gamemode gamemode || log_info "  (gamemode es opcional pero recomendado para máximo frametime)"
+check_cmd gamemoderun gamemode || log_info "  (gamemode es opcional pero recomendado para máximo frametime)"
 check_cmd winetricks winetricks || log_info "  (winetricks se descargará automáticamente si no está instalado)"
 
 # Check multilib i386 if dpkg exists
@@ -166,10 +170,11 @@ if [[ ${DRY_RUN} -eq 0 ]]; then
     
     # If gcc and gcc-multilib are present, compile for maximum reliability
     if command -v gcc >/dev/null 2>&1 && [[ -f "${L2_TOOLS_DIR}/shims/l2_auth_redir.c" ]]; then
-        if gcc -m32 -shared -fPIC -O2 "${L2_TOOLS_DIR}/shims/l2_auth_redir.c" -o "${SHIM_32}" -ldl 2>/dev/null; then
-            gcc -shared -fPIC -O2 "${L2_TOOLS_DIR}/shims/l2_auth_redir.c" -o "${SHIM_64}" -ldl 2>/dev/null || true
+        HARDEN_FLAGS=(-Wall -Wextra -Werror -fstack-protector-strong -D_FORTIFY_SOURCE=2 -Wl,-z,relro,-z,now -Wl,--strip-all)
+        if gcc -m32 -shared -fPIC -O2 "${HARDEN_FLAGS[@]}" "${L2_TOOLS_DIR}/shims/l2_auth_redir.c" -o "${SHIM_32}" -ldl 2>/dev/null; then
+            gcc -shared -fPIC -O2 "${HARDEN_FLAGS[@]}" "${L2_TOOLS_DIR}/shims/l2_auth_redir.c" -o "${SHIM_64}" -ldl 2>/dev/null || true
             cp -f "${SHIM_64}" "${SHIM_SO}" 2>/dev/null || cp -f "${SHIM_32}" "${SHIM_SO}" 2>/dev/null || true
-            log_success "Shims de red de 32 y 64 bits compilados con éxito."
+            log_success "Shims de red de 32 y 64 bits compilados con éxito (hardened)."
         fi
     fi
 
@@ -200,7 +205,7 @@ if [[ -z "${RUNNER_BIN}" ]]; then
     if [[ ${SKIP_DOWNLOAD} -eq 1 || ${DRY_RUN} -eq 1 ]]; then
         log_warn "No hay runner de Wine configurado."
     else
-        log_info "Descargando Wine-GE (GloriousEggroll) optimizado..."
+        log_info "Descargando Wine 11.22 Staging (Kron4ek) optimizado..."
         "${SCRIPT_DIR}/scripts/setup_runner.sh" download
         RUNNER_BIN="${L2_RUNNERS_DIR}/current/bin/wine"
     fi
@@ -271,11 +276,13 @@ else
             cp -rn "${CANDIDATE_ARCHIVE}"/* "${OPTI_CLIENT_DIR}/" 2>/dev/null || true
         else
             log_info "Extrayendo archivo comprimido (${CANDIDATE_ARCHIVE})..."
-            if command -v 7z >/dev/null 2>&1; then
+            if command -v unrar >/dev/null 2>&1 && [[ "${CANDIDATE_ARCHIVE,,}" == *.rar ]]; then
+                unrar x -o+ "${CANDIDATE_ARCHIVE}" "${OPTI_CLIENT_DIR}/" >/dev/null
+            elif command -v 7z >/dev/null 2>&1; then
                 7z x -y -o"${OPTI_CLIENT_DIR}" "${CANDIDATE_ARCHIVE}" >/dev/null
             elif command -v unrar >/dev/null 2>&1; then
                 unrar x -o+ "${CANDIDATE_ARCHIVE}" "${OPTI_CLIENT_DIR}/" >/dev/null
-            elif command -v unzip >/dev/null 2>&1 && [[ "${CANDIDATE_ARCHIVE}" == *.zip ]]; then
+            elif command -v unzip >/dev/null 2>&1 && [[ "${CANDIDATE_ARCHIVE,,}" == *.zip ]]; then
                 unzip -qo "${CANDIDATE_ARCHIVE}" -d "${OPTI_CLIENT_DIR}"
             fi
         fi
@@ -285,8 +292,11 @@ else
         if [[ -n "${NESTED_SYSTEM}" ]]; then
             NESTED_DIR="$(dirname "${NESTED_SYSTEM}")"
             log_info "Normalizando subdirectorio anidado: ${NESTED_DIR} -> ${OPTI_CLIENT_DIR}"
-            cp -rn "${NESTED_DIR}"/* "${OPTI_CLIENT_DIR}/" 2>/dev/null || true
-            rm -rf "${NESTED_DIR}"
+            if cp -rn "${NESTED_DIR}"/* "${OPTI_CLIENT_DIR}/"; then
+                rm -rf "${NESTED_DIR}"
+            else
+                log_warn "Copia parcial al normalizar ${NESTED_DIR}; se conserva el directorio para evitar pérdida de datos."
+            fi
         fi
     else
         log_warn "Cliente no encontrado. Puedes descargarlo de los enlaces oficiales:"
@@ -307,10 +317,18 @@ if [[ -d "${OPTI_CLIENT_DIR}" && -d "${OPTI_CLIENT_DIR}/system" && ${DRY_RUN} -e
     if [[ ! -d "${ASEDIO_DIR}/system" ]]; then
         log_info "Creando perfil de Asedio (l2suda-asedio) mediante enlaces duros instantáneos..."
         mkdir -p "${ASEDIO_DIR}"
-        cp -al "${OPTI_CLIENT_DIR}"/* "${ASEDIO_DIR}/" 2>/dev/null || cp -rn "${OPTI_CLIENT_DIR}"/* "${ASEDIO_DIR}/" 2>/dev/null || true
-        # Ensure system directory in asedio is independent
-        rm -rf "${ASEDIO_DIR}/system"
-        cp -r "${OPTI_CLIENT_DIR}/system" "${ASEDIO_DIR}/system"
+        if cp -al "${OPTI_CLIENT_DIR}"/* "${ASEDIO_DIR}/" 2>/dev/null || cp -rn "${OPTI_CLIENT_DIR}"/* "${ASEDIO_DIR}/"; then
+            # Ensure system directory in asedio is independent (stage before swap)
+            if cp -r "${OPTI_CLIENT_DIR}/system" "${ASEDIO_DIR}/system.tmp.$$"; then
+                rm -rf "${ASEDIO_DIR}/system"
+                mv "${ASEDIO_DIR}/system.tmp.$$" "${ASEDIO_DIR}/system"
+            else
+                rm -rf "${ASEDIO_DIR}/system.tmp.$$"
+                log_warn "No se pudo clonar system/ para l2suda-asedio; se conserva el existente."
+            fi
+        else
+            log_warn "Copia incompleta al crear l2suda-asedio; se omitió el reemplazo de system/."
+        fi
     fi
 
     # Prepare l2sudamerica-interlude fallback
@@ -318,9 +336,17 @@ if [[ -d "${OPTI_CLIENT_DIR}" && -d "${OPTI_CLIENT_DIR}/system" && ${DRY_RUN} -e
     if [[ ! -d "${INTERLUDE_DIR}/system" ]]; then
         log_info "Creando perfil fallback (l2sudamerica-interlude)..."
         mkdir -p "${INTERLUDE_DIR}"
-        cp -al "${OPTI_CLIENT_DIR}"/* "${INTERLUDE_DIR}/" 2>/dev/null || cp -rn "${OPTI_CLIENT_DIR}"/* "${INTERLUDE_DIR}/" 2>/dev/null || true
-        rm -rf "${INTERLUDE_DIR}/system"
-        cp -r "${OPTI_CLIENT_DIR}/system" "${INTERLUDE_DIR}/system"
+        if cp -al "${OPTI_CLIENT_DIR}"/* "${INTERLUDE_DIR}/" 2>/dev/null || cp -rn "${OPTI_CLIENT_DIR}"/* "${INTERLUDE_DIR}/"; then
+            if cp -r "${OPTI_CLIENT_DIR}/system" "${INTERLUDE_DIR}/system.tmp.$$"; then
+                rm -rf "${INTERLUDE_DIR}/system"
+                mv "${INTERLUDE_DIR}/system.tmp.$$" "${INTERLUDE_DIR}/system"
+            else
+                rm -rf "${INTERLUDE_DIR}/system.tmp.$$"
+                log_warn "No se pudo clonar system/ para l2sudamerica-interlude; se conserva el existente."
+            fi
+        else
+            log_warn "Copia incompleta al crear l2sudamerica-interlude; se omitió el reemplazo de system/."
+        fi
     fi
 fi
 
@@ -360,14 +386,28 @@ fi
 # ------------------------------------------------------------------------------
 log_info "Paso 7/7: Instalando lanzadores en el menú de aplicaciones y escritorio..."
 
+render_desktop() {
+    local src="$1"
+    local dst="$2"
+    local root="$3"
+    python3 -c '
+import sys
+src, dst, root = sys.argv[1:4]
+with open(src, "r", encoding="utf-8") as f:
+    text = f.read()
+with open(dst, "w", encoding="utf-8") as f:
+    f.write(text.replace("/mnt/disk4u/L2", root))
+' "${src}" "${dst}" "${root}"
+    chmod +x "${dst}"
+}
+
 if [[ ${DRY_RUN} -eq 0 ]]; then
     APPS_DIR="${HOME}/.local/share/applications"
     if mkdir -p "${APPS_DIR}" 2>/dev/null && [[ -w "${APPS_DIR}" ]]; then
         for dt in "${L2_CONFIG_DIR}"/l2suda-*.desktop; do
             if [[ -f "${dt}" ]]; then
                 dest_file="${APPS_DIR}/$(basename "${dt}")"
-                sed "s|/mnt/disk4u/L2|${L2_PROJECT_ROOT}|g" "${dt}" > "${dest_file}"
-                chmod +x "${dest_file}"
+                render_desktop "${dt}" "${dest_file}" "${L2_PROJECT_ROOT}"
                 log_success "Lanzador instalado: ${dest_file}"
             fi
         done
@@ -384,18 +424,13 @@ if [[ ${DRY_RUN} -eq 0 ]]; then
             for dt in "${L2_CONFIG_DIR}"/l2suda-*.desktop; do
                 if [[ -f "${dt}" ]]; then
                     dest_file="${desktop_dir}/$(basename "${dt}")"
-                    sed "s|/mnt/disk4u/L2|${L2_PROJECT_ROOT}|g" "${dt}" > "${dest_file}"
-                    chmod +x "${dest_file}"
+                    render_desktop "${dt}" "${dest_file}" "${L2_PROJECT_ROOT}"
                 fi
             done
             log_success "Accesos directos creados en el Escritorio (${desktop_dir})"
             break
         fi
     done
-
-    if command -v update-desktop-database >/dev/null 2>&1; then
-        update-desktop-database "${APPS_DIR}" 2>/dev/null || true
-    fi
 fi
 
 # ------------------------------------------------------------------------------
@@ -414,4 +449,8 @@ echo -e "  1. Desde el Menú de Aplicaciones de tu Linux: busca ${C_GREEN}l2suda
 echo -e "  2. O directamente desde terminal:"
 echo -e "     ${C_CYAN}./scripts/l2_ctl.sh run l2suda-optimizado${C_RESET}  (Juego diario Remaster 60 FPS)"
 echo -e "     ${C_CYAN}./scripts/l2_ctl.sh run l2suda-asedio${C_RESET}      (Asedios y Mass PvP Ultra-FPS)"
-echo -e "     ${C_CYAN}./scripts/l2_ctl.sh update${C_RESET}                 (Sincronizar parches oficiales)\n"
+echo -e "     ${C_CYAN}./scripts/l2_ctl.sh update${C_RESET}                 (Sincronizar parches oficiales)"
+echo -e "\n${C_CYAN}Stack Moderno Opcional (NTSYNC + Frame Generation WoW64):${C_RESET}"
+echo -e "  • ${C_CYAN}./scripts/enable_ntsync_hwe.sh --dry-run${C_RESET}   (Diagnostica / instala kernel HWE >= 6.14 para NTSYNC)"
+echo -e "  • ${C_CYAN}./scripts/setup_lsfg.sh${C_RESET}                    (Instala lsfg-vk v1.0.0 implícito + Wine 11.22 WoW64 puro)"
+echo -e "  • ${C_CYAN}./scripts/l2_ctl.sh run l2suda-optimizado-plus --lsfg${C_RESET} (Frame Gen x2 con pacing fifo)\n"

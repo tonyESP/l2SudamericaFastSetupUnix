@@ -18,6 +18,11 @@ class TestWinePrefixes(unittest.TestCase):
         with open(CONFIG_FILE, "r", encoding="utf-8") as f:
             cls.config = json.load(f)
         cls.servers = cls.config.get("servers", {})
+        if not any(
+            os.path.isdir(os.path.join(PROJECT_ROOT, srv["prefix_dir"]))
+            for srv in cls.servers.values()
+        ):
+            raise unittest.SkipTest("No local Wine prefixes provisioned (clean clone / CI)")
 
     def test_all_servers_have_provisioned_prefixes(self):
         """Verifies that all declared servers have their dedicated Wine prefix provisioned."""

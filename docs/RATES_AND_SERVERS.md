@@ -1,43 +1,14 @@
-# Estudio de Ingeniería: Los 3 Sabores Distintos de Lineage 2 (Rates x6 - x12)
+# Matriz de Perfiles Activos: Lineage 2 Sudamérica (Interlude x10)
 
-Este documento define los 3 sabores cronológicos seleccionados para el banco de pruebas, cubriendo las tres grandes eras de la historia de Lineage 2, todos dentro del rango óptimo de rates (**x6 a x12**) y con compatibilidad y seguridad garantizada en Linux.
+> [!NOTE]
+> Este documento sustituye el estudio histórico multi-crónica (`l2frenzy-interlude`, `l2scarlet-h5`, `valhalla-essence`), cuyos perfiles huérfanos fueron retirados de `config/downloads.json` para mantener paridad 1:1 con [`config/servers.json`](../config/servers.json).
 
----
+Todos los perfiles activos apuntan a **Lineage 2 Sudamérica (Interlude C6)** con rates **EXP/SP x10, Adena/Drop/Spoil x7**. Para el stack gráfico moderno (`DXVK v3.2.1` + `NTSYNC` + `lsfg-vk`), ver [`MODERN_STACK_GUIDE.md`](MODERN_STACK_GUIDE.md).
 
-## 1. Matriz de los 3 Sabores Cronológicos
-
-```
-                               LAS 3 ERAS DE LINEAGE 2
-                                         │
-         ┌───────────────────────────────┼───────────────────────────────┐
-         ▼                               ▼                               ▼
-     [SABOR 1]                       [SABOR 2]                       [SABOR 3]
-  ERA DORADA CLÁSICA             EXPANSIÓN CUMBRE                 ERA MODERNA
-   Interlude (C6)                 High Five (H5)                  Essence / Classic
-   • Rates: x6                     • Rates: x10                    • Rates: x7
-   • 31 clases puras               • 34 clases + Atributos         • Interfaz HD + Auto-farm
-   • Sin elementos / S-Grade       • Instancias Freya/Zaken        • Combate ágil y dinámico
-```
-
----
-
-## 2. Detalle de los Candidatos Seleccionados
-
-### 🏛️ Sabor 1: Interlude Clásico — L2 Frenzy (Mythos x6)
-* **Crónica**: Interlude (C6 / 2006).
-* **Rates**: **x6 base** (canela en rama).
-* **Por qué es único**: Es la experiencia que enamoró a todos. Sin atributos elementales, sin razas añadidas, 31 clases tradicionales, asedios épicos y PvP en mundo abierto sin mazmorras instanciadas cerradas.
-* **Comunidad**: Estable, permanente y sin wipes periódicos destructivos.
-* **Estado en Linux**: **Prefijo aprovisionado y listo (`prefixes/l2frenzy-interlude`)**.
-
-### ⚔️ Sabor 2: La Cumbre Pre-GoD — L2 Scarlet (Freya / H5 x10)
-* **Crónica**: High Five / Freya (2010).
-* **Rates**: **x10 redondo** en todo (Exp, SP, Adena, Spoil).
-* **Por qué es único**: Considerada por los analistas como la versión más equilibrada y rica en contenido. Introduce la raza Kamael, el sistema de atributos elementales en armas/armaduras (Fuego, Agua, Tierra, Viento, Sagrado, Oscuro), equipo Grado S80 y S84 (Dynasty, Vesper, Vorpal, Elegia) y grandes mazmorras de raid (Freya, Frintezza, Zaken).
-* **Comunidad**: Internacional masiva y con **soporte documentado oficial para Wine/Lutris**.
-
-### ⚡ Sabor 3: El Motor Remasterizado — Valhalla-Age (Essence x7)
-* **Crónica**: Essence (Modern Engine / 2024-2026).
-* **Rates**: **x7**.
-* **Por qué es único**: Si quieres ver cómo se juega Lineage 2 hoy en día: motor Unreal Engine adaptado a resoluciones panorámicas 1080p/1440p/4K, interfaz moderna, todas las clases rebalanceadas para ser autosuficientes (no necesitas buffers esclavos) y **sistema oficial de auto-farm integrado** en el cliente (puedes dejar al personaje farmeando automáticamente mientras trabajas o descansas).
-* **Comunidad**: Masiva (miles de jugadores activos en PvP diario).
+| Perfil (`server_id`) | Runner por defecto | Stack gráfico | Política de `update` | Uso recomendado |
+|---|---|---|---|---|
+| `l2sudamerica-interlude` | `wine-11.22-staging-amd64` | WineD3D clásico | Espejado (`mirror_with_primary: true`) | Fallback seguro / compatibilidad |
+| `l2suda-optimizado` | `wine-11.22-staging-amd64` | DXVK `v3.2.1` + `vkBasalt` 32-bit | Primario (`updater.primary: true`) | Juego diario Remaster 60 FPS |
+| `l2suda-optimizado-plus` | `wine-11.22-staging-amd64` (WoW64 en `--lsfg`) | DXVK `v3.2.1` (sin `vkBasalt`) | Espejado preservando QoL (`preserve_files`) | Juego diario con mapas/UI QoL y Frame Gen `--lsfg` |
+| `l2suda-asedio` | `wine-11.22-staging-amd64` | DXVK `v3.2.1` puro (`vkbasalt: false`) | Espejado (`mirror_with_primary: true`) | Asedios / Mass PvP Ultra-FPS |
+| `l2suda-clan-mod` | `wine-11.22-staging-amd64` | DXVK `v3.2.1` puro | Aislado (`mirror_with_primary: false`) | Laboratorio / sandbox independiente |
