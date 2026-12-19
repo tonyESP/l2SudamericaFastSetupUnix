@@ -20,8 +20,8 @@ d3d9.deferSurfaceCreation = True
 # Allow full VRAM utilization without legacy 2006 memory cap
 d3d9.textureMemory = 0
 
-# Cache write-only dynamic vertex and index buffers (DXVK 3.2.1 name; replaces legacy cachedDynamicBuffers)
-d3d9.cachedWriteOnlyBuffers = True
+# Keep DXVK 3.2.1 default (d3d9.cachedWriteOnlyBuffers = False) so write-only D3DPOOL_DEFAULT
+# buffers stay in fast GPU-visible memory; setting True forces cached system RAM over PCIe and degrades performance.
 
 # Prevent false D3D9 device loss on focus switch/Super key and block exclusive fullscreen
 # NOTE: dxvk.latencySleep was removed in DXVK 3.x; real 3.2.1 knobs are dxvk.enableNvLowLatency2 and dxvk.enablePresentTiming

@@ -61,7 +61,7 @@ export DXVK_STATE_CACHE_PATH=/mnt/disk4u/L2/tools/dxvk_cache
 
 1. **DirectX 9**: El ejecutable original `L2.exe` emite llamadas Direct3D 9.
 2. **DXVK `v3.2.1`**: Intercepta `d3d9.dll` y compila shaders y estados a Vulkan (`Graphics Pipeline Library`).
-3. **Capas implícitas (`XDG_DATA_DIRS`)**: `MangoHud v0.8.4` (`tools/mangohud/xdg`) y, en modo `--lsfg` sobre WoW64 puro, `lsfg-vk v1.0.0` (`tools/lsfg_vk/xdg`, nunca `VK_INSTANCE_LAYERS`).
+3. **Capas implícitas (`XDG_DATA_DIRS`)**: el orden obligatorio es `lsfg_vk/xdg:mangohud/xdg:...` (`DXVK -> lsfg-vk -> MangoHud v0.8.4 -> ICD`), anteponiendo `tools/mangohud/xdg` antes que `tools/lsfg_vk/xdg` en `scripts/l2_ctl.sh` para medir FPS post-LSFG, evitar interpolación del HUD y mantener precedencia sobre el MangoHud `0.6.9.1` del sistema (nunca usar `VK_INSTANCE_LAYERS` con `lsfg-vk`).
 4. **Sincronización NT**: `l2_ctl.sh` usa `/dev/ntsync` nativo cuando está disponible (desactivando `WINEESYNC`/`WINEFSYNC`).
 
 ---

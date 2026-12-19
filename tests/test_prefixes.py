@@ -115,7 +115,7 @@ class TestWinePrefixes(unittest.TestCase):
                         active[k.strip()] = v.strip()
                 self.assertIn("d3d9.maxFrameRate", active)
                 self.assertEqual(active.get("dxvk.enableGraphicsPipelineLibrary"), "Auto")
-                self.assertEqual(active.get("d3d9.cachedWriteOnlyBuffers"), "True")
+                self.assertNotIn("d3d9.cachedWriteOnlyBuffers", active)
                 self.assertNotIn("dxvk.enableAsync", active)
                 self.assertNotIn("dxvk.latencySleep", active)
 

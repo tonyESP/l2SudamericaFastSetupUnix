@@ -23,7 +23,6 @@ d3d9.samplerLodBias = -0.25
 
 # Estabilidad de buffers y Alt-Tab en Wine/X11
 d3d9.deferSurfaceCreation = True
-d3d9.cachedWriteOnlyBuffers = True
 d3d9.allowFse = False
 d3d9.deviceLossOnFocusLoss = False
 
@@ -32,7 +31,7 @@ dxvk.enableGraphicsPipelineLibrary = Auto
 dxvk.numCompilerThreads = 4
 ```
 
-*Nota: `dxvk.enableAsync`, `dxvk.latencySleep` y `d3d9.cachedDynamicBuffers` están obsoletos/eliminados en DXVK `v3.2.1`. Para sobrescribir el límite de FPS en tiempo de ejecución usa `DXVK_CONFIG="d3d9.maxFrameRate=30"` (no `DXVK_FRAME_RATE`).*
+*Nota: `dxvk.enableAsync`, `dxvk.latencySleep` y `d3d9.cachedDynamicBuffers` están obsoletos/eliminados en DXVK `v3.2.1`, y `d3d9.cachedWriteOnlyBuffers = True` se evita porque fuerza memoria de sistema cacheada (regresión PCIe en GPU). Para sobrescribir el límite de FPS en tiempo de ejecución usa `DXVK_CONFIG="d3d9.maxFrameRate=30"` (no `DXVK_FRAME_RATE`).*
 
 ---
 

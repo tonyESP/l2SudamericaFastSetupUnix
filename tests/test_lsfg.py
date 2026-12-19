@@ -65,6 +65,14 @@ class TestLsfgVkSupport(unittest.TestCase):
         # Must NOT force lsfg-vk via VK_INSTANCE_LAYERS (breaks DISABLE_LSFG=1 recursion guard)
         self.assertNotIn('VK_INSTANCE_LAYERS="VK_LAYER_LS_frame_generation', content)
 
+        # mangohud/xdg MUST be prepended before lsfg_vk/xdg so final XDG_DATA_DIRS starts with
+        # lsfg_vk/xdg:mangohud/xdg:... (enforcing DXVK -> lsfg-vk -> MangoHud v0.8.4 -> ICD)
+        self.assertLess(
+            content.index('export XDG_DATA_DIRS="${L2_TOOLS_DIR}/mangohud/xdg'),
+            content.index('export XDG_DATA_DIRS="${L2_TOOLS_DIR}/lsfg_vk/xdg'),
+            "mangohud/xdg must be prepended before lsfg_vk/xdg in scripts/l2_ctl.sh",
+        )
+
         usage = subprocess.run([L2_CTL], capture_output=True, text=True)
         self.assertIn("run <server_id> [--lsfg]", usage.stdout)
 

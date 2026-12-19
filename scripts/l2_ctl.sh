@@ -595,18 +595,10 @@ print("1" if srv.get("lsfg") else "0")
         fi
     fi
 
-    if [[ "${use_lsfg}" == "1" ]]; then
-        export XDG_DATA_DIRS="${L2_TOOLS_DIR}/lsfg_vk/xdg:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
-        export LSFG_LEGACY=1
-        export LSFG_PROCESS="${LSFG_PROCESS:-L2.exe}"
-        export LSFG_DLL_PATH="${lsfg_lossless_dll}"
-        export LSFG_MULTIPLIER="${cli_lsfg_mult:-${LSFG_MULTIPLIER:-2}}"
-        export LSFG_FLOW_SCALE="${LSFG_FLOW_SCALE:-0.85}"
-        export LSFG_PERFORMANCE_MODE="${LSFG_PERFORMANCE_MODE:-1}"
-        export LSFG_EXPERIMENTAL_PRESENT_MODE="${cli_lsfg_present:-${LSFG_EXPERIMENTAL_PRESENT_MODE:-fifo}}"
-        log_info "Frame Generation (lsfg-vk x${LSFG_MULTIPLIER} vía capa implícita WoW64 64-bit, proc=${LSFG_PROCESS}, flow=${LSFG_FLOW_SCALE}, perf=${LSFG_PERFORMANCE_MODE}, present=${LSFG_EXPERIMENTAL_PRESENT_MODE}) activo."
-    fi
-
+    # Prepend mangohud/xdg BEFORE lsfg_vk/xdg so final XDG_DATA_DIRS starts with
+    # lsfg_vk/xdg:mangohud/xdg:... — enforcing DXVK -> lsfg-vk -> MangoHud v0.8.4 -> ICD.
+    # This ensures MangoHud measures post-LSFG output frames and lsfg-vk does not interpolate the HUD,
+    # while still shadowing the older system MangoHud 0.6.9.1 package.
     if [[ "${opt_mangohud}" == "1" ]]; then
         if [[ "${opt_dxvk}" == "1" && -d "${L2_TOOLS_DIR}/mangohud/xdg/vulkan/implicit_layer.d" ]]; then
             export XDG_DATA_DIRS="${L2_TOOLS_DIR}/mangohud/xdg:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
@@ -630,6 +622,18 @@ print("1" if srv.get("lsfg") else "0")
             launch_prefix+=(mangohud --dlsym)
             log_info "Telemetría MangoHud activa (toggle: Shift_R+F12)."
         fi
+    fi
+
+    if [[ "${use_lsfg}" == "1" ]]; then
+        export XDG_DATA_DIRS="${L2_TOOLS_DIR}/lsfg_vk/xdg:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
+        export LSFG_LEGACY=1
+        export LSFG_PROCESS="${LSFG_PROCESS:-L2.exe}"
+        export LSFG_DLL_PATH="${lsfg_lossless_dll}"
+        export LSFG_MULTIPLIER="${cli_lsfg_mult:-${LSFG_MULTIPLIER:-2}}"
+        export LSFG_FLOW_SCALE="${LSFG_FLOW_SCALE:-0.85}"
+        export LSFG_PERFORMANCE_MODE="${LSFG_PERFORMANCE_MODE:-1}"
+        export LSFG_EXPERIMENTAL_PRESENT_MODE="${cli_lsfg_present:-${LSFG_EXPERIMENTAL_PRESENT_MODE:-fifo}}"
+        log_info "Frame Generation (lsfg-vk x${LSFG_MULTIPLIER} vía capa implícita WoW64 64-bit, proc=${LSFG_PROCESS}, flow=${LSFG_FLOW_SCALE}, perf=${LSFG_PERFORMANCE_MODE}, present=${LSFG_EXPERIMENTAL_PRESENT_MODE}) activo."
     fi
 
     local run_log="${L2_LOGS_DIR}/last_run_${s_id}.log"
