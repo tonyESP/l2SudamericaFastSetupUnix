@@ -1,66 +1,60 @@
-# Guía de Fine-Tuning: Optimización de Motor y Rendimiento para Lineage 2
+# Guía de Fine-Tuning: Optimización Externa y Rendimiento para Lineage 2
 
-Este documento detalla las modificaciones y parámetros recomendados para maximizar la tasa de cuadros, eliminar el micro-stuttering en ciudades y optimizar la legibilidad de la interfaz en pantallas modernas.
+Este documento detalla las optimizaciones **100% externas y ban-safe** recomendadas para maximizar la estabilidad, el *frame pacing* y la legibilidad de Lineage 2 Interlude (UE2.5) en Linux.
 
----
-
-## 1. Optimización del Motor Unreal Engine 2.5 (`L2.ini`)
-
-Por defecto, los clientes antiguos de L2 vienen configurados para ordenadores de los años 2004-2007 (con 512 MB de RAM total). En un sistema moderno con 64 GB de RAM y NVIDIA T1200, podemos desbloquear el motor:
-
-### Aumento de Cache de Texturas y Geometría
-En la sección `[Engine.GameEngine]`:
-```ini
-; Por defecto venía en 32 MB, provocando tirones continuos al cargar personajes en Giran o Aden.
-CacheSizeMegs=512
-```
-
-### Reducción de Latencia de Cliente y Red
-```ini
-; Reduce la espera entre frames de renderizado y bucle de red
-MinClientDelay=1
-UseNVIDIAStereo=False
-```
+> [!IMPORTANT]
+> **Política Ban-Safe**: NUNCA modifiques `L2.ini`, `L2.exe`, `CliExt.dll` ni paquetes `.utx`. Toda optimización gráfica se aplica desde fuera mediante `dxvk.conf`, `Option.ini`, `vkBasalt.conf` y el stack moderno documentado en [`MODERN_STACK_GUIDE.md`](MODERN_STACK_GUIDE.md).
 
 ---
 
-## 2. Configuración de DXVK (`dxvk.conf`)
+## 1. Configuración de DXVK `v3.2.1` (`dxvk.conf`)
 
-DXVK traduce DirectX 9 a Vulkan. Ubicando un archivo `dxvk.conf` junto al ejecutable `l2.exe` o definiendo la variable `DXVK_CONFIG_FILE`:
+DXVK traduce Direct3D 9 a Vulkan. `scripts/apply_tuning.sh` despliega automáticamente `config/dxvk.conf.template` (o `dxvk.siege.conf.template` en asedios) junto a `L2.exe` y en `drive_c/dxvk.conf`:
 
 ```ini
-# Límite de FPS para evitar que la GPU trabaje innecesariamente a 400 FPS en menús
-d3d9.maxFrameRate = 144
+# Límite de FPS calibrado para paneles 60 Hz y mínimo input lag
+d3d9.maxFrameRate = 60
+d3d9.presentInterval = 0
+d3d9.maxFrameLatency = 1
 
-# Filtro anisotrópico forzado a x16 (suaviza texturas del suelo a distancia sin coste en GPU)
+# Filtro anisotrópico forzado a x16 (en perfil diario) y LOD bias sutil
 d3d9.samplerAnisotropy = 16
+d3d9.samplerLodBias = -0.25
 
-# Optimización de buffers de superficie para evitar parpadeos al minimizar o hacer Alt+Tab
+# Estabilidad de buffers y Alt-Tab en Wine/X11
 d3d9.deferSurfaceCreation = True
+d3d9.cachedWriteOnlyBuffers = True
+d3d9.allowFse = False
+d3d9.deviceLossOnFocusLoss = False
 
-# Cache asíncrona de shaders (elimina el stutter la primera vez que se lanza un hechizo)
-dxvk.enableAsync = True
+# Compilación paralela de pipelines (Graphics Pipeline Library en DXVK v3.2.1)
+dxvk.enableGraphicsPipelineLibrary = Auto
+dxvk.numCompilerThreads = 4
 ```
+
+*Nota: `dxvk.enableAsync`, `dxvk.latencySleep` y `d3d9.cachedDynamicBuffers` están obsoletos/eliminados en DXVK `v3.2.1`. Para sobrescribir el límite de FPS en tiempo de ejecución usa `DXVK_CONFIG="d3d9.maxFrameRate=30"` (no `DXVK_FRAME_RATE`).*
 
 ---
 
-## 3. Optimización de Resolución e Interfaz (`Option.ini`)
+## 2. Sincronización NT, WoW64 y Frame Generation (`--lsfg`)
 
-Para que el juego arranque en pantalla completa o ventana sin bordes a 1080p:
+- **NTSYNC nativo**: con kernel Linux `>= 6.14` (`/dev/ntsync`), `scripts/l2_ctl.sh` desactiva automáticamente `WINEESYNC`/`WINEFSYNC` en `wine-11.22-staging`.
+- **Frame Generation (`lsfg-vk v1.0.0`)**: opt-in con `./scripts/l2_ctl.sh run l2suda-optimizado-plus --lsfg`, usando el runner puro `wine-11.22-staging-amd64-wow64`, capa implícita vía `XDG_DATA_DIRS` y `LSFG_EXPERIMENTAL_PRESENT_MODE=fifo`. Ver [`MODERN_STACK_GUIDE.md`](MODERN_STACK_GUIDE.md).
+
+---
+
+## 3. Crash-Guards de `Option.ini`
+
+Antes de cada arranque, `scripts/l2_ctl.sh` ejecuta `scripts/patch_option_ini.py` de forma idempotente y atómica (preservando CRLF) para garantizar bajo `[Video]`:
 
 ```ini
-[Video]
-StartupResolutionX=1920
-StartupResolutionY=1080
-ColorBits=32
-RefreshRate=60
-LOD=0
-TextureDetail=0
-SkinDetail=0
-Shadow=1
-Weather=0
-EffectLimit=0
+UseAGP=False
+GPUAnimation=False
+PostProc=0
+StartupFullScreen=False
 ```
+
+Estos valores evitan el GPF `UHDREffect::PostRender` y el congelamiento de fullscreen exclusivo bajo X11/Wine.
 
 ---
 
@@ -68,4 +62,4 @@ EffectLimit=0
 
 El cliente de L2 depende estrictamente de la fuente **Tahoma** de Windows. Si el prefijo Wine no la encuentra, utiliza fuentes sustitutas de Linux que no respetan el espaciado de celdas del chat y los menús, provocando que el texto se corte.
 
-* Solución automatizada: `scripts/provision_prefix.sh` inyecta automáticamente `tahoma.ttf` y `tahomabd.ttf` en `windows/Fonts/`.
+* Solución automatizada: `scripts/provision_prefix.sh` inyecta automáticamente `corefonts` y `tahoma` en `windows/Fonts/`.

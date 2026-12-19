@@ -4,6 +4,12 @@
 Always follow:
 1. Setup command: `./quick_setup.sh --non-interactive`
 2. Test command: `python3 -m unittest discover -s tests -p "test_*.py" -v`
-3. Never commit binary archives, client files, prefixes, or .env.
-4. Ban-safe policy: never modify .utx, l2.ini, or L2.exe directly.
-5. Invariants: StartupFullScreen=False, UseAGP=False, GPUAnimation=False, PostProc=0.
+3. Never commit binary archives, client files, prefixes, `tools/lsfg_vk/`, `tools/shims/**/*.so`, `config/relay/*.conf`, keys, or `.env`.
+4. Ban-safe policy: never modify `.utx`, `l2.ini`, `L2.exe`, or `CliExt.dll` directly.
+5. Engine crash-guards: `StartupFullScreen=False`, `UseAGP=False`, `GPUAnimation=False`, `PostProc=0`, `d3d9.deviceLossOnFocusLoss = False`, `UseTakeFocus=N`.
+6. Modern stack invariants (`DXVK v3.2.1` + `NTSYNC` + `lsfg-vk`):
+   - Do not use dead DXVK 3.2.1 keys (`dxvk.latencySleep`, `d3d9.cachedDynamicBuffers`, `DXVK_FRAME_RATE`). Use `d3d9.cachedWriteOnlyBuffers = True` and `DXVK_CONFIG="d3d9.maxFrameRate=..."`.
+   - When `/dev/ntsync` is readable/writable, `l2_ctl.sh` unsets `WINEESYNC` and `WINEFSYNC`.
+   - `lsfg-vk` requires pure WoW64 (`wine-11.22-staging-amd64-wow64`) + isolated `prefixes/<id>-wow64` (`#arch=win64`), loaded as an implicit Vulkan layer via `XDG_DATA_DIRS` (never `VK_INSTANCE_LAYERS`), with `LSFG_EXPERIMENTAL_PRESENT_MODE=fifo` by default.
+   - `MangoHud v0.8.4` is exposed via `tools/mangohud/xdg` in `XDG_DATA_DIRS` to shadow older system builds.
+7. Smart updater: use `./scripts/l2_ctl.sh update --check` to audit and `./scripts/l2_ctl.sh update` to sync atomically preserving QoL files and DXVK DLLs.

@@ -24,7 +24,8 @@ class TestQuickSetup(unittest.TestCase):
         self.assertTrue(os.path.isfile(SETUP_DXVK_SH), "scripts/setup_dxvk.sh missing")
         self.assertTrue(os.access(SETUP_DXVK_SH, os.X_OK), "scripts/setup_dxvk.sh not executable")
 
-        self.assertTrue(os.path.exists(SETUP_SH_SYMLINK), "setup.sh shortcut missing")
+        self.assertTrue(os.path.islink(SETUP_SH_SYMLINK), "setup.sh must be a symlink")
+        self.assertEqual(os.readlink(SETUP_SH_SYMLINK), "quick_setup.sh")
 
     def test_bash_syntax_validity(self):
         """Validates bash syntax via bash -n."""
@@ -103,6 +104,14 @@ class TestQuickSetup(unittest.TestCase):
         self.assertEqual(len(extra_lines), 1)
         self.assertNotIn("openvr_api_dxvk.dll", extra_lines[0])
         self.assertIn('rm -f "${DEST_DIR}/openvr_api_dxvk.dll"', content)
+
+    def test_quick_setup_modern_checks_and_ci_workflow(self):
+        with open(QUICK_SETUP_SH, "r", encoding="utf-8") as f:
+            qs = f.read()
+        self.assertIn("check_cmd gamemoderun gamemode", qs)
+        self.assertLess(qs.index("command -v unrar"), qs.index("command -v 7z"))
+        ci_yml = os.path.join(PROJECT_ROOT, ".github", "workflows", "ci.yml")
+        self.assertTrue(os.path.isfile(ci_yml), ".github/workflows/ci.yml missing")
 
 
 if __name__ == "__main__":

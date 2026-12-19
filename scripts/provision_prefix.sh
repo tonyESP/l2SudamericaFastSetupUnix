@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Unattended Wine prefix provisioning script for Lineage 2
 
+set -euo pipefail
+
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "${SCRIPT_DIR}/env.sh"
 
@@ -52,7 +54,19 @@ else
     fi
 fi
 
-# Locate Wine runner
+# Locate Wine runner (honor servers.json declared runner before falling back to current/system)
+DECLARED_RUNNER=$(python3 -c '
+import json, sys
+cfg_path, server_id = sys.argv[1], sys.argv[2]
+try:
+    with open(cfg_path, "r", encoding="utf-8") as f:
+        data = json.load(f)
+    srv = data.get("servers", {}).get(server_id, {})
+    print(srv.get("runner") or data.get("default_runner", ""))
+except Exception:
+    pass
+' "${L2_CONFIG_DIR}/servers.json" "${SERVER_ID}")
+
 RUNNER_BIN=""
 if [[ "${WOW64_MODE}" == "1" ]]; then
     if [[ -x "${L2_RUNNERS_DIR}/wine-11.22-staging-amd64-wow64/bin/wine" ]]; then
@@ -61,6 +75,8 @@ if [[ "${WOW64_MODE}" == "1" ]]; then
         log_error "No se encontró el runner WoW64 (wine-11.22-staging-amd64-wow64). Ejecuta: ${SCRIPT_DIR}/setup_lsfg.sh"
         exit 1
     fi
+elif [[ -n "${DECLARED_RUNNER}" && -x "${L2_RUNNERS_DIR}/${DECLARED_RUNNER}/bin/wine" ]]; then
+    RUNNER_BIN="${L2_RUNNERS_DIR}/${DECLARED_RUNNER}/bin/wine"
 elif [[ -x "${L2_RUNNERS_DIR}/current/bin/wine" ]]; then
     RUNNER_BIN="${L2_RUNNERS_DIR}/current/bin/wine"
 elif command -v wine >/dev/null 2>&1; then
@@ -86,16 +102,17 @@ fi
 "${WINESERVER}" -w
 
 # Extract winetricks packages dynamically from config/servers.json (SOLID Open/Closed)
-TRICKS_STR=$(python3 -c "
+TRICKS_STR=$(python3 -c '
 import json, sys
+cfg_path, server_id = sys.argv[1], sys.argv[2]
 try:
-    with open('${L2_CONFIG_DIR}/servers.json') as f:
+    with open(cfg_path, "r", encoding="utf-8") as f:
         data = json.load(f)
-    tricks = data.get('servers', {}).get('${SERVER_ID}', {}).get('winetricks', [])
-    print(' '.join(tricks))
+    tricks = data.get("servers", {}).get(server_id, {}).get("winetricks", [])
+    print(" ".join(tricks))
 except Exception:
-    sys.exit(0)
-")
+    pass
+' "${L2_CONFIG_DIR}/servers.json" "${SERVER_ID}")
 
 TRICKS=()
 if [[ -n "${TRICKS_STR}" ]]; then

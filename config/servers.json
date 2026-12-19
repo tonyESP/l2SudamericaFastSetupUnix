@@ -1,6 +1,6 @@
 {
   "version": "1.4.0",
-  "default_runner": "wine-ge-custom",
+  "default_runner": "wine-11.22-staging-amd64",
   "servers": {
     "l2sudamerica-interlude": {
       "id": "l2sudamerica-interlude",

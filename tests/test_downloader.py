@@ -22,7 +22,7 @@ class TestClientDownloader(unittest.TestCase):
         self.assertTrue(os.access(DOWNLOADER_SCRIPT, os.X_OK), "Script must be executable")
 
     def test_02_downloads_config_validity_and_parity(self):
-        """Ensures config/downloads.json exists, is valid, and matches all servers in servers.json."""
+        """Ensures config/downloads.json exists, is valid, and matches servers.json 1:1 (no orphans)."""
         self.assertTrue(os.path.isfile(DOWNLOADS_CONFIG), f"Missing config: {DOWNLOADS_CONFIG}")
         with open(DOWNLOADS_CONFIG, "r", encoding="utf-8") as f:
             d_data = json.load(f)
@@ -32,10 +32,10 @@ class TestClientDownloader(unittest.TestCase):
 
         with open(SERVERS_CONFIG, "r", encoding="utf-8") as f:
             s_data = json.load(f)
-        server_ids = list(s_data.get("servers", {}).keys())
+        server_ids = set(s_data.get("servers", {}).keys())
+        self.assertEqual(set(downloads.keys()), server_ids, "downloads.json must match servers.json 1:1")
 
         for s_id in server_ids:
-            self.assertIn(s_id, downloads, f"Server {s_id} missing from downloads.json")
             entry = downloads[s_id]
             self.assertIn("client", entry)
             self.assertIn("patch", entry)
@@ -64,34 +64,35 @@ class TestClientDownloader(unittest.TestCase):
         self.assertIn("Uso:", res.stdout + res.stderr)
 
     def test_05_cli_list_command(self):
-        """'list' command must report all 3 servers and their download status."""
+        """'list' command must report active servers from servers.json."""
         res = subprocess.run([DOWNLOADER_SCRIPT, "list"], capture_output=True, text=True)
         self.assertEqual(res.returncode, 0, f"Failed: {res.stderr}")
-        self.assertIn("l2frenzy-interlude", res.stdout)
-        self.assertIn("l2scarlet-h5", res.stdout)
-        self.assertIn("valhalla-essence", res.stdout)
+        self.assertIn("l2suda-optimizado", res.stdout)
+        self.assertIn("l2suda-asedio", res.stdout)
+        self.assertIn("l2sudamerica-interlude", res.stdout)
+        self.assertNotIn("l2frenzy-interlude", res.stdout)
 
     def test_06_cli_info_command(self):
         """'info <server_id>' must output detailed target metadata and mirror URLs."""
-        res = subprocess.run([DOWNLOADER_SCRIPT, "info", "l2frenzy-interlude"], capture_output=True, text=True)
+        res = subprocess.run([DOWNLOADER_SCRIPT, "info", "l2suda-optimizado"], capture_output=True, text=True)
         self.assertEqual(res.returncode, 0, f"Failed: {res.stderr}")
-        self.assertIn("L2 Frenzy", res.stdout)
+        self.assertIn("L2 Sudamerica", res.stdout)
         self.assertIn("Interlude", res.stdout)
-        self.assertIn("archive.org", res.stdout)
+        self.assertIn("L2SudamericaUpdater.zip", res.stdout)
 
     def test_07_cli_download_dry_run(self):
         """'download <server_id> --dry-run' simulates acquisition without outbound networking."""
-        res = subprocess.run([DOWNLOADER_SCRIPT, "download", "l2scarlet-h5", "--dry-run"], capture_output=True, text=True)
+        res = subprocess.run([DOWNLOADER_SCRIPT, "download", "l2suda-asedio", "--dry-run"], capture_output=True, text=True)
         self.assertEqual(res.returncode, 0, f"Dry-run failed: {res.stderr}")
         self.assertIn("[DRY-RUN]", res.stdout)
-        self.assertIn("Lineage_II_HighFive.7z", res.stdout)
+        self.assertIn("l2Sudamerica_fafureon_30.rar", res.stdout)
 
     def test_08_cli_extract_dry_run(self):
         """'extract <server_id> --dry-run' simulates staging and directory layout normalization."""
-        res = subprocess.run([DOWNLOADER_SCRIPT, "extract", "valhalla-essence", "--dry-run"], capture_output=True, text=True)
+        res = subprocess.run([DOWNLOADER_SCRIPT, "extract", "l2suda-optimizado-plus", "--dry-run"], capture_output=True, text=True)
         self.assertEqual(res.returncode, 0, f"Extract dry-run failed: {res.stderr}")
         self.assertIn("[DRY-RUN]", res.stdout)
-        self.assertIn("valhalla-essence", res.stdout)
+        self.assertIn("l2suda-optimizado-plus", res.stdout)
 
     def test_09_cli_unknown_server_fails(self):
         """Passing an unrecognized server ID should fail with exit code 1."""

@@ -36,7 +36,7 @@ cd L2
 **¿Qué hace automáticamente `./quick_setup.sh`?**
 1. Comprueba multiarch (`i386`) y dependencias del sistema (`curl`, `7z`, `python3`, `gamemode`).
 2. Verifica y activa los shims de red de baja latencia (`l2_auth_redir.so` 32/64 bits con `TCP_QUICKACK` continuo y QoS DSCP EF).
-3. Descarga e instala **Wine-GE** (GloriousEggroll) y **DXVK 32-bit** (`d3d9.dll`, `dxgi.dll`).
+3. Descarga e instala **Wine 11.22 Staging (Kron4ek)** y **DXVK 32-bit** (`d3d9.dll`, `dxgi.dll`).
 4. Si ya tienes el cliente o el archivo `.rar` en `downloads/` o tu carpeta de Descargas, lo extrae y normaliza la estructura de carpetas automáticamente.
 5. Crea al instante el perfil secundario para Asedios (`l2suda-asedio`) compartiendo archivos pesados con enlaces duros (0 GB de espacio duplicado).
 6. Aprovisiona los prefijos Wine 32-bit (ratón lineal 1:1, suprime alertas GPF de cierre y bloqueos por foco de ventana).
@@ -52,13 +52,15 @@ Le permitirá inyectar en 1 click el perfil Remaster Diario o el perfil Asedios 
 
 ---
 
-## 1. Los 3 Perfiles Disponibles (`config/servers.json`)
+## 1. Los 5 Perfiles Disponibles (`config/servers.json`)
 
 | Perfil (`server_id`) | Uso recomendado | Pila gráfica y ajustes clave |
 |---|---|---|
-| `l2sudamerica-interlude` | Fallback seguro / compatibilidad | WineD3D clásico (sin DXVK ni vkBasalt) |
-| `l2suda-optimizado` | **Juego diario ("Bonito")** | DXVK (`AF 16x`, `LOD -0.25`) + `vkBasalt` (`smaa:tonemap:vibrance:curves:cas`) + `Pawn=6.0`, `StaticMesh=8.0` |
-| `l2suda-asedio` | **Asedios y Mass PvP (0 bajones)** | DXVK puro (`vkbasalt=false`, `AF 4x`, `LOD 0.0`) + CPU baja carga (`Pawn=3.0`, `SkipAnim=1`, `ModelDetail=1`, sin sombras de PJ/hierba/agua/música `.ogg`/números de cura) |
+| `l2sudamerica-interlude` | Fallback seguro / compatibilidad | WineD3D clásico (sin DXVK ni vkBasalt). Espejado en `update`. |
+| `l2suda-optimizado` | **Juego diario ("Bonito")** | DXVK `v3.2.1` (`AF 16x`, `LOD -0.25`) + `vkBasalt` (`smaa:tonemap:vibrance:curves:cas`) + `Pawn=6.0`, `StaticMesh=8.0`. Primario de `update`. |
+| `l2suda-optimizado-plus` | **Juego diario + QoL Ético** | DXVK `v3.2.1` + `preserve_files` (mapas de Catacumbas/Necrópolis en `L2Font-e.utx` y mejoras de visibilidad). Ideal para `--lsfg`. Espejado en `update`. |
+| `l2suda-asedio` | **Asedios y Mass PvP (0 bajones)** | DXVK puro (`vkbasalt=false`, `AF 4x`, `LOD 0.0`) + CPU baja carga (`Pawn=3.0`, `SkipAnim=1`, `ModelDetail=1`, sin sombras de PJ/hierba/agua/música `.ogg`/números de cura). Espejado en `update`. |
+| `l2suda-clan-mod` | Laboratorio / Sandbox aislado | Interfaz custom aislada (`mirror_with_primary: false`, solo se actualiza con `update l2suda-clan-mod`). |
 
 Todos los perfiles arrancan con **lanzador blindado** (`scripts/l2_ctl.sh`): antes de abrir `L2.exe` fuerza automáticamente `UseAGP=False`, `GPUAnimation=False`, `PostProc=0` (evita GPF en `UHDREffect::PostRender` y `GetVertexShader`) y `StartupFullScreen=False` (evita pantallazos negros por FSE).
 
@@ -67,7 +69,7 @@ Todos los perfiles arrancan con **lanzador blindado** (`scripts/l2_ctl.sh`): ant
 ## 2. Arquitectura y Optimizaciones Implementadas
 
 ### A. Gráficos externos (DXVK `v3.2.1` + vkBasalt 32-bit + `lsfg-vk` WoW64 + UE2.5)
-- **DXVK `v3.2.1` (`config/dxvk.conf.template` / `dxvk.siege.conf.template`)**: `d3d9.maxFrameRate = 60`, `presentInterval = 0`, `maxFrameLatency = 1`, `latencySleep = True`, `allowFse = False`, `deviceLossOnFocusLoss = False`, `enableGraphicsPipelineLibrary = Auto` y `numCompilerThreads = 4`. Sin `openvr_api_dxvk.dll`.
+- **DXVK `v3.2.1` (`config/dxvk.conf.template` / `dxvk.siege.conf.template`)**: `d3d9.maxFrameRate = 60`, `presentInterval = 0`, `maxFrameLatency = 1`, `d3d9.cachedWriteOnlyBuffers = True`, `allowFse = False`, `deviceLossOnFocusLoss = False`, `enableGraphicsPipelineLibrary = Auto` y `numCompilerThreads = 4`. Sin `openvr_api_dxvk.dll` ni claves obsoletas.
 - **Sincronización NT nativa (`NTSYNC`)**: `scripts/l2_ctl.sh` detecta `/dev/ntsync` (kernel `>= 6.14`, activable en Ubuntu/Mint vía `./scripts/enable_ntsync_hwe.sh`) y hace `unset WINEESYNC WINEFSYNC` para usar el driver nativo de `wine-11.22-staging`.
 - **Frame Generation opt-in (`--lsfg`)**: `lsfg-vk` `v1.0.0` cargado como **capa implícita** vía `XDG_DATA_DIRS` sobre el runner puro **`wine-11.22-staging-amd64-wow64`** (`prefixes/<perfil>-wow64`), con `LSFG_EXPERIMENTAL_PRESENT_MODE=fifo` por defecto para eliminar *judder* en paneles 60 Hz X11. Guía completa: [`docs/MODERN_STACK_GUIDE.md`](docs/MODERN_STACK_GUIDE.md).
 - **vkBasalt (`config/vkBasalt.conf.template`)**: cadena `smaa:tonemap:vibrance:curves:cas` (sin `deband` ni `FakeHDR` para no crear trama sobre texturas DXT de 2006), con `Gamma = 0.96`, `Exposure = 0.04`, `Vibrance = 0.34`, `Contrast = 0.32`, `casSharpness = 0.45` (tecla **`Home`** para activar/desactivar en vivo). Se omite automáticamente en modo `--lsfg` (64-bit).
@@ -108,8 +110,8 @@ git clone git@github.com:tonyESP/l2SudamericaFastSetupUnix.git L2 && cd L2
 
 # Recompilar shims 64-bit y 32-bit
 mkdir -p tools/shims/lib/x86_64-linux-gnu tools/shims/lib/i386-linux-gnu
-gcc -shared -fPIC -O2 -Wall -Wextra tools/shims/l2_auth_redir.c -o tools/shims/lib/x86_64-linux-gnu/l2_auth_redir.so -ldl
-gcc -m32 -shared -fPIC -O2 -Wall -Wextra tools/shims/l2_auth_redir.c -o tools/shims/lib/i386-linux-gnu/l2_auth_redir.so -ldl
+gcc -shared -fPIC -O2 -Wall -Wextra -Werror -fstack-protector-strong -D_FORTIFY_SOURCE=2 -Wl,-z,relro,-z,now -Wl,--strip-all tools/shims/l2_auth_redir.c -o tools/shims/lib/x86_64-linux-gnu/l2_auth_redir.so -ldl
+gcc -m32 -shared -fPIC -O2 -Wall -Wextra -Werror -fstack-protector-strong -D_FORTIFY_SOURCE=2 -Wl,-z,relro,-z,now -Wl,--strip-all tools/shims/l2_auth_redir.c -o tools/shims/lib/i386-linux-gnu/l2_auth_redir.so -ldl
 cp -f tools/shims/lib/x86_64-linux-gnu/l2_auth_redir.so tools/shims/l2_auth_redir.so
 
 # Verificar hardware, Vulkan y tests automatizados
