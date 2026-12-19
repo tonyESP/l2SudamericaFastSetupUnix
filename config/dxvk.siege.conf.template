@@ -1,4 +1,4 @@
-# DXVK v3.10 Optimized Configuration for Lineage 2 Interlude (NVIDIA Turing + GPL)
+# DXVK v3.2.1 Optimized Configuration for Lineage 2 Interlude (NVIDIA Turing + GPL)
 
 # Match verified 60.06 Hz laptop panel to prevent thermal throttling and uneven pacing
 d3d9.maxFrameRate = 60

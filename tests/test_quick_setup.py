@@ -80,6 +80,16 @@ class TestQuickSetup(unittest.TestCase):
                 content = f.read()
             self.assertIn("quick_setup.sh", content, f"quick_setup.sh not mentioned in {filename}")
 
+    def test_setup_dxvk_targets_latest_version(self):
+        """scripts/setup_dxvk.sh must pin DXVK v3.2.1 and exclude openvr_api_dxvk.dll from extra_dll copy."""
+        with open(SETUP_DXVK_SH, "r", encoding="utf-8") as f:
+            content = f.read()
+        self.assertIn('DXVK_VERSION="3.2.1"', content)
+        extra_lines = [ln for ln in content.splitlines() if "for extra_dll in" in ln]
+        self.assertEqual(len(extra_lines), 1)
+        self.assertNotIn("openvr_api_dxvk.dll", extra_lines[0])
+        self.assertIn('rm -f "${DEST_DIR}/openvr_api_dxvk.dll"', content)
+
 
 if __name__ == "__main__":
     unittest.main()
