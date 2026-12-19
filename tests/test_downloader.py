@@ -99,6 +99,12 @@ class TestClientDownloader(unittest.TestCase):
         self.assertNotEqual(res.returncode, 0)
         self.assertIn("No se encontró configuración", res.stderr + res.stdout)
 
+    def test_10_downloader_has_no_python_eval(self):
+        """download_clients.sh must not execute eval() over shell-interpolated strings."""
+        with open(DOWNLOADER_SCRIPT, "r", encoding="utf-8") as f:
+            src = f.read()
+        self.assertNotIn("eval(", src)
+
 
 if __name__ == "__main__":
     unittest.main()

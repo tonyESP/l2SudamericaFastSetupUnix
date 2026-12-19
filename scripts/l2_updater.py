@@ -8,13 +8,19 @@ import gzip
 import hashlib
 import json
 import os
+import posixpath
+import re
 import shutil
 import sys
 import tempfile
+import urllib.parse
 import urllib.request
 from typing import Dict, Iterable, List, Optional, Set, Tuple
 
 DEFAULT_BASE_URL = "http://l2updates.com/sudamerica/updater/"
+MAX_INI_BYTES = 5 * 1024 * 1024
+MAX_FILE_BYTES = 2 * 1024 * 1024 * 1024
+_MD5_RE = re.compile(r"^[0-9A-Fa-f]{32}$")
 
 JMP_OFFSET = 0x1C437
 JMP_ORIG = b"\x39\x30"
@@ -25,8 +31,26 @@ MSG_ORIG = b"\xff\x15\x74\xd6\x0d\x10"
 MSG_PATCH = b"\x31\xc0\x90\x90\x90\x90"
 
 
+def _validate_rel_path(rel_path: str) -> str:
+    """Validate and normalize a Windows/POSIX relative patch path against traversal attacks."""
+    if "\x00" in rel_path:
+        raise ValueError(f"Invalid NUL byte in path: {rel_path!r}")
+    cleaned = rel_path.strip().replace("\\", "/")
+    if not cleaned:
+        raise ValueError("Empty relative path")
+    if cleaned.startswith("/") or ":" in cleaned.split("/", 1)[0]:
+        raise ValueError(f"Absolute or drive-prefixed path rejected: {rel_path!r}")
+    raw_parts = [p for p in cleaned.split("/") if p]
+    if any(p == ".." for p in raw_parts):
+        raise ValueError(f"Path traversal segment rejected: {rel_path!r}")
+    normalized = posixpath.normpath("/".join(raw_parts))
+    if normalized in ("", ".") or normalized.startswith("/") or normalized.startswith(".."):
+        raise ValueError(f"Unsafe normalized path rejected: {rel_path!r}")
+    return normalized
+
+
 def _norm_rel(rel_path: str) -> str:
-    return rel_path.replace("/", "\\").strip().lower()
+    return _validate_rel_path(rel_path).replace("/", "\\").lower()
 
 
 @dataclass
@@ -60,7 +84,7 @@ def _file_md5(
     return digest
 
 
-def _atomic_write_bytes(target: str, data: bytes) -> None:
+def _atomic_write_bytes(target: str, data: bytes, mode: int = 0o644) -> None:
     """Write bytes atomically via temp file + os.replace to avoid corruption and break hardlinks."""
     parent = os.path.dirname(os.path.abspath(target))
     os.makedirs(parent, exist_ok=True)
@@ -68,6 +92,7 @@ def _atomic_write_bytes(target: str, data: bytes) -> None:
     try:
         with os.fdopen(fd, "wb") as out:
             out.write(data)
+        os.chmod(tmp_path, mode)
         os.replace(tmp_path, target)
     except Exception:
         if os.path.exists(tmp_path):
@@ -79,18 +104,17 @@ def _atomic_mirror_file(src: str, dst: str, allow_hardlink: bool = True) -> None
     """Mirror src -> dst atomically, preferring hardlink on same FS to avoid duplicating heavy assets."""
     parent = os.path.dirname(os.path.abspath(dst))
     os.makedirs(parent, exist_ok=True)
-    tmp_path = os.path.join(parent, f".l2mir_{os.getpid()}_{os.path.basename(dst)}")
-    if os.path.exists(tmp_path):
-        os.unlink(tmp_path)
+    fd, tmp_path = tempfile.mkstemp(prefix=".l2mir_", dir=parent)
+    os.close(fd)
     try:
         if allow_hardlink:
             try:
+                os.unlink(tmp_path)
                 os.link(src, tmp_path)
                 os.replace(tmp_path, dst)
                 return
             except OSError:
-                if os.path.exists(tmp_path):
-                    os.unlink(tmp_path)
+                pass
         shutil.copy2(src, tmp_path)
         os.replace(tmp_path, dst)
     except Exception:
@@ -131,7 +155,7 @@ def patch_noagp(dll_path: str, backup: bool = True) -> str:
 
     if backup:
         orig_path = dll_path + ".orig"
-        shutil.copy2(dll_path, orig_path)
+        _atomic_write_bytes(orig_path, bytes(data))
 
     data[JMP_OFFSET : JMP_OFFSET + len(JMP_PATCH)] = JMP_PATCH
     data[MSG_OFFSET : MSG_OFFSET + len(MSG_PATCH)] = MSG_PATCH
@@ -141,21 +165,36 @@ def patch_noagp(dll_path: str, backup: bool = True) -> str:
 
 
 def parse_updater_ini(raw_text: str) -> List[Tuple[str, str, int]]:
-    """Parse updater.ini lines into (md5_upper, rel_path, expected_size)."""
+    """Parse updater.ini lines into validated (md5_upper, rel_path, expected_size)."""
     entries: List[Tuple[str, str, int]] = []
+    seen: Set[str] = set()
     for line in raw_text.splitlines():
         line = line.strip()
         if not line or "|" not in line or line.startswith(("Version|", "Bytes|")):
             continue
-        md5_hex, rel_path, size_str = line.split("|", 2)
-        entries.append((md5_hex.upper(), rel_path, int(size_str)))
+        parts = line.split("|")
+        if len(parts) < 3:
+            raise ValueError(f"Malformed updater.ini entry: {line!r}")
+        md5_hex, rel_path, size_str = parts[0].strip(), parts[1].strip(), parts[2].strip()
+        if not _MD5_RE.match(md5_hex):
+            raise ValueError(f"Invalid MD5 digest in updater.ini: {md5_hex!r}")
+        size_bytes = int(size_str)
+        if size_bytes < 0 or size_bytes > MAX_FILE_BYTES:
+            raise ValueError(f"Invalid file size in updater.ini for {rel_path!r}: {size_bytes}")
+        norm = _norm_rel(rel_path)
+        if norm in seen:
+            continue
+        seen.add(norm)
+        entries.append((md5_hex.upper(), rel_path, size_bytes))
     return entries
 
 
 def resolve_case_insensitive(base_dir: str, rel_path: str) -> str:
-    """Resolve rel_path inside base_dir matching existing casing on Linux ext4."""
-    parts = rel_path.replace("\\", "/").split("/")
-    cur = base_dir
+    """Resolve rel_path inside base_dir matching existing casing on Linux ext4, blocking escapes."""
+    safe_posix = _validate_rel_path(rel_path)
+    parts = safe_posix.split("/")
+    real_base = os.path.realpath(base_dir)
+    cur = real_base
     for idx, part in enumerate(parts):
         if os.path.isdir(cur):
             entries = {entry.lower(): entry for entry in os.listdir(cur)}
@@ -164,6 +203,9 @@ def resolve_case_insensitive(base_dir: str, rel_path: str) -> str:
                 continue
         cur = os.path.join(cur, *parts[idx:])
         break
+    real_cur = os.path.realpath(cur)
+    if os.path.commonpath([real_base, real_cur]) != real_base:
+        raise ValueError(f"Resolved path escapes client directory: {rel_path!r} -> {real_cur}")
     return cur
 
 
@@ -242,17 +284,30 @@ def sync_client(
     check_only: bool = False,
 ) -> Tuple[int, int, int, int]:
     """Download, MD5-verify, re-patch D3DDrv.dll, and mirror to peers while preserving QoL overrides."""
+    parsed_base = urllib.parse.urlparse(base_url)
+    if parsed_base.scheme not in ("http", "https"):
+        raise ValueError(f"Unsupported updater base URL scheme: {parsed_base.scheme!r}")
+
     req = urllib.request.Request(
         base_url + "updater.ini", headers={"User-Agent": "L2SudamericaUpdater"}
     )
-    ini_bytes = urllib.request.urlopen(req, timeout=30).read()
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        ini_bytes = resp.read(MAX_INI_BYTES + 1)
+    if len(ini_bytes) > MAX_INI_BYTES:
+        raise ValueError(f"updater.ini exceeds maximum allowed size ({MAX_INI_BYTES} bytes)")
 
     entries = parse_updater_ini(ini_bytes.decode("utf-8", errors="replace"))
     norm_preserve = {_norm_rel(p) for p in (preserve_files or [])}
 
-    all_mirrors: List[MirrorSpec] = list(mirror_specs or [])
-    for mdir in mirror_dirs or []:
-        all_mirrors.append(MirrorSpec(path=mdir, preserve_files=set()))
+    all_mirrors: List[MirrorSpec] = []
+    seen_mirror_paths: Set[str] = {os.path.realpath(client_dir)}
+    for spec in list(mirror_specs or []) + [
+        MirrorSpec(path=mdir, preserve_files=set()) for mdir in (mirror_dirs or [])
+    ]:
+        real_spec = os.path.realpath(spec.path)
+        if real_spec not in seen_mirror_paths:
+            seen_mirror_paths.add(real_spec)
+            all_mirrors.append(spec)
 
     pending: List[Tuple[str, str, str, int]] = []
     already_ok = 0
@@ -302,13 +357,32 @@ def sync_client(
 
     total_pending = len(pending)
 
+    def _read_bounded(resp, limit: int, label: str) -> bytes:
+        chunks: List[bytes] = []
+        total = 0
+        while True:
+            chunk = resp.read(65536)
+            if not chunk:
+                break
+            total += len(chunk)
+            if total > limit:
+                raise ValueError(f"Download exceeds size cap for {label}: >{limit} bytes")
+            chunks.append(chunk)
+        return b"".join(chunks)
+
     def _download(item: Tuple[str, str, str, int]) -> str:
-        md5_exp, rel_path, target, _ = item
-        url = base_url + rel_path.replace("\\", "/").replace(" ", "%20") + ".gzip"
+        md5_exp, rel_path, target, size_bytes = item
+        safe_posix = _validate_rel_path(rel_path)
+        url = base_url + urllib.parse.quote(safe_posix, safe="/") + ".gzip"
         dl_req = urllib.request.Request(url, headers={"User-Agent": "L2SudamericaUpdater"})
-        raw = urllib.request.urlopen(dl_req, timeout=120).read()
+        max_raw = min(MAX_FILE_BYTES, max(size_bytes * 2 + 1024 * 1024, 16 * 1024 * 1024))
+        with urllib.request.urlopen(dl_req, timeout=120) as resp:
+            raw = _read_bounded(resp, max_raw, rel_path)
+        max_dec = min(MAX_FILE_BYTES, max(size_bytes, 16 * 1024 * 1024))
         try:
-            data = gzip.decompress(raw)
+            import io
+            with gzip.GzipFile(fileobj=io.BytesIO(raw)) as gz:
+                data = _read_bounded(gz, max_dec, rel_path)
         except OSError:
             data = raw
         actual = hashlib.md5(data).hexdigest().upper()
