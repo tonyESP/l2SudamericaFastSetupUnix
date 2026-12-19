@@ -34,14 +34,20 @@ cd L2
 *(O haz doble click sobre el archivo **`Instalar-L2-Sudamerica.desktop`** desde tu gestor de archivos).*
 
 **¿Qué hace automáticamente `./quick_setup.sh`?**
-1. Comprueba multiarch (`i386`) y dependencias del sistema (`curl`, `7z`, `python3`, `gamemode`).
-2. Verifica y activa los shims de red de baja latencia (`l2_auth_redir.so` 32/64 bits con `TCP_QUICKACK` continuo y QoS DSCP EF).
-3. Descarga e instala **Wine 11.22 Staging (Kron4ek)** y **DXVK 32-bit** (`d3d9.dll`, `dxgi.dll`).
-4. Si ya tienes el cliente o el archivo `.rar` en `downloads/` o tu carpeta de Descargas, lo extrae y normaliza la estructura de carpetas automáticamente.
-5. Crea al instante el perfil secundario para Asedios (`l2suda-asedio`) compartiendo archivos pesados con enlaces duros (0 GB de espacio duplicado).
-6. Aprovisiona los prefijos Wine 32-bit (ratón lineal 1:1, suprime alertas GPF de cierre y bloqueos por foco de ventana).
-7. Inyecta el fine-tuning calibrado (`Option.ini`, `dxvk.conf`, `vkBasalt.conf`).
-8. Instala los accesos directos con icono oficial en tu Menú de Aplicaciones y en tu Escritorio.
+1. **Asistente interactivo** (saltable con `--non-interactive` o flags `--deck`, `--with-lsfg`, `--no-vkbasalt`, `--no-mangohud`, `--no-adapt-display`): pregunta qué add-ons quieres. Los gratuitos (`adapt_display`, `MangoHud v0.8.4`, `vkBasalt`) vienen activos por defecto; **Frame Generation (`lsfg-vk`)** viene en **`N`** y avisa claramente que requiere tener comprado *Lossless Scaling* ("el patito") en Steam.
+2. Detecta OS/GPU (**NVIDIA, AMD/RADV, Intel Mesa y SteamOS / Steam Deck**) y comprueba multiarch (`i386`) y dependencias.
+3. Verifica/compila shims de red (`l2_auth_redir.so`, avisando de `distrobox` en SteamOS inmutable).
+4. Descarga e instala **Wine 11.22 Staging (Kron4ek)**, **DXVK `v3.2.1` 32-bit**, y los add-ons elegidos (`MangoHud v0.8.4`, `vkBasalt 64-bit` + shaders `reshade-shaders`/`sweetfx`, `lsfg-vk`).
+5. Extrae el cliente, crea el perfil `l2suda-asedio` con enlaces duros (0 GB duplicados), aprovisiona prefijos Wine, inyecta tuning y adapta resolución/Hz automáticamente con `scripts/adapt_display.py`.
+6. Instala accesos directos `.desktop` en el Menú de Aplicaciones y Escritorio.
+
+### Compatibilidad: Linux Desktop / Steam Deck (SteamOS) / Windows 10/11
+
+| Entorno | Comando recomendado | Notas clave |
+|---|---|---|
+| **Linux Desktop (NVIDIA / AMD / Intel)** | `./quick_setup.sh` | PRIME offload solo se exporta en GPUs NVIDIA (`scripts/env.sh`). `setup_mangohud.sh` y `setup_vkbasalt.sh` descargan binarios y shaders automáticamente. |
+| **Steam Deck (SteamOS)** | `./quick_setup.sh --deck --no-vkbasalt` | Ajusta `1280×800` sin bordes automáticamente. Rootfs inmutable: si quieres `l2_auth_redir.so` o `vkBasalt 64-bit`, compílalos en `distrobox`. Usa Steam Input para F1–F12. |
+| **Windows 10/11** | `setup_windows.cmd` | Selector de perfil + resolución/Hz (`1080p60`, `1440p144`, `1280×800`, custom) con backup automático. Add-ons gratis (DXVK + ReShade Vulkan) vs pago opcional (Lossless Scaling). |
 
 ### En Windows 10/11
 Si tu colega juega en Windows, solo necesita clonar y ejecutar:
@@ -152,8 +158,10 @@ for f in config/l2suda-*.desktop; do sed "s|/mnt/disk4u/L2|$(pwd)|g" "$f" > ~/.l
 # Opcional: Stack Moderno (DXVK v3.2.1 + NTSYNC + Frame Generation opt-in)
 ./scripts/setup_dxvk.sh --force          # Actualiza DXVK a v3.2.1 (sin openvr_api_dxvk.dll)
 ./scripts/enable_ntsync_hwe.sh --apply   # Kernel HWE >= 6.14 en Ubuntu 24.04 / Mint 22.x (requiere reinicio)
-./scripts/setup_lsfg.sh                  # Instala lsfg-vk v1.0.0 implícito + Wine 11.22 WoW64 puro
-./scripts/setup_vkbasalt.sh              # Compila vkBasalt 64-bit compatible con lsfg-vk + manifiestos implícitos
+./scripts/setup_lsfg.sh                  # Instala lsfg-vk v1.0.0 implícito + Wine 11.22 WoW64 puro (requiere Lossless Scaling en Steam)
+./scripts/setup_mangohud.sh              # Instala MangoHud v0.8.4 local en tools/mangohud/xdg (gratis, sin sudo)
+./scripts/setup_vkbasalt.sh              # Compila vkBasalt 64-bit + descarga reshade-shaders y SweetFX (gratis, toggle Home)
+./scripts/adapt_display.py --detect-only # Muestra resolución/Hz detectada para Option.ini y dxvk.conf
 ./scripts/l2_ctl.sh run l2suda-optimizado-plus --lsfg   # Remaster (vkBasalt 64-bit) + Frame Gen x2 (fifo)
 
 # Detener limpiamente instancias y liberar bloqueos dual-box en caso de cuelgue

@@ -23,13 +23,19 @@ if [[ -f "${L2_PROJECT_ROOT}/.env" ]]; then
     set +a
 fi
 
-# Display settings for X11 / Wayland
+# Display settings for X11 / Wayland / Gamescope
 export DISPLAY="${DISPLAY:-:0}"
-export XAUTHORITY="${XAUTHORITY:-${HOME:-/tmp}/.Xauthority}"
+if [[ -n "${XAUTHORITY:-}" ]]; then
+    export XAUTHORITY
+elif [[ -f "${HOME:-/tmp}/.Xauthority" ]]; then
+    export XAUTHORITY="${HOME}/.Xauthority"
+fi
 
-# NVIDIA Prime Render Offload for Hybrid Intel/NVIDIA laptop setup
-export __NV_PRIME_RENDER_OFFLOAD=1
-export __VK_LAYER_NV_optimus=NVIDIA_only
+# NVIDIA Prime Render Offload — enabled only on NVIDIA hosts (safe for AMD/Intel/SteamOS)
+if [[ "${L2_FORCE_NVIDIA:-0}" == "1" || -e /dev/nvidia0 || -d /proc/driver/nvidia ]] || command -v nvidia-smi >/dev/null 2>&1; then
+    export __NV_PRIME_RENDER_OFFLOAD=1
+    export __VK_LAYER_NV_optimus=NVIDIA_only
+fi
 
 # Wine DLL overrides for custom server loaders (dsetup.dll)
 export WINEDLLOVERRIDES="dsetup=n,b${WINEDLLOVERRIDES:+;${WINEDLLOVERRIDES}}"

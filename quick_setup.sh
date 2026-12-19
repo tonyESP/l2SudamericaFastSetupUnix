@@ -22,6 +22,11 @@ CLIENT_PATH_ARG=""
 DRY_RUN=0
 NON_INTERACTIVE=0
 SKIP_DOWNLOAD=0
+DECK_MODE=0
+WANT_VKBASALT=1
+WANT_MANGOHUD=1
+WANT_LSFG=0
+WANT_ADAPT_DISPLAY=1
 
 usage() {
     cat <<EOF
@@ -32,13 +37,23 @@ Uso: $0 [opciones]
 Opciones:
   --client-path <ruta>    Ruta a archivo .rar/.zip o carpeta del cliente L2
   --dry-run               Inspecciona y valida el entorno sin modificar el sistema
-  --non-interactive, -y   Ejecución desatendida con respuestas por defecto
-  --skip-download         No descarga el runner ni DXVK si no están presentes
+  --non-interactive, -y   Ejecución desatendida con respuestas por defecto (sin add-ons de pago)
+  --skip-download         No descarga el runner, DXVK ni add-ons opcionales si no están presentes
+  --with-vkbasalt         Activa instalación de vkBasalt 64-bit + shaders Remaster (gratis, default: sí)
+  --no-vkbasalt           Omite vkBasalt (recomendado si no hay compilador, p. ej. SteamOS sin distrobox)
+  --with-mangohud         Activa instalación local de MangoHud v0.8.4 (gratis, default: sí)
+  --no-mangohud           Omite instalación local de MangoHud
+  --with-lsfg             Activa lsfg-vk Frame Gen (OPCIONAL — requiere Lossless Scaling de pago en Steam)
+  --no-lsfg               Omite lsfg-vk (default: no)
+  --adapt-display         Ajusta Option.ini y dxvk.conf a tu monitor/Hz (default: sí)
+  --no-adapt-display      Mantiene plantillas base 1920x1008 @ 60 Hz sin modificar
+  --deck                  Preset Steam Deck / SteamOS (1280x800 sin bordes + avisos para FS inmutable)
   --help, -h              Muestra esta ayuda
 
 Ejemplos:
   $0
-  $0 --client-path ~/Descargas/l2Sudamerica_fafureon_30.rar
+  $0 --deck --no-vkbasalt
+  $0 --client-path ~/Descargas/l2Sudamerica_fafureon_30.rar --with-lsfg
   $0 --dry-run
 EOF
     exit 0
@@ -66,6 +81,43 @@ while [[ $# -gt 0 ]]; do
             SKIP_DOWNLOAD=1
             shift
             ;;
+        --with-vkbasalt)
+            WANT_VKBASALT=1
+            shift
+            ;;
+        --no-vkbasalt)
+            WANT_VKBASALT=0
+            shift
+            ;;
+        --with-mangohud)
+            WANT_MANGOHUD=1
+            shift
+            ;;
+        --no-mangohud)
+            WANT_MANGOHUD=0
+            shift
+            ;;
+        --with-lsfg)
+            WANT_LSFG=1
+            shift
+            ;;
+        --no-lsfg)
+            WANT_LSFG=0
+            shift
+            ;;
+        --adapt-display)
+            WANT_ADAPT_DISPLAY=1
+            shift
+            ;;
+        --no-adapt-display)
+            WANT_ADAPT_DISPLAY=0
+            shift
+            ;;
+        --deck)
+            DECK_MODE=1
+            WANT_ADAPT_DISPLAY=1
+            shift
+            ;;
         --help|-h)
             usage
             ;;
@@ -81,6 +133,52 @@ while [[ $# -gt 0 ]]; do
             ;;
     esac
 done
+
+IS_STEAMOS=0
+if [[ -f /etc/os-release ]] && grep -qiE 'steamos|steamdeck' /etc/os-release; then
+    IS_STEAMOS=1
+    if [[ ${DECK_MODE} -eq 0 ]]; then
+        log_info "SteamOS / Steam Deck detectado automáticamente (puedes usar '--deck' para 1280x800 sin bordes)."
+    fi
+fi
+
+# Asistente interactivo de optimizaciones opcionales
+if [[ ${NON_INTERACTIVE} -eq 0 && ${DRY_RUN} -eq 0 && -t 0 ]]; then
+    echo -e "\n${C_CYAN}── Asistente de Optimizaciones Opcionales ──────────────────────────────${C_RESET}"
+    DETECTED_DISPLAY=$(python3 "${SCRIPT_DIR}/scripts/adapt_display.py" --detect-only 2>/dev/null || echo "1920x1080@60Hz")
+    echo -e "  Pantalla detectada: ${C_GREEN}${DETECTED_DISPLAY}${C_RESET}"
+
+    if [[ ${DECK_MODE} -eq 0 ]]; then
+        read -r -p "1) ¿Adaptar resolución y Hz de Option.ini / dxvk.conf a tu monitor? [S/n]: " ans || true
+        [[ "${ans:-S}" =~ ^[nN]$ ]] && WANT_ADAPT_DISPLAY=0 || WANT_ADAPT_DISPLAY=1
+    fi
+
+    read -r -p "2) ¿Instalar MangoHud v0.8.4 local (telemetría FPS/1% low, gratis, sin sudo)? [S/n]: " ans || true
+    [[ "${ans:-S}" =~ ^[nN]$ ]] && WANT_MANGOHUD=0 || WANT_MANGOHUD=1
+
+    if [[ ${IS_STEAMOS} -eq 1 ]]; then
+        read -r -p "3) ¿Intentar compilar vkBasalt Remaster 64-bit (en SteamOS requiere distrobox)? [s/N]: " ans || true
+        [[ "${ans:-N}" =~ ^[sSyY]$ ]] && WANT_VKBASALT=1 || WANT_VKBASALT=0
+    else
+        read -r -p "3) ¿Compilar vkBasalt Remaster + shaders (SMAA+Tonemap+CAS, gratis, toggle Home)? [S/n]: " ans || true
+        [[ "${ans:-S}" =~ ^[nN]$ ]] && WANT_VKBASALT=0 || WANT_VKBASALT=1
+    fi
+
+    echo -e "  ${C_YELLOW}Nota:${C_RESET} Frame Generation (lsfg-vk) es OPCIONAL y requiere comprar 'Lossless Scaling' ('el patito') en Steam."
+    echo -e "        Sin él jugarás perfectamente a FPS nativos con DXVK + NTSYNC."
+    read -r -p "4) ¿Configurar lsfg-vk (solo si ya tienes Lossless Scaling en Steam)? [s/N]: " ans || true
+    [[ "${ans:-N}" =~ ^[sSyY]$ ]] && WANT_LSFG=1 || WANT_LSFG=0
+
+    if [[ ! -e /dev/ntsync && -f /etc/os-release ]] && grep -qiE 'noble|ubuntu 24\.04|linux mint 22' /etc/os-release; then
+        echo -e "  ${C_YELLOW}Aviso:${C_RESET} Tu kernel actual no expone /dev/ntsync (Ubuntu 24.04 / Mint 22.x)."
+        read -r -p "5) ¿Ejecutar diagnóstico NTSYNC en solo lectura (no instala nada)? [S/n]: " ans || true
+        if [[ ! "${ans:-S}" =~ ^[nN]$ ]]; then
+            "${SCRIPT_DIR}/scripts/enable_ntsync_hwe.sh" --dry-run || true
+            echo -e "  ${C_CYAN}(Si deseas aplicarlo más tarde, ejecuta manualmente: ./scripts/enable_ntsync_hwe.sh --apply)${C_RESET}"
+        fi
+    fi
+    echo -e "${C_CYAN}────────────────────────────────────────────────────────────────────────${C_RESET}\n"
+fi
 
 echo -e "\n${C_CYAN}╔═══════════════════════════════════════════════════════════════════════╗${C_RESET}"
 echo -e "${C_CYAN}║     LINEAGE 2 SUDAMÉRICA — INSTALADOR Y OPTIMIZADOR 1-CLICK LINUX     ║${C_RESET}"
@@ -176,6 +274,9 @@ if [[ ${DRY_RUN} -eq 0 ]]; then
             cp -f "${SHIM_64}" "${SHIM_SO}" 2>/dev/null || cp -f "${SHIM_32}" "${SHIM_SO}" 2>/dev/null || true
             log_success "Shims de red de 32 y 64 bits compilados con éxito (hardened)."
         fi
+    elif [[ ${IS_STEAMOS} -eq 1 ]]; then
+        log_warn "gcc no disponible en SteamOS host (rootfs inmutable)."
+        log_info "  Puedes compilar l2_auth_redir.so dentro de 'distrobox' (Ubuntu/Arch) montando ${L2_PROJECT_ROOT}."
     fi
 
     # Fallback to precompiled shims if needed
@@ -224,6 +325,19 @@ if [[ ! -f "${DXVK_D3D9}" ]]; then
     fi
 else
     log_success "DXVK 32-bit detectado en tools/dxvk_32/d3d9.dll"
+fi
+
+# Optional add-ons selected by user / flags
+if [[ ${SKIP_DOWNLOAD} -eq 0 && ${DRY_RUN} -eq 0 ]]; then
+    if [[ ${WANT_MANGOHUD} -eq 1 ]]; then
+        "${SCRIPT_DIR}/scripts/setup_mangohud.sh" || log_warn "No se pudo instalar MangoHud v0.8.4 local; se usará el del sistema o DXVK_HUD."
+    fi
+    if [[ ${WANT_VKBASALT} -eq 1 ]]; then
+        "${SCRIPT_DIR}/scripts/setup_vkbasalt.sh" || log_warn "vkBasalt 64-bit omitido (faltan herramientas de compilación o red); usa '--no-vkbasalt' si estás en SteamOS."
+    fi
+    if [[ ${WANT_LSFG} -eq 1 ]]; then
+        "${SCRIPT_DIR}/scripts/setup_lsfg.sh" || log_warn "lsfg-vk omitido o falta Lossless.dll de Steam (Lossless Scaling)."
+    fi
 fi
 
 # ------------------------------------------------------------------------------
@@ -377,6 +491,16 @@ if [[ ${DRY_RUN} -eq 0 ]]; then
     for s_id in l2suda-optimizado l2suda-asedio; do
         if [[ -d "${L2_CLIENTS_DIR}/${s_id}/system" ]]; then
             "${SCRIPT_DIR}/scripts/apply_tuning.sh" "${s_id}" --force
+            if [[ ${WANT_ADAPT_DISPLAY} -eq 1 ]]; then
+                ADAPT_ARGS=(
+                    --option-ini "${L2_CLIENTS_DIR}/${s_id}/system/Option.ini"
+                    --dxvk-conf "${L2_CLIENTS_DIR}/${s_id}/system/dxvk.conf"
+                )
+                if [[ ${DECK_MODE} -eq 1 ]]; then
+                    ADAPT_ARGS+=(--width 1280 --height 800 --borderless)
+                fi
+                python3 "${SCRIPT_DIR}/scripts/adapt_display.py" "${ADAPT_ARGS[@]}" || log_warn "No se pudo adaptar resolución automáticamente para ${s_id}."
+            fi
         fi
     done
 fi
@@ -450,7 +574,15 @@ echo -e "  2. O directamente desde terminal:"
 echo -e "     ${C_CYAN}./scripts/l2_ctl.sh run l2suda-optimizado${C_RESET}  (Juego diario Remaster 60 FPS)"
 echo -e "     ${C_CYAN}./scripts/l2_ctl.sh run l2suda-asedio${C_RESET}      (Asedios y Mass PvP Ultra-FPS)"
 echo -e "     ${C_CYAN}./scripts/l2_ctl.sh update${C_RESET}                 (Sincronizar parches oficiales)"
-echo -e "\n${C_CYAN}Stack Moderno Opcional (NTSYNC + Frame Generation WoW64):${C_RESET}"
+echo -e "\n${C_CYAN}Stack Moderno Opcional (NTSYNC + vkBasalt + Frame Generation WoW64):${C_RESET}"
 echo -e "  • ${C_CYAN}./scripts/enable_ntsync_hwe.sh --dry-run${C_RESET}   (Diagnostica / instala kernel HWE >= 6.14 para NTSYNC)"
-echo -e "  • ${C_CYAN}./scripts/setup_lsfg.sh${C_RESET}                    (Instala lsfg-vk v1.0.0 implícito + Wine 11.22 WoW64 puro)"
-echo -e "  • ${C_CYAN}./scripts/l2_ctl.sh run l2suda-optimizado-plus --lsfg${C_RESET} (Frame Gen x2 con pacing fifo)\n"
+echo -e "  • ${C_CYAN}./scripts/setup_mangohud.sh${C_RESET}                (Instala MangoHud v0.8.4 local, gratis, sin sudo)"
+echo -e "  • ${C_CYAN}./scripts/setup_vkbasalt.sh${C_RESET}                (Compila vkBasalt 64-bit + shaders Remaster, gratis, toggle Home)"
+echo -e "  • ${C_CYAN}./scripts/setup_lsfg.sh${C_RESET}                    (Frame Gen lsfg-vk; OPCIONAL, requiere Lossless Scaling de pago en Steam)"
+echo -e "  • ${C_CYAN}./scripts/l2_ctl.sh run l2suda-optimizado-plus --lsfg${C_RESET} (Remaster + Frame Gen x2 fifo)"
+if [[ ${DECK_MODE} -eq 1 || ${IS_STEAMOS} -eq 1 ]]; then
+    echo -e "\n${C_CYAN}Consejos Steam Deck:${C_RESET}"
+    echo -e "  • Configura un perfil Steam Input (trackpad derecho = ratón, gatillos = clic, menú radial = F1-F12)."
+    echo -e "  • Si no compilaste vkBasalt en distrobox, lanza con '--no-vkbasalt'."
+fi
+echo ""

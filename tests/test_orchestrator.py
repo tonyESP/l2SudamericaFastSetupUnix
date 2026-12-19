@@ -20,7 +20,7 @@ class TestL2CtlOrchestrator(unittest.TestCase):
         res = subprocess.run([L2_CTL, "doctor"], capture_output=True, text=True)
         self.assertEqual(res.returncode, 0, f"Doctor failed: {res.stderr}")
         self.assertIn("DIAGNÓSTICO DE INGENIERÍA DEL SISTEMA", res.stdout)
-        self.assertIn("GPU NVIDIA", res.stdout)
+        self.assertIn("GPU:", res.stdout)
         self.assertIn("Vulkan 1.3", res.stdout)
 
     def test_list_command_success(self):
