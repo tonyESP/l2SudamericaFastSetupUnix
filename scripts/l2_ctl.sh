@@ -125,10 +125,13 @@ cmd_doctor() {
     # Frame Generation (lsfg-vk)
     echo -n "Frame Generation (lsfg-vk): "
     local lsfg_so="${L2_TOOLS_DIR}/lsfg_vk/lib/liblsfg-vk.so"
+    local wow64_bin="${L2_RUNNERS_DIR}/wine-11.22-staging-amd64-wow64/bin/wine"
     local lossless_dll=""
     lossless_dll=$(_find_lossless_dll || true)
-    if [[ -f "${lsfg_so}" && -n "${lossless_dll}" ]]; then
-        echo -e "${C_GREEN}Listo (capa + Lossless.dll: ${lossless_dll})${C_RESET}"
+    if [[ -f "${lsfg_so}" && -x "${wow64_bin}" && -n "${lossless_dll}" ]]; then
+        echo -e "${C_GREEN}Listo (WoW64 + capa + Lossless.dll: ${lossless_dll})${C_RESET}"
+    elif [[ -f "${lsfg_so}" && ! -x "${wow64_bin}" ]]; then
+        echo -e "${C_YELLOW}Falta runner WoW64 (ejecuta ./scripts/setup_lsfg.sh)${C_RESET}"
     elif [[ -f "${lsfg_so}" ]]; then
         echo -e "${C_YELLOW}Capa instalada (falta Lossless.dll de Steam: Lossless Scaling)${C_RESET}"
     else
@@ -264,6 +267,31 @@ print("1" if srv.get("lsfg") else "0")
     else
         log_error "No se encontró runner de Wine."
         exit 1
+    fi
+
+    local use_lsfg=0
+    local lsfg_lossless_dll=""
+    if [[ "${opt_lsfg}" == "1" || "${cli_lsfg}" == "1" || "${L2_LSFG:-0}" == "1" ]]; then
+        local lsfg_so="${L2_TOOLS_DIR}/lsfg_vk/lib/liblsfg-vk.so"
+        local lsfg_layer_dir="${L2_TOOLS_DIR}/lsfg_vk/layer.d"
+        local wow64_runner="${L2_RUNNERS_DIR}/wine-11.22-staging-amd64-wow64/bin/wine"
+        if [[ "${opt_dxvk}" != "1" ]]; then
+            log_warn "Frame Generation (lsfg-vk) requiere backend DXVK; se omite en este perfil."
+        elif [[ ! -f "${lsfg_so}" || ! -f "${lsfg_layer_dir}/VkLayer_LS_frame_generation.json" ]]; then
+            log_warn "Frame Generation solicitado pero falta lsfg-vk (ejecuta ./scripts/setup_lsfg.sh); continuando sin LSFG."
+        elif [[ ! -x "${wow64_runner}" ]]; then
+            log_warn "Frame Generation solicitado pero falta runner WoW64 wine-11.22-staging-amd64-wow64 (ejecuta ./scripts/setup_lsfg.sh); continuando sin LSFG."
+        elif ! lsfg_lossless_dll=$(_find_lossless_dll); then
+            log_warn "Frame Generation solicitado pero falta Lossless.dll (instala 'Lossless Scaling' en Steam o cópiala a tools/lsfg_vk/Lossless.dll); continuando sin LSFG."
+        else
+            use_lsfg=1
+            runner_bin="${wow64_runner}"
+            prefix_path="${L2_PREFIXES_DIR}/${s_id}-wow64"
+            if [[ ! -f "${prefix_path}/system.reg" ]]; then
+                log_info "Aprovisionando prefijo WoW64 aislado para '${s_id}' (${prefix_path})..."
+                "${SCRIPT_DIR}/provision_prefix.sh" "${s_id}" --wow64
+            fi
+        fi
     fi
 
     _L2_RUN_SERVER_ID="${s_id}"
@@ -478,6 +506,7 @@ print("1" if srv.get("lsfg") else "0")
         log_info "Red TCP: TCP_NODELAY + QUICKACK + Thin-Stream + Wi-Fi QoS (DSCP EF) activos por socket."
     fi
     if [[ -r /dev/ntsync ]]; then
+        unset WINEESYNC WINEFSYNC
         log_info "Sincronización NT: NTSYNC nativo (/dev/ntsync) activo."
     else
         log_info "Sincronización NT: /dev/ntsync no disponible (fallback Wine)."
@@ -542,33 +571,27 @@ print("1" if srv.get("lsfg") else "0")
     fi
 
     if [[ "${opt_vkbasalt}" == "1" && -f "${L2_TOOLS_DIR}/vkbasalt/install/lib32/libvkbasalt.so" ]]; then
-        export ENABLE_VKBASALT=1
-        export VKBASALT_CONFIG_FILE="${L2_TOOLS_DIR}/vkbasalt/vkBasalt.conf"
-        export VK_ADD_LAYER_PATH="${L2_TOOLS_DIR}/vkbasalt/layer.d${VK_ADD_LAYER_PATH:+:${VK_ADD_LAYER_PATH}}"
-        export VK_INSTANCE_LAYERS="VK_LAYER_VKBASALT_post_processing${VK_INSTANCE_LAYERS:+:${VK_INSTANCE_LAYERS}}"
-        log_info "vkBasalt 32-bit activo (SMAA + Tonemap + Vibrance + Curves + CAS, toggle: Home)."
+        if [[ "${use_lsfg}" == "1" ]]; then
+            log_info "vkBasalt 32-bit omitido en modo WoW64 64-bit (--lsfg)."
+        else
+            export ENABLE_VKBASALT=1
+            export VKBASALT_CONFIG_FILE="${L2_TOOLS_DIR}/vkbasalt/vkBasalt.conf"
+            export VK_ADD_LAYER_PATH="${L2_TOOLS_DIR}/vkbasalt/layer.d${VK_ADD_LAYER_PATH:+:${VK_ADD_LAYER_PATH}}"
+            export VK_INSTANCE_LAYERS="VK_LAYER_VKBASALT_post_processing${VK_INSTANCE_LAYERS:+:${VK_INSTANCE_LAYERS}}"
+            log_info "vkBasalt 32-bit activo (SMAA + Tonemap + Vibrance + Curves + CAS, toggle: Home)."
+        fi
     fi
 
-    if [[ "${opt_lsfg}" == "1" || "${cli_lsfg}" == "1" || "${L2_LSFG:-0}" == "1" ]]; then
-        local lsfg_so="${L2_TOOLS_DIR}/lsfg_vk/lib/liblsfg-vk.so"
+    if [[ "${use_lsfg}" == "1" ]]; then
         local lsfg_layer_dir="${L2_TOOLS_DIR}/lsfg_vk/layer.d"
-        local lossless_dll=""
-        if [[ "${opt_dxvk}" != "1" ]]; then
-            log_warn "Frame Generation (lsfg-vk) requiere backend DXVK; se omite en este perfil."
-        elif [[ ! -f "${lsfg_so}" || ! -f "${lsfg_layer_dir}/VkLayer_LS_frame_generation.json" ]]; then
-            log_warn "Frame Generation solicitado pero falta lsfg-vk (ejecuta ./scripts/setup_lsfg.sh); continuando sin LSFG."
-        elif ! lossless_dll=$(_find_lossless_dll); then
-            log_warn "Frame Generation solicitado pero falta Lossless.dll (instala 'Lossless Scaling' en Steam o cópiala a tools/lsfg_vk/Lossless.dll); continuando sin LSFG."
-        else
-            export VK_ADD_LAYER_PATH="${lsfg_layer_dir}${VK_ADD_LAYER_PATH:+:${VK_ADD_LAYER_PATH}}"
-            export VK_INSTANCE_LAYERS="VK_LAYER_LS_frame_generation${VK_INSTANCE_LAYERS:+:${VK_INSTANCE_LAYERS}}"
-            export LSFG_LEGACY=1
-            export LSFG_DLL_PATH="${lossless_dll}"
-            export LSFG_MULTIPLIER="${cli_lsfg_mult:-${LSFG_MULTIPLIER:-2}}"
-            export LSFG_FLOW_SCALE="${LSFG_FLOW_SCALE:-0.85}"
-            export LSFG_PERFORMANCE_MODE="${LSFG_PERFORMANCE_MODE:-1}"
-            log_info "Frame Generation (lsfg-vk x${LSFG_MULTIPLIER}, flow=${LSFG_FLOW_SCALE}, perf=${LSFG_PERFORMANCE_MODE}) activo."
-        fi
+        export VK_ADD_LAYER_PATH="${lsfg_layer_dir}${VK_ADD_LAYER_PATH:+:${VK_ADD_LAYER_PATH}}"
+        export VK_INSTANCE_LAYERS="VK_LAYER_LS_frame_generation${VK_INSTANCE_LAYERS:+:${VK_INSTANCE_LAYERS}}"
+        export LSFG_LEGACY=1
+        export LSFG_DLL_PATH="${lsfg_lossless_dll}"
+        export LSFG_MULTIPLIER="${cli_lsfg_mult:-${LSFG_MULTIPLIER:-2}}"
+        export LSFG_FLOW_SCALE="${LSFG_FLOW_SCALE:-0.85}"
+        export LSFG_PERFORMANCE_MODE="${LSFG_PERFORMANCE_MODE:-1}"
+        log_info "Frame Generation (lsfg-vk x${LSFG_MULTIPLIER} vía Wine 11.22 WoW64 64-bit, flow=${LSFG_FLOW_SCALE}, perf=${LSFG_PERFORMANCE_MODE}) activo."
     fi
 
     if [[ "${opt_mangohud}" == "1" ]]; then

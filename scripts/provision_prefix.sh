@@ -4,17 +4,39 @@
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "${SCRIPT_DIR}/env.sh"
 
-SERVER_ID="${1:-}"
+SERVER_ID=""
+WOW64_MODE=0
+for arg in "$@"; do
+    case "${arg}" in
+        --wow64) WOW64_MODE=1 ;;
+        --help|-h)
+            echo "Uso: $0 <server_id> [--wow64]"
+            exit 0
+            ;;
+        -*)
+            log_error "Opción no reconocida: ${arg}"
+            exit 1
+            ;;
+        *)
+            [[ -z "${SERVER_ID}" ]] && SERVER_ID="${arg}"
+            ;;
+    esac
+done
 
 if [[ -z "${SERVER_ID}" ]]; then
-    log_error "Uso: $0 <server_id>"
-    log_info "Ejemplo: $0 elmorelab-erica"
+    log_error "Uso: $0 <server_id> [--wow64]"
+    log_info "Ejemplo: $0 l2suda-optimizado-plus --wow64"
     exit 1
 fi
 
-PREFIX_PATH="${L2_PREFIXES_DIR}/${SERVER_ID}"
-
-log_info "Aprovisionando prefijo Wine aislado para: ${SERVER_ID}"
+BASE_PREFIX_PATH="${L2_PREFIXES_DIR}/${SERVER_ID}"
+if [[ "${WOW64_MODE}" == "1" ]]; then
+    PREFIX_PATH="${BASE_PREFIX_PATH}-wow64"
+    log_info "Aprovisionando prefijo Wine WoW64 (64-bit) aislado para: ${SERVER_ID}"
+else
+    PREFIX_PATH="${BASE_PREFIX_PATH}"
+    log_info "Aprovisionando prefijo Wine aislado para: ${SERVER_ID}"
+fi
 log_info "Ruta de destino: ${PREFIX_PATH}"
 
 # Ensure winetricks is available
@@ -32,7 +54,14 @@ fi
 
 # Locate Wine runner
 RUNNER_BIN=""
-if [[ -x "${L2_RUNNERS_DIR}/current/bin/wine" ]]; then
+if [[ "${WOW64_MODE}" == "1" ]]; then
+    if [[ -x "${L2_RUNNERS_DIR}/wine-11.22-staging-amd64-wow64/bin/wine" ]]; then
+        RUNNER_BIN="${L2_RUNNERS_DIR}/wine-11.22-staging-amd64-wow64/bin/wine"
+    else
+        log_error "No se encontró el runner WoW64 (wine-11.22-staging-amd64-wow64). Ejecuta: ${SCRIPT_DIR}/setup_lsfg.sh"
+        exit 1
+    fi
+elif [[ -x "${L2_RUNNERS_DIR}/current/bin/wine" ]]; then
     RUNNER_BIN="${L2_RUNNERS_DIR}/current/bin/wine"
 elif command -v wine >/dev/null 2>&1; then
     RUNNER_BIN=$(command -v wine)
@@ -45,9 +74,14 @@ export WINE="${RUNNER_BIN}"
 export WINESERVER="$(dirname "${RUNNER_BIN}")/wineserver"
 export PATH="$(dirname "${RUNNER_BIN}"):${PATH}"
 export WINEPREFIX="${PREFIX_PATH}"
-export WINEARCH="win32"
+if [[ "${WOW64_MODE}" == "1" ]]; then
+    export WINEARCH="win64"
+    log_info "Inicializando Wineprefix (WoW64 / win64 arch)..."
+else
+    export WINEARCH="win32"
+    log_info "Inicializando Wineprefix (32-bit arch)..."
+fi
 
-log_info "Inicializando Wineprefix (32-bit arch)..."
 "${WINE}" wineboot --init
 "${WINESERVER}" -w
 
@@ -72,10 +106,27 @@ if [[ ${#TRICKS[@]} -eq 0 ]]; then
     TRICKS=(corefonts tahoma d3dx9 vcrun2008 msxml4)
 fi
 
-log_info "Instalando dependencias desatendidas: ${TRICKS[*]}..."
-"${WINETRICKS_BIN}" -q "${TRICKS[@]}" || {
-    log_warn "Algunas dependencias opcionales reportaron advertencias, continuando..."
-}
+if [[ "${WOW64_MODE}" == "1" && -d "${BASE_PREFIX_PATH}/drive_c/windows" ]]; then
+    log_info "Reutilizando fuentes y DLLs Win32 desde el prefijo base (${BASE_PREFIX_PATH})..."
+    mkdir -p "${PREFIX_PATH}/drive_c/windows/Fonts" "${PREFIX_PATH}/drive_c/windows/syswow64"
+    if [[ -d "${BASE_PREFIX_PATH}/drive_c/windows/Fonts" ]]; then
+        cp -rn "${BASE_PREFIX_PATH}/drive_c/windows/Fonts/." "${PREFIX_PATH}/drive_c/windows/Fonts/" 2>/dev/null || true
+    fi
+    if [[ -d "${BASE_PREFIX_PATH}/drive_c/windows/system32" ]]; then
+        for dll_pat in 'd3dx9_*.dll' 'msxml4*.dll' 'msvcr90.dll' 'msvcp90.dll' 'atl90.dll'; do
+            for dll_f in "${BASE_PREFIX_PATH}/drive_c/windows/system32/"${dll_pat}; do
+                if [[ -f "${dll_f}" ]]; then
+                    cp -f "${dll_f}" "${PREFIX_PATH}/drive_c/windows/syswow64/" 2>/dev/null || true
+                fi
+            done
+        done
+    fi
+else
+    log_info "Instalando dependencias desatendidas: ${TRICKS[*]}..."
+    "${WINETRICKS_BIN}" -q "${TRICKS[@]}" || {
+        log_warn "Algunas dependencias opcionales reportaron advertencias, continuando..."
+    }
+fi
 
 "${WINESERVER}" -w
 

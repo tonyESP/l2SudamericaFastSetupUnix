@@ -86,6 +86,44 @@ class TestLsfgVkSupport(unittest.TestCase):
             self.assertEqual(res.returncode, 0, res.stderr)
             self.assertIn(f"Lossless.dll detectada: {dll_path}", res.stdout)
 
+    def test_setup_lsfg_declares_wow64_runner(self):
+        with open(SETUP_LSFG_SH, "r", encoding="utf-8") as f:
+            content = f.read()
+        self.assertIn("wine-11.22-staging-amd64-wow64", content)
+        res = subprocess.run([SETUP_LSFG_SH, "--check"], capture_output=True, text=True)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertIn("WoW64", res.stdout)
+
+    def test_provision_prefix_supports_wow64_flag(self):
+        prov_sh = os.path.join(PROJECT_ROOT, "scripts", "provision_prefix.sh")
+        chk = subprocess.run(["bash", "-n", prov_sh], capture_output=True, text=True)
+        self.assertEqual(chk.returncode, 0, f"Syntax error in provision_prefix.sh: {chk.stderr}")
+        with open(prov_sh, "r", encoding="utf-8") as f:
+            content = f.read()
+        self.assertIn("--wow64", content)
+        self.assertIn('WINEARCH="win64"', content)
+        self.assertIn("-wow64", content)
+
+    def test_l2_ctl_uses_wow64_runner_and_prefix_for_lsfg(self):
+        with open(L2_CTL, "r", encoding="utf-8") as f:
+            content = f.read()
+        self.assertIn("wine-11.22-staging-amd64-wow64", content)
+        self.assertIn("${s_id}-wow64", content)
+        self.assertIn("vkBasalt 32-bit omitido", content)
+
+    def test_wow64_runner_has_no_i386_unix_loader_when_installed(self):
+        runner_dir = os.path.join(
+            PROJECT_ROOT, "tools", "runners", "wine-11.22-staging-amd64-wow64"
+        )
+        wine_bin = os.path.join(runner_dir, "bin", "wine")
+        if not os.path.isfile(wine_bin):
+            self.skipTest("WoW64 runner not installed yet")
+        file_res = subprocess.run(["file", wine_bin], capture_output=True, text=True)
+        self.assertEqual(file_res.returncode, 0)
+        self.assertIn("ELF 64-bit", file_res.stdout)
+        i386_loader = os.path.join(runner_dir, "lib", "wine", "i386-unix", "wine")
+        self.assertFalse(os.path.exists(i386_loader), "Pure WoW64 runner must not ship i386-unix/wine")
+
 
 if __name__ == "__main__":
     unittest.main()

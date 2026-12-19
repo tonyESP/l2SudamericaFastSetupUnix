@@ -17,6 +17,11 @@ LSFG_LIB_DIR="${LSFG_DIR}/lib"
 LSFG_LIB="${LSFG_LIB_DIR}/liblsfg-vk.so"
 LSFG_LAYER_DIR="${LSFG_DIR}/layer.d"
 LSFG_LAYER_JSON="${LSFG_LAYER_DIR}/VkLayer_LS_frame_generation.json"
+WOW64_RUNNER_NAME="wine-11.22-staging-amd64-wow64"
+WOW64_ARCHIVE="${WOW64_RUNNER_NAME}.tar.xz"
+WOW64_URL="https://github.com/Kron4ek/Wine-Builds/releases/download/11.22/${WOW64_ARCHIVE}"
+WOW64_DEST_ARCHIVE="${L2_DOWNLOADS_DIR}/${WOW64_ARCHIVE}"
+WOW64_RUNNER_DIR="${L2_RUNNERS_DIR}/${WOW64_RUNNER_NAME}"
 
 MODE="install"
 FORCE=0
@@ -91,6 +96,12 @@ report_status() {
         log_warn "Falta manifiesto Vulkan: ${LSFG_LAYER_JSON}"
     fi
 
+    if [[ -x "${WOW64_RUNNER_DIR}/bin/wine" ]]; then
+        log_success "Runner WoW64 encontrado: ${WOW64_RUNNER_DIR}/bin/wine"
+    else
+        log_warn "Falta runner WoW64: ${WOW64_RUNNER_DIR}/bin/wine (ejecuta ./scripts/setup_lsfg.sh)"
+    fi
+
     local dll_path=""
     if dll_path=$(find_lossless_dll); then
         log_success "Lossless.dll detectada: ${dll_path}"
@@ -105,47 +116,42 @@ if [[ "${MODE}" == "check" ]]; then
     exit 0
 fi
 
-mkdir -p "${L2_DOWNLOADS_DIR}" "${LSFG_LIB_DIR}" "${LSFG_LAYER_DIR}"
+mkdir -p "${L2_DOWNLOADS_DIR}" "${LSFG_LIB_DIR}" "${LSFG_LAYER_DIR}" "${L2_RUNNERS_DIR}"
 
-if [[ -f "${LSFG_LIB}" && -f "${LSFG_LAYER_JSON}" && "${FORCE}" == "0" ]]; then
-    log_success "lsfg-vk ya está instalado en ${LSFG_DIR}"
-    report_status
-    exit 0
-fi
-
-if [[ ! -f "${DEST_ARCHIVE}" || "${FORCE}" == "1" ]]; then
-    log_info "Descargando lsfg-vk v${LSFG_VERSION} (${LSFG_ARCHIVE}) desde GitHub..."
-    if command -v curl >/dev/null 2>&1; then
-        curl -fSL "${LSFG_URL}" -o "${DEST_ARCHIVE}"
-    elif command -v wget >/dev/null 2>&1; then
-        wget -qO "${DEST_ARCHIVE}" "${LSFG_URL}"
-    else
-        log_error "Se requiere 'curl' o 'wget' para descargar lsfg-vk."
-        exit 1
+if [[ ! -f "${LSFG_LIB}" || ! -f "${LSFG_LAYER_JSON}" || "${FORCE}" == "1" ]]; then
+    if [[ ! -f "${DEST_ARCHIVE}" || "${FORCE}" == "1" ]]; then
+        log_info "Descargando lsfg-vk v${LSFG_VERSION} (${LSFG_ARCHIVE}) desde GitHub..."
+        if command -v curl >/dev/null 2>&1; then
+            curl -fSL "${LSFG_URL}" -o "${DEST_ARCHIVE}"
+        elif command -v wget >/dev/null 2>&1; then
+            wget -qO "${DEST_ARCHIVE}" "${LSFG_URL}"
+        else
+            log_error "Se requiere 'curl' o 'wget' para descargar lsfg-vk."
+            exit 1
+        fi
     fi
-fi
 
-log_info "Extrayendo liblsfg-vk.so..."
-TMP_DIR="$(mktemp -d)"
-trap 'rm -rf "${TMP_DIR}"' EXIT
+    log_info "Extrayendo liblsfg-vk.so..."
+    TMP_DIR="$(mktemp -d)"
+    trap 'rm -rf "${TMP_DIR}"' EXIT
 
-python3 -c '
+    python3 -c '
 import sys, zipfile
 with zipfile.ZipFile(sys.argv[1], "r") as zf:
     zf.extractall(sys.argv[2])
 ' "${DEST_ARCHIVE}" "${TMP_DIR}"
 
-FOUND_SO="$(find "${TMP_DIR}" -type f -name "liblsfg-vk*.so*" | head -n 1 || true)"
-if [[ -z "${FOUND_SO}" ]]; then
-    log_error "No se encontró liblsfg-vk.so dentro de ${DEST_ARCHIVE}."
-    find "${TMP_DIR}" -maxdepth 4 | sed 's/^/  /'
-    exit 1
-fi
+    FOUND_SO="$(find "${TMP_DIR}" -type f -name "liblsfg-vk*.so*" | head -n 1 || true)"
+    if [[ -z "${FOUND_SO}" ]]; then
+        log_error "No se encontró liblsfg-vk.so dentro de ${DEST_ARCHIVE}."
+        find "${TMP_DIR}" -maxdepth 4 | sed 's/^/  /'
+        exit 1
+    fi
 
-cp -f "${FOUND_SO}" "${LSFG_LIB}"
-chmod 755 "${LSFG_LIB}"
+    cp -f "${FOUND_SO}" "${LSFG_LIB}"
+    chmod 755 "${LSFG_LIB}"
 
-cat > "${LSFG_LAYER_JSON}" <<EOF
+    cat > "${LSFG_LAYER_JSON}" <<EOF
 {
   "file_format_version": "1.0.0",
   "layer": {
@@ -165,6 +171,36 @@ cat > "${LSFG_LAYER_JSON}" <<EOF
   }
 }
 EOF
+    log_success "lsfg-vk v${LSFG_VERSION} instalado correctamente en ${LSFG_DIR}"
+else
+    log_success "lsfg-vk ya está instalado en ${LSFG_DIR}"
+fi
 
-log_success "lsfg-vk v${LSFG_VERSION} instalado correctamente en ${LSFG_DIR}"
+if [[ ! -x "${WOW64_RUNNER_DIR}/bin/wine" || "${FORCE}" == "1" ]]; then
+    if [[ ! -f "${WOW64_DEST_ARCHIVE}" || "${FORCE}" == "1" ]]; then
+        log_info "Descargando runner Wine 11.22 WoW64 (${WOW64_ARCHIVE}) desde GitHub..."
+        if command -v curl >/dev/null 2>&1; then
+            curl -fSL "${WOW64_URL}" -o "${WOW64_DEST_ARCHIVE}"
+        elif command -v wget >/dev/null 2>&1; then
+            wget -qO "${WOW64_DEST_ARCHIVE}" "${WOW64_URL}"
+        else
+            log_error "Se requiere 'curl' o 'wget' para descargar el runner WoW64."
+            exit 1
+        fi
+    fi
+
+    log_info "Extrayendo ${WOW64_RUNNER_NAME} en ${L2_RUNNERS_DIR}..."
+    tar -xf "${WOW64_DEST_ARCHIVE}" -C "${L2_RUNNERS_DIR}"
+    if [[ ! -x "${WOW64_RUNNER_DIR}/bin/wine" ]]; then
+        log_error "Extracción inesperada: no se encontró ${WOW64_RUNNER_DIR}/bin/wine"
+        exit 1
+    fi
+    if [[ -e "${WOW64_RUNNER_DIR}/lib/wine/i386-unix/wine" ]]; then
+        log_warn "El runner extraído contiene lib/wine/i386-unix/wine; verifica que sea WoW64 puro."
+    fi
+    log_success "Runner WoW64 instalado en ${WOW64_RUNNER_DIR}"
+else
+    log_success "Runner WoW64 ya está instalado en ${WOW64_RUNNER_DIR}"
+fi
+
 report_status
