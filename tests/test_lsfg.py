@@ -51,8 +51,16 @@ class TestLsfgVkSupport(unittest.TestCase):
             "LSFG_FLOW_SCALE",
             "LSFG_PERFORMANCE_MODE",
             "LSFG_EXPERIMENTAL_PRESENT_MODE:-fifo",
+            "LSFG_PROCESS",
+            "--lsfg-present",
+            "mangohud/xdg",
         ):
             self.assertIn(token, content, f"Missing '{token}' in scripts/l2_ctl.sh")
+
+        with open(SETUP_LSFG_SH, "r", encoding="utf-8") as f:
+            setup_src = f.read()
+        self.assertIn("json.dump", setup_src)
+        self.assertNotIn('"library_path": "${LSFG_LIB}"', setup_src)
 
         # Must NOT force lsfg-vk via VK_INSTANCE_LAYERS (breaks DISABLE_LSFG=1 recursion guard)
         self.assertNotIn('VK_INSTANCE_LAYERS="VK_LAYER_LS_frame_generation', content)

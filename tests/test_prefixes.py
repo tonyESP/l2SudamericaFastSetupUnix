@@ -99,11 +99,20 @@ class TestWinePrefixes(unittest.TestCase):
                     f"dxvk.conf is empty in {dxvk_conf}"
                 )
 
-                # Verify dxvk.conf contents has required settings
+                # Verify dxvk.conf contents has active modern DXVK 3.2.1 directives (ignoring comments)
                 with open(dxvk_conf, "r", encoding="utf-8") as f:
-                    content = f.read()
-                self.assertIn("d3d9.maxFrameRate", content)
-                self.assertIn("dxvk.enableAsync", content)
+                    active = {}
+                    for raw_line in f:
+                        line = raw_line.strip()
+                        if not line or line.startswith("#") or "=" not in line:
+                            continue
+                        k, v = line.split("=", 1)
+                        active[k.strip()] = v.strip()
+                self.assertIn("d3d9.maxFrameRate", active)
+                self.assertEqual(active.get("dxvk.enableGraphicsPipelineLibrary"), "Auto")
+                self.assertEqual(active.get("d3d9.cachedWriteOnlyBuffers"), "True")
+                self.assertNotIn("dxvk.enableAsync", active)
+                self.assertNotIn("dxvk.latencySleep", active)
 
     def test_prefix_wine_focus_and_crash_settings(self):
         """Verifies that user.reg disables ShowCrashDialog and configures UseTakeFocus=N to prevent lockups."""

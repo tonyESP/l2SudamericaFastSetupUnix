@@ -104,6 +104,15 @@ class TestL2CtlOrchestrator(unittest.TestCase):
         self.assertIn("if ! sudo apt-get update; then", script_content)
         self.assertIn("s/^linux-image-(unsigned-)?//", script_content)
 
+    def test_cmd_stop_is_prefix_scoped_and_dll_copy_atomic(self):
+        with open(L2_CTL, "r", encoding="utf-8") as f:
+            content = f.read()
+        self.assertNotIn('pkill -15 -f "wineserver"', content)
+        self.assertNotIn('pgrep -f "${target}"', content)
+        self.assertIn("wineserver", content)
+        self.assertIn("WINEPREFIX=", content)
+        self.assertIn(".tmp.$$", content)
+
 
 if __name__ == "__main__":
     unittest.main()

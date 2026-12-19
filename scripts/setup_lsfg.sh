@@ -7,6 +7,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "${SCRIPT_DIR}/env.sh"
+source "${SCRIPT_DIR}/lib/lsfg_common.sh"
 
 LSFG_VERSION="1.0.0"
 LSFG_ARCHIVE="lsfg-vk_noui.zip"
@@ -41,47 +42,6 @@ for arg in "$@"; do
             ;;
     esac
 done
-
-find_lossless_dll() {
-    local candidate vdf lib_path
-    if [[ -n "${LSFG_DLL_PATH:-}" && -f "${LSFG_DLL_PATH}" ]]; then
-        printf '%s\n' "${LSFG_DLL_PATH}"
-        return 0
-    fi
-    if [[ -f "${LSFG_DIR}/Lossless.dll" ]]; then
-        printf '%s\n' "${LSFG_DIR}/Lossless.dll"
-        return 0
-    fi
-    for vdf in \
-        "${HOME}/.local/share/Steam/steamapps/libraryfolders.vdf" \
-        "${HOME}/.steam/steam/steamapps/libraryfolders.vdf" \
-        "${HOME}/.var/app/com.valvesoftware.Steam/.local/share/Steam/steamapps/libraryfolders.vdf"; do
-        if [[ -f "${vdf}" ]]; then
-            while IFS= read -r lib_path; do
-                candidate="${lib_path}/steamapps/common/Lossless Scaling/Lossless.dll"
-                if [[ -n "${lib_path}" && -f "${candidate}" ]]; then
-                    printf '%s\n' "${candidate}"
-                    return 0
-                fi
-            done < <(python3 -c '
-import re, sys
-with open(sys.argv[1], "r", encoding="utf-8", errors="ignore") as f:
-    for m in re.findall(r"\"path\"\s+\"([^\"]+)\"", f.read()):
-        print(m.replace("\\\\", "\\"))
-' "${vdf}" 2>/dev/null || true)
-        fi
-    done
-    for candidate in \
-        "${HOME}/.local/share/Steam/steamapps/common/Lossless Scaling/Lossless.dll" \
-        "${HOME}/.steam/steam/steamapps/common/Lossless Scaling/Lossless.dll" \
-        /mnt/*/SteamLibrary/steamapps/common/"Lossless Scaling"/Lossless.dll; do
-        if [[ -f "${candidate}" ]]; then
-            printf '%s\n' "${candidate}"
-            return 0
-        fi
-    done
-    return 1
-}
 
 report_status() {
     if [[ -f "${LSFG_LIB}" ]]; then
@@ -136,9 +96,14 @@ if [[ ! -f "${LSFG_LIB}" || ! -f "${LSFG_LAYER_JSON}" || "${FORCE}" == "1" ]]; t
     trap 'rm -rf "${TMP_DIR}"' EXIT
 
     python3 -c '
-import sys, zipfile
-with zipfile.ZipFile(sys.argv[1], "r") as zf:
-    zf.extractall(sys.argv[2])
+import os, sys, zipfile
+archive, dest = sys.argv[1], os.path.realpath(sys.argv[2])
+with zipfile.ZipFile(archive, "r") as zf:
+    for info in zf.infolist():
+        target = os.path.realpath(os.path.join(dest, info.filename))
+        if os.path.commonpath([dest, target]) != dest:
+            raise ValueError(f"Unsafe zip member rejected: {info.filename}")
+    zf.extractall(dest)
 ' "${DEST_ARCHIVE}" "${TMP_DIR}"
 
     FOUND_SO="$(find "${TMP_DIR}" -type f -name "liblsfg-vk*.so*" | head -n 1 || true)"
@@ -152,26 +117,29 @@ with zipfile.ZipFile(sys.argv[1], "r") as zf:
     chmod 755 "${LSFG_LIB}"
     rm -rf "${LSFG_DIR}/layer.d"
 
-    cat > "${LSFG_LAYER_JSON}" <<EOF
-{
-  "file_format_version": "1.0.0",
-  "layer": {
-    "name": "VK_LAYER_LS_frame_generation",
-    "type": "GLOBAL",
-    "api_version": "1.4.313",
-    "library_path": "${LSFG_LIB}",
-    "implementation_version": "1",
-    "description": "Lossless Scaling frame generation layer",
-    "functions": {
-      "vkGetInstanceProcAddr": "layer_vkGetInstanceProcAddr",
-      "vkGetDeviceProcAddr": "layer_vkGetDeviceProcAddr"
+    python3 -c '
+import json, sys
+lib_path, out_path = sys.argv[1:3]
+manifest = {
+    "file_format_version": "1.0.0",
+    "layer": {
+        "name": "VK_LAYER_LS_frame_generation",
+        "type": "GLOBAL",
+        "api_version": "1.4.313",
+        "library_path": lib_path,
+        "implementation_version": "1",
+        "description": "Lossless Scaling frame generation layer",
+        "functions": {
+            "vkGetInstanceProcAddr": "layer_vkGetInstanceProcAddr",
+            "vkGetDeviceProcAddr": "layer_vkGetDeviceProcAddr",
+        },
+        "disable_environment": {"DISABLE_LSFG": "1"},
     },
-    "disable_environment": {
-      "DISABLE_LSFG": "1"
-    }
-  }
 }
-EOF
+with open(out_path, "w", encoding="utf-8") as f:
+    json.dump(manifest, f, indent=2)
+    f.write("\n")
+' "${LSFG_LIB}" "${LSFG_LAYER_JSON}"
     log_success "lsfg-vk v${LSFG_VERSION} instalado correctamente en ${LSFG_DIR}"
 else
     log_success "lsfg-vk ya está instalado en ${LSFG_DIR}"

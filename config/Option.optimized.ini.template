@@ -97,7 +97,6 @@ PartyControl=False
 AutoPotions=True
 AutoSS=False
 FastLearn=False
-BuffSize=0
 
 [Custom]
 RadarTransparency=False
