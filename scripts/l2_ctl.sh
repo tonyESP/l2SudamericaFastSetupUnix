@@ -1,78 +1,39 @@
 #!/usr/bin/env bash
 # Main Orchestration CLI for Lineage 2 Linux Engineering Project
 
+set -euo pipefail
+
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "${SCRIPT_DIR}/env.sh"
+source "${SCRIPT_DIR}/lib/lsfg_common.sh"
 
 cmd_list() {
     echo -e "${C_CYAN}=== SERVIDORES CONFIGURADOS EN EL BANCO DE PRUEBAS ===${C_RESET}\n"
     python3 -c '
-import json, os
+import json, os, sys
 
-config_path = "'"${L2_CONFIG_DIR}/servers.json"'"
-project_root = "'"${L2_PROJECT_ROOT}"'"
-
-with open(config_path) as f:
+config_path, project_root = sys.argv[1:3]
+with open(config_path, "r", encoding="utf-8") as f:
     data = json.load(f)
 
 h_id, h_chronicle, h_rates, h_client, h_prefix = "ID", "CRONICA", "RATES", "CLIENTE", "PREFIJO"
-print(f"{h_id:<20} {h_chronicle:<14} {h_rates:<12} {h_client:<12} {h_prefix:<12}")
-print("-" * 72)
+print(f"{h_id:<24} {h_chronicle:<14} {h_rates:<10} {h_client:<10} {h_prefix:<10}")
+print("-" * 74)
 
 for s_id, s in data["servers"].items():
-    client_path = os.path.join(project_root, s["client_dir"])
     prefix_path = os.path.join(project_root, s["prefix_dir"])
-    exe_path = os.path.join(project_root, s["client_dir"], s.get("executable", "system/l2.exe"))
-    
-    client_status = "✅ OK" if os.path.isfile(exe_path) else "❌ Falta"
+    exe_rel = s.get("executable", "system/L2.exe")
+    exe_path = os.path.join(project_root, s["client_dir"], exe_rel)
+    exe_alt = os.path.join(project_root, s["client_dir"], "system", "l2.exe")
+
+    client_status = "✅ OK" if (os.path.isfile(exe_path) or os.path.isfile(exe_alt)) else "❌ Falta"
     prefix_status = "✅ Listo" if os.path.isdir(prefix_path) and os.path.isfile(os.path.join(prefix_path, "system.reg")) else "❌ No inic."
     rates = s["rates"].get("exp", "N/A")
     chronicle = s.get("chronicle", "N/A")
 
-    print(f"{s_id:<20} {chronicle:<14} {rates:<12} {client_status:<12} {prefix_status:<12}")
-'
+    print(f"{s_id:<24} {chronicle:<14} {rates:<10} {client_status:<10} {prefix_status:<10}")
+' "${L2_CONFIG_DIR}/servers.json" "${L2_PROJECT_ROOT}"
     echo ""
-}
-
-_find_lossless_dll() {
-    local candidate vdf lib_path
-    if [[ -n "${LSFG_DLL_PATH:-}" && -f "${LSFG_DLL_PATH}" ]]; then
-        printf '%s\n' "${LSFG_DLL_PATH}"
-        return 0
-    fi
-    if [[ -f "${L2_TOOLS_DIR}/lsfg_vk/Lossless.dll" ]]; then
-        printf '%s\n' "${L2_TOOLS_DIR}/lsfg_vk/Lossless.dll"
-        return 0
-    fi
-    for vdf in \
-        "${HOME}/.local/share/Steam/steamapps/libraryfolders.vdf" \
-        "${HOME}/.steam/steam/steamapps/libraryfolders.vdf" \
-        "${HOME}/.var/app/com.valvesoftware.Steam/.local/share/Steam/steamapps/libraryfolders.vdf"; do
-        if [[ -f "${vdf}" ]]; then
-            while IFS= read -r lib_path; do
-                candidate="${lib_path}/steamapps/common/Lossless Scaling/Lossless.dll"
-                if [[ -n "${lib_path}" && -f "${candidate}" ]]; then
-                    printf '%s\n' "${candidate}"
-                    return 0
-                fi
-            done < <(python3 -c '
-import re, sys
-with open(sys.argv[1], "r", encoding="utf-8", errors="ignore") as f:
-    for m in re.findall(r"\"path\"\s+\"([^\"]+)\"", f.read()):
-        print(m.replace("\\\\", "\\"))
-' "${vdf}" 2>/dev/null || true)
-        fi
-    done
-    for candidate in \
-        "${HOME}/.local/share/Steam/steamapps/common/Lossless Scaling/Lossless.dll" \
-        "${HOME}/.steam/steam/steamapps/common/Lossless Scaling/Lossless.dll" \
-        /mnt/*/SteamLibrary/steamapps/common/"Lossless Scaling"/Lossless.dll; do
-        if [[ -f "${candidate}" ]]; then
-            printf '%s\n' "${candidate}"
-            return 0
-        fi
-    done
-    return 1
 }
 
 cmd_doctor() {
@@ -95,7 +56,9 @@ cmd_doctor() {
     # Vulkan
     echo -n "Soporte Vulkan: "
     if command -v vulkaninfo >/dev/null 2>&1; then
-        echo -e "${C_GREEN}Disponible (Vulkan 1.3)${C_RESET}"
+        local vk_ver
+        vk_ver=$(vulkaninfo --summary 2>/dev/null | grep -m1 "Vulkan Instance Version" | awk '{print $NF}' || true)
+        echo -e "${C_GREEN}Disponible (Vulkan ${vk_ver:-1.3})${C_RESET}"
     else
         echo -e "${C_YELLOW}vulkaninfo no encontrado${C_RESET}"
     fi
@@ -116,7 +79,7 @@ cmd_doctor() {
 
     # NTSYNC
     echo -n "NTSYNC (/dev/ntsync): "
-    if [[ -r /dev/ntsync ]]; then
+    if [[ -r /dev/ntsync && -w /dev/ntsync ]]; then
         echo -e "${C_GREEN}Activo (sincronización NT nativa en kernel)${C_RESET}"
     else
         echo -e "${C_YELLOW}No disponible (ejecuta ./scripts/enable_ntsync_hwe.sh)${C_RESET}"
@@ -127,7 +90,7 @@ cmd_doctor() {
     local lsfg_so="${L2_TOOLS_DIR}/lsfg_vk/lib/liblsfg-vk.so"
     local wow64_bin="${L2_RUNNERS_DIR}/wine-11.22-staging-amd64-wow64/bin/wine"
     local lossless_dll=""
-    lossless_dll=$(_find_lossless_dll || true)
+    lossless_dll=$(find_lossless_dll || true)
     if [[ -f "${lsfg_so}" && -x "${wow64_bin}" && -n "${lossless_dll}" ]]; then
         echo -e "${C_GREEN}Listo (WoW64 + capa + Lossless.dll: ${lossless_dll})${C_RESET}"
     elif [[ -f "${lsfg_so}" && ! -x "${wow64_bin}" ]]; then
@@ -178,19 +141,37 @@ cmd_run() {
 
     local cli_lsfg=0
     local cli_lsfg_mult=""
+    local cli_lsfg_present=""
     while [[ $# -gt 0 ]]; do
         case "$1" in
             --lsfg)
                 cli_lsfg=1
                 ;;
             --lsfg-mult)
+                if [[ $# -lt 2 ]]; then
+                    log_error "--lsfg-mult requiere un valor entero (2..4)."
+                    exit 1
+                fi
                 shift
                 cli_lsfg=1
-                cli_lsfg_mult="${1:-2}"
+                cli_lsfg_mult="$1"
                 ;;
             --lsfg-mult=*)
                 cli_lsfg=1
                 cli_lsfg_mult="${1#--lsfg-mult=}"
+                ;;
+            --lsfg-present)
+                if [[ $# -lt 2 ]]; then
+                    log_error "--lsfg-present requiere uno de: fifo, mailbox, immediate."
+                    exit 1
+                fi
+                shift
+                cli_lsfg=1
+                cli_lsfg_present="$1"
+                ;;
+            --lsfg-present=*)
+                cli_lsfg=1
+                cli_lsfg_present="${1#--lsfg-present=}"
                 ;;
             *)
                 log_warn "Opción adicional ignorada para run: $1"
@@ -198,6 +179,14 @@ cmd_run() {
         esac
         shift || true
     done
+    if [[ -n "${cli_lsfg_mult}" && ! "${cli_lsfg_mult}" =~ ^[2-4]$ ]]; then
+        log_error "Multiplicador --lsfg-mult inválido: '${cli_lsfg_mult}' (usa 2, 3 o 4)."
+        exit 1
+    fi
+    if [[ -n "${cli_lsfg_present}" && ! "${cli_lsfg_present}" =~ ^(fifo|mailbox|immediate)$ ]]; then
+        log_error "Modo --lsfg-present inválido: '${cli_lsfg_present}' (usa fifo, mailbox o immediate)."
+        exit 1
+    fi
 
     local cfg_json
     cfg_json=$(python3 -c '
@@ -281,7 +270,7 @@ print("1" if srv.get("lsfg") else "0")
             log_warn "Frame Generation solicitado pero falta lsfg-vk (ejecuta ./scripts/setup_lsfg.sh); continuando sin LSFG."
         elif [[ ! -x "${wow64_runner}" ]]; then
             log_warn "Frame Generation solicitado pero falta runner WoW64 wine-11.22-staging-amd64-wow64 (ejecuta ./scripts/setup_lsfg.sh); continuando sin LSFG."
-        elif ! lsfg_lossless_dll=$(_find_lossless_dll); then
+        elif ! lsfg_lossless_dll=$(find_lossless_dll); then
             log_warn "Frame Generation solicitado pero falta Lossless.dll (instala 'Lossless Scaling' en Steam o cópiala a tools/lsfg_vk/Lossless.dll); continuando sin LSFG."
         else
             use_lsfg=1
@@ -304,7 +293,7 @@ print("1" if srv.get("lsfg") else "0")
     _L2_SLOT_PID_FILE=""
     _L2_CLEANUP_DONE=0
     local _dualbox_dir="/tmp/l2_dualbox_${UID}"
-    mkdir -p "${_dualbox_dir}" "${L2_LOGS_DIR}"
+    mkdir -p "${_dualbox_dir}" "${L2_LOGS_DIR}" "${DXVK_STATE_CACHE_PATH}"
     local _instance_slot=1
 
     # Raise open file descriptor soft limit to hard limit (prevents FD exhaustion in Wine/DXVK/Vulkan)
@@ -342,13 +331,18 @@ print("1" if srv.get("lsfg") else "0")
             peer_dir="${L2_CLIENTS_DIR}/l2suda-optimizado"
         fi
         if [[ -n "${peer_dir}" && -d "${peer_dir}" && -n "${_L2_RUN_CLIENT_DIR:-}" && -n "${_L2_RUN_SYSTEM_DIR:-}" ]]; then
-            mkdir -p "${_L2_RUN_CLIENT_DIR}/iwo" "${_L2_RUN_CLIENT_DIR}/crest"
-            [[ -f "${peer_dir}/system/WindowsInfo.ini" ]] && cp -pu "${peer_dir}/system/WindowsInfo.ini" "${_L2_RUN_SYSTEM_DIR}/WindowsInfo.ini" 2>/dev/null || true
-            cp -pu "${peer_dir}/iwo/"* "${_L2_RUN_CLIENT_DIR}/iwo/" 2>/dev/null || true
-            cp -pu "${peer_dir}/crest/"* "${_L2_RUN_CLIENT_DIR}/crest/" 2>/dev/null || true
-            [[ -f "${_L2_RUN_SYSTEM_DIR}/WindowsInfo.ini" ]] && cp -pu "${_L2_RUN_SYSTEM_DIR}/WindowsInfo.ini" "${peer_dir}/system/WindowsInfo.ini" 2>/dev/null || true
-            cp -pu "${_L2_RUN_CLIENT_DIR}/iwo/"* "${peer_dir}/iwo/" 2>/dev/null || true
-            cp -pu "${_L2_RUN_CLIENT_DIR}/crest/"* "${peer_dir}/crest/" 2>/dev/null || true
+            (
+                if command -v flock >/dev/null 2>&1; then
+                    flock -w 3 9 || exit 0
+                fi
+                mkdir -p "${_L2_RUN_CLIENT_DIR}/iwo" "${_L2_RUN_CLIENT_DIR}/crest"
+                [[ -f "${peer_dir}/system/WindowsInfo.ini" ]] && cp -pu "${peer_dir}/system/WindowsInfo.ini" "${_L2_RUN_SYSTEM_DIR}/WindowsInfo.ini" 2>/dev/null || true
+                cp -pu "${peer_dir}/iwo/"* "${_L2_RUN_CLIENT_DIR}/iwo/" 2>/dev/null || true
+                cp -pu "${peer_dir}/crest/"* "${_L2_RUN_CLIENT_DIR}/crest/" 2>/dev/null || true
+                [[ -f "${_L2_RUN_SYSTEM_DIR}/WindowsInfo.ini" ]] && cp -pu "${_L2_RUN_SYSTEM_DIR}/WindowsInfo.ini" "${peer_dir}/system/WindowsInfo.ini" 2>/dev/null || true
+                cp -pu "${_L2_RUN_CLIENT_DIR}/iwo/"* "${peer_dir}/iwo/" 2>/dev/null || true
+                cp -pu "${_L2_RUN_CLIENT_DIR}/crest/"* "${peer_dir}/crest/" 2>/dev/null || true
+            ) 9>"${_dualbox_dir}/ui_sync.lock"
         fi
     }
 
@@ -376,8 +370,9 @@ print("1" if srv.get("lsfg") else "0")
             ) 9>"${_L2_NETLOG_FILE}.lock"
         fi
     }
-    trap cleanup_run EXIT
+    trap cleanup_run EXIT INT TERM
 
+    local has_active_l2=0
     {
         if command -v flock >/dev/null 2>&1; then
             flock -w 5 9 || true
@@ -387,12 +382,16 @@ print("1" if srv.get("lsfg") else "0")
         if [[ -f "${slot1_file}" ]]; then
             slot1_pid=$(cat "${slot1_file}" 2>/dev/null || true)
         fi
-        if [[ -n "${slot1_pid}" ]] && kill -0 "${slot1_pid}" 2>/dev/null; then
+        if [[ -n "${slot1_pid}" && "${slot1_pid}" =~ ^[0-9]+$ ]] && kill -0 "${slot1_pid}" 2>/dev/null; then
             _instance_slot=2
             _L2_SLOT_PID_FILE="${_dualbox_dir}/slot_2.pid"
+            has_active_l2=1
         else
             _instance_slot=1
             _L2_SLOT_PID_FILE="${slot1_file}"
+            if command -v pgrep >/dev/null 2>&1 && pgrep -fi '[/\\]L2\.exe([[:space:]]|$)' >/dev/null 2>&1; then
+                has_active_l2=1
+            fi
         fi
         printf '%s\n' "$$" > "${_L2_SLOT_PID_FILE}"
 
@@ -418,12 +417,20 @@ print("1" if srv.get("lsfg") else "0")
             if command -v ss >/dev/null 2>&1; then
                 local _w=0
                 while (( _w < 40 )); do
+                    if ! kill -0 "${_L2_AUTH_PROXY_PID}" 2>/dev/null; then
+                        log_error "l2_auth_proxy.py terminó prematuramente (puerto ${listen_port} ocupado o error de red)."
+                        exit 1
+                    fi
                     if ss -tln 2>/dev/null | grep -qE ":${listen_port}[[:space:]]"; then
                         break
                     fi
                     sleep 0.05
                     _w=$((_w + 1))
                 done
+                if ! kill -0 "${_L2_AUTH_PROXY_PID}" 2>/dev/null; then
+                    log_error "l2_auth_proxy.py no pudo iniciar en 127.0.0.1:${listen_port}."
+                    exit 1
+                fi
             fi
             export L2_AUTH_PROXY_PORT="${listen_port}"
             export L2_AUTH_TARGET_PORT="${proxy_port}"
@@ -436,13 +443,6 @@ print("1" if srv.get("lsfg") else "0")
         fi
     } 9>"${_dualbox_dir}/launch.lock"
 
-    local has_active_l2=0
-    if [[ "${_instance_slot}" -gt 1 ]]; then
-        has_active_l2=1
-    elif command -v pgrep >/dev/null 2>&1 && pgrep -fi '[/\\]L2\.exe([[:space:]]|$)' >/dev/null 2>&1; then
-        has_active_l2=1
-    fi
-
     if command -v ss >/dev/null 2>&1; then
         (
             _sleep_pid=""
@@ -454,10 +454,15 @@ print("1" if srv.get("lsfg") else "0")
                 _sleep_pid=""
                 snap=$(ss -tin state established '( dport = :7777 )' 2>/dev/null | grep -Ev '^(State|Recv-Q)' || true)
                 if [[ -n "${snap}" ]]; then
-                    {
-                        printf '[%s] [%s]\n' "$(date '+%Y-%m-%d %H:%M:%S')" "${_L2_RUN_SERVER_ID}"
-                        printf '%s\n' "${snap}"
-                    } >> "${_L2_NETLOG_FILE}"
+                    (
+                        if command -v flock >/dev/null 2>&1; then
+                            flock -w 2 9 || exit 0
+                        fi
+                        {
+                            printf '[%s] [%s]\n' "$(date '+%Y-%m-%d %H:%M:%S')" "${_L2_RUN_SERVER_ID}"
+                            printf '%s\n' "${snap}"
+                        } >> "${_L2_NETLOG_FILE}"
+                    ) 9>"${_L2_NETLOG_FILE}.lock"
                 fi
             done
         ) &
@@ -485,7 +490,7 @@ print("1" if srv.get("lsfg") else "0")
     _break_runtime_hardlinks "${client_system_dir}"
 
     if [[ -f "${client_system_dir}/Option.ini" ]]; then
-        sed -i -E 's/^UseAGP=.*/UseAGP=False\r/; s/^GPUAnimation=.*/GPUAnimation=False\r/; s/^PostProc=.*/PostProc=0\r/; s/^StartupFullScreen=.*/StartupFullScreen=False\r/' "${client_system_dir}/Option.ini"
+        python3 "${SCRIPT_DIR}/patch_option_ini.py" "${client_system_dir}/Option.ini"
     fi
 
     sync_ui_state
@@ -505,7 +510,7 @@ print("1" if srv.get("lsfg") else "0")
         export L2_TCP_NODELAY=1
         log_info "Red TCP: TCP_NODELAY + QUICKACK + Thin-Stream + Wi-Fi QoS (DSCP EF) activos por socket."
     fi
-    if [[ -r /dev/ntsync ]]; then
+    if [[ -r /dev/ntsync && -w /dev/ntsync ]]; then
         unset WINEESYNC WINEFSYNC
         log_info "Sincronización NT: NTSYNC nativo (/dev/ntsync) activo."
     else
@@ -513,9 +518,13 @@ print("1" if srv.get("lsfg") else "0")
         if [[ "${opt_esync}" == "1" ]]; then
             export WINEESYNC=1
             export STAGING_SHARED_MEMORY=1
+        else
+            unset WINEESYNC
         fi
         if [[ "${opt_fsync}" == "1" ]]; then
             export WINEFSYNC=1
+        else
+            unset WINEFSYNC
         fi
     fi
     if [[ "${opt_af16x}" == "1" ]]; then
@@ -529,11 +538,15 @@ print("1" if srv.get("lsfg") else "0")
 
     if [[ "${opt_dxvk}" == "1" && -f "${L2_TOOLS_DIR}/dxvk_32/d3d9.dll" ]]; then
         if [[ ! -f "${client_system_dir}/d3d9.dll" ]] || ! cmp -s "${L2_TOOLS_DIR}/dxvk_32/d3d9.dll" "${client_system_dir}/d3d9.dll"; then
-            cp -f "${L2_TOOLS_DIR}/dxvk_32/d3d9.dll" "${client_system_dir}/d3d9.dll"
+            cp -f "${L2_TOOLS_DIR}/dxvk_32/d3d9.dll" "${client_system_dir}/d3d9.dll.tmp.$$"
+            chmod 644 "${client_system_dir}/d3d9.dll.tmp.$$"
+            mv -f "${client_system_dir}/d3d9.dll.tmp.$$" "${client_system_dir}/d3d9.dll"
         fi
         if [[ -f "${L2_TOOLS_DIR}/dxvk_32/dxgi.dll" ]]; then
             if [[ ! -f "${client_system_dir}/dxgi.dll" ]] || ! cmp -s "${L2_TOOLS_DIR}/dxvk_32/dxgi.dll" "${client_system_dir}/dxgi.dll"; then
-                cp -f "${L2_TOOLS_DIR}/dxvk_32/dxgi.dll" "${client_system_dir}/dxgi.dll"
+                cp -f "${L2_TOOLS_DIR}/dxvk_32/dxgi.dll" "${client_system_dir}/dxgi.dll.tmp.$$"
+                chmod 644 "${client_system_dir}/dxgi.dll.tmp.$$"
+                mv -f "${client_system_dir}/dxgi.dll.tmp.$$" "${client_system_dir}/dxgi.dll"
             fi
         fi
         export DXVK_STATE_CACHE_PATH="${L2_TOOLS_DIR}/dxvk_cache"
@@ -585,24 +598,30 @@ print("1" if srv.get("lsfg") else "0")
     if [[ "${use_lsfg}" == "1" ]]; then
         export XDG_DATA_DIRS="${L2_TOOLS_DIR}/lsfg_vk/xdg:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
         export LSFG_LEGACY=1
+        export LSFG_PROCESS="${LSFG_PROCESS:-L2.exe}"
         export LSFG_DLL_PATH="${lsfg_lossless_dll}"
         export LSFG_MULTIPLIER="${cli_lsfg_mult:-${LSFG_MULTIPLIER:-2}}"
         export LSFG_FLOW_SCALE="${LSFG_FLOW_SCALE:-0.85}"
         export LSFG_PERFORMANCE_MODE="${LSFG_PERFORMANCE_MODE:-1}"
-        export LSFG_EXPERIMENTAL_PRESENT_MODE="${LSFG_EXPERIMENTAL_PRESENT_MODE:-fifo}"
-        log_info "Frame Generation (lsfg-vk x${LSFG_MULTIPLIER} vía capa implícita WoW64 64-bit, flow=${LSFG_FLOW_SCALE}, perf=${LSFG_PERFORMANCE_MODE}, present=${LSFG_EXPERIMENTAL_PRESENT_MODE}) activo."
+        export LSFG_EXPERIMENTAL_PRESENT_MODE="${cli_lsfg_present:-${LSFG_EXPERIMENTAL_PRESENT_MODE:-fifo}}"
+        log_info "Frame Generation (lsfg-vk x${LSFG_MULTIPLIER} vía capa implícita WoW64 64-bit, proc=${LSFG_PROCESS}, flow=${LSFG_FLOW_SCALE}, perf=${LSFG_PERFORMANCE_MODE}, present=${LSFG_EXPERIMENTAL_PRESENT_MODE}) activo."
     fi
 
     if [[ "${opt_mangohud}" == "1" ]]; then
-        if [[ "${opt_dxvk}" == "1" && -d "${L2_TOOLS_DIR}/mangohud/layer.d" ]]; then
-            export VK_ADD_LAYER_PATH="${L2_TOOLS_DIR}/mangohud/layer.d${VK_ADD_LAYER_PATH:+:${VK_ADD_LAYER_PATH}}"
+        if [[ "${opt_dxvk}" == "1" && -d "${L2_TOOLS_DIR}/mangohud/xdg/vulkan/implicit_layer.d" ]]; then
+            export XDG_DATA_DIRS="${L2_TOOLS_DIR}/mangohud/xdg:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
             export MANGOHUD=1
             export MANGOHUD_CONFIG="${MANGOHUD_CONFIG:-position=top-right,fps,fps_metrics=0.01,frametime,frame_timing=1,cpu_stats,gpu_stats,font_size=18,background_alpha=0.45,toggle_hud=Shift_R+F12}"
             if [[ "${use_lsfg}" == "1" ]]; then
-                log_info "Telemetría MangoHud 64-bit activa (WoW64, top-right, toggle: Shift_R+F12)."
+                log_info "Telemetría MangoHud v0.8.4 64-bit activa (WoW64, top-right, toggle: Shift_R+F12)."
             else
-                log_info "Telemetría MangoHud 32-bit activa (top-right, toggle: Shift_R+F12)."
+                log_info "Telemetría MangoHud v0.8.4 32-bit activa (top-right, toggle: Shift_R+F12)."
             fi
+        elif [[ "${opt_dxvk}" == "1" && -d "${L2_TOOLS_DIR}/mangohud/layer.d" ]]; then
+            export VK_ADD_LAYER_PATH="${L2_TOOLS_DIR}/mangohud/layer.d${VK_ADD_LAYER_PATH:+:${VK_ADD_LAYER_PATH}}"
+            export MANGOHUD=1
+            export MANGOHUD_CONFIG="${MANGOHUD_CONFIG:-position=top-right,fps,fps_metrics=0.01,frametime,frame_timing=1,cpu_stats,gpu_stats,font_size=18,background_alpha=0.45,toggle_hud=Shift_R+F12}"
+            log_info "Telemetría MangoHud activa (top-right, toggle: Shift_R+F12)."
         elif [[ "${opt_dxvk}" == "1" ]]; then
             export DXVK_HUD="${DXVK_HUD:-fps,frametimes,gpuload,scale=0.85,opacity=0.8}"
             log_info "Telemetría DXVK HUD activa (fps, frametimes, gpuload)."
@@ -711,13 +730,14 @@ cmd_stop() {
 
     local pids
     if [[ "${target}" == "all" || -z "${target}" ]]; then
-        pids=$(pgrep -f "L2\.exe" 2>/dev/null || true)
+        pids=$(pgrep -fi '[/\\]L2\.exe([[:space:]]|$)' 2>/dev/null || true)
     else
-        pids=$(pgrep -f "clients/${target}/" 2>/dev/null || pgrep -f "${target}" 2>/dev/null || true)
+        pids=$(pgrep -fi "clients/${target}/.*L2\\.exe([[:space:]]|$)" 2>/dev/null || true)
     fi
 
     if [[ -n "${pids}" ]]; then
         for pid in ${pids}; do
+            [[ "${pid}" == "$$" || "${pid}" == "${PPID:-0}" ]] && continue
             log_info "Terminando proceso L2 (PID ${pid})..."
             kill -15 "${pid}" 2>/dev/null || true
             sleep 0.5
@@ -728,16 +748,44 @@ cmd_stop() {
         done
     fi
 
-    if [[ "${target}" == "all" ]]; then
-        local wine_pids
-        wine_pids=$(pgrep -f "wineserver" 2>/dev/null || true)
-        if [[ -n "${wine_pids}" ]]; then
-            log_info "Terminando wineserver..."
-            pkill -15 -f "wineserver" 2>/dev/null || true
-            sleep 0.5
-            pkill -9 -f "wineserver" 2>/dev/null || true
-            killed_any=true
+    # Shutdown only L2-managed wineservers scoped strictly by WINEPREFIX (never global pkill)
+    local -a prefix_targets=()
+    if [[ "${target}" == "all" || -z "${target}" ]]; then
+        while IFS= read -r p_rel; do
+            [[ -n "${p_rel}" ]] && prefix_targets+=("${L2_PROJECT_ROOT}/${p_rel}")
+            [[ -n "${p_rel}" ]] && prefix_targets+=("${L2_PROJECT_ROOT}/${p_rel}-wow64")
+        done < <(python3 -c '
+import json, sys
+with open(sys.argv[1], "r", encoding="utf-8") as f:
+    for s in json.load(f).get("servers", {}).values():
+        if s.get("prefix_dir"):
+            print(s["prefix_dir"])
+' "${L2_CONFIG_DIR}/servers.json" 2>/dev/null || true)
+    else
+        prefix_targets+=("${L2_PREFIXES_DIR}/${target}" "${L2_PREFIXES_DIR}/${target}-wow64")
+    fi
+
+    local ws_bin=""
+    for ws_cand in \
+        "${L2_RUNNERS_DIR}/wine-11.22-staging-amd64/bin/wineserver" \
+        "${L2_RUNNERS_DIR}/wine-11.22-staging-amd64-wow64/bin/wineserver" \
+        "${L2_RUNNERS_DIR}/current/bin/wineserver"; do
+        if [[ -x "${ws_cand}" ]]; then
+            ws_bin="${ws_cand}"
+            break
         fi
+    done
+
+    if [[ -n "${ws_bin}" ]]; then
+        local p_dir
+        for p_dir in "${prefix_targets[@]}"; do
+            if [[ -d "${p_dir}" && -f "${p_dir}/system.reg" ]]; then
+                if WINEPREFIX="${p_dir}" "${ws_bin}" -k >/dev/null 2>&1; then
+                    log_info "wineserver detenido limpiamente para prefijo: $(basename "${p_dir}")"
+                    killed_any=true
+                fi
+            fi
+        done
     fi
 
     if [[ "${killed_any}" == "true" ]]; then

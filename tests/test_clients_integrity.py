@@ -102,10 +102,18 @@ class TestClientsIntegrity(unittest.TestCase):
             self.assertTrue(os.path.isfile(option_path), f"Option.ini ausente en {s_id}/system")
 
             with open(dxvk_path, "r", encoding="utf-8") as f:
-                content = f.read()
-                self.assertIn("d3d9.maxFrameRate", content)
-                self.assertIn("d3d9.samplerAnisotropy", content)
-                self.assertIn("dxvk.enableAsync", content)
+                active = {}
+                for raw_line in f:
+                    line = raw_line.strip()
+                    if not line or line.startswith("#") or "=" not in line:
+                        continue
+                    k, v = line.split("=", 1)
+                    active[k.strip()] = v.strip()
+                self.assertIn("d3d9.maxFrameRate", active)
+                self.assertIn("d3d9.samplerAnisotropy", active)
+                self.assertEqual(active.get("dxvk.enableGraphicsPipelineLibrary"), "Auto")
+                self.assertNotIn("dxvk.enableAsync", active)
+                self.assertNotIn("dxvk.latencySleep", active)
 
             with open(option_path, "r", encoding="utf-8", errors="ignore") as f:
                 opt_content = f.read()

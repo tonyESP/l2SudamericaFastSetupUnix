@@ -141,14 +141,15 @@ ls -la /proc/$(pgrep -f wineserver | head -n1)/fd | grep ntsync | head -n 5
 
 | Variable | Por defecto | Efecto |
 |---|---|---|
-| `LSFG_EXPERIMENTAL_PRESENT_MODE` | **`fifo`** | Usa VSync como metrónomo en salida de `lsfg-vk`: elimina el *diente de sierra* (`6.5 ms ↔ 26.8 ms`) en paneles 60 Hz bajo X11 y evita generar >60 FPS inútiles. Sobrescribible a `mailbox` o `immediate`. |
-| `LSFG_MULTIPLIER` | `2` | Multiplicador de frames (`--lsfg-mult N`). |
-| `LSFG_FLOW_SCALE` | `0.85` | Resolución del flujo óptico (bajar a `0.7` si la GPU va justa). |
+| `LSFG_EXPERIMENTAL_PRESENT_MODE` | **`fifo`** | Usa VSync como metrónomo en salida de `lsfg-vk` (o `--lsfg-present mailbox`/`immediate`). Elimina el *diente de sierra* (`6.5 ms ↔ 26.8 ms`) en paneles 60 Hz bajo X11. |
+| `LSFG_PROCESS` | `L2.exe` | Limita la capa implícita solo a `L2.exe` (evita inyección/extracción de shaders en `explorer.exe`). |
+| `LSFG_MULTIPLIER` | `2` | Multiplicador de frames (`--lsfg-mult N`, rango `2..4`). |
+| `LSFG_FLOW_SCALE` | `0.85` | Resolución del flujo óptico (bajar a `0.70–0.75` en portátiles / T1200 4 GB VRAM). |
 | `LSFG_PERFORMANCE_MODE` | `1` | Modo rendimiento (menor coste GPU en portátiles). |
 | `LSFG_LEGACY` | `1` | Lee configuración desde variables de entorno en lugar de `~/.config/lsfg-vk/conf.toml`. |
 | `LSFG_DLL_PATH` | *(auto)* | Ruta manual a `Lossless.dll`. |
 | `L2_LSFG` | `0` | Poner `L2_LSFG=1` equivale a pasar `--lsfg`. |
-| `DXVK_FRAME_RATE` | *(sin override)* | Opcional (`DXVK_FRAME_RATE=30`) si usas `--lsfg` en panel de 60 Hz fuera de zonas CPU-bound. |
+| `DXVK_CONFIG` | *(sin override)* | Opcional (`DXVK_CONFIG="d3d9.maxFrameRate=30"`) para limitar la base a 30 FPS con `--lsfg` en panel de 60 Hz (`DXVK_FRAME_RATE` fue eliminado en DXVK 3.0+). |
 
 ### Cuándo usar `--lsfg` y cuándo NO
 - **Sí compensa**: Giran abarrotado (~26 FPS → ~52–60 FPS visuales), asedios masivos, o monitores externos **120–144 Hz**.
@@ -181,7 +182,7 @@ python3 -m unittest discover -s tests -p "test_*.py" -v
 ```
 
 ### Notas adicionales conocidas
-- **MangoHud en modo WoW64**: al cargar en 64 bits puede usar `libMangoHud.so` del sistema (si es versión antigua, loguea `Unknown option 'fps_metrics'` y no muestra la línea `1%`, pero es puramente cosmético y no afecta a `lsfg-vk`).
+- **MangoHud `v0.8.4` en modo WoW64**: `scripts/l2_ctl.sh` antepone `tools/mangohud/xdg` a `XDG_DATA_DIRS` para que el `libMangoHud.so` `v0.8.4` local tenga precedencia sobre el paquete del sistema (`0.6.9.1`).
 - **`vkBasalt` 32-bit**: se omite automáticamente cuando `--lsfg` está activo (arquitectura 64 bits).
 - **Verificación del guard `DISABLE_LSFG=1`**:
   ```bash

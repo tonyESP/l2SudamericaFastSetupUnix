@@ -20,15 +20,14 @@ d3d9.deferSurfaceCreation = True
 # Allow full VRAM utilization without legacy 2006 memory cap
 d3d9.textureMemory = 0
 
-# Cache dynamic vertex and index buffers to reduce CPU overhead during character animations/particles
-d3d9.cachedDynamicBuffers = True
+# Cache write-only dynamic vertex and index buffers (DXVK 3.2.1 name; replaces legacy cachedDynamicBuffers)
+d3d9.cachedWriteOnlyBuffers = True
 
-# Reduce render-queue input latency and prevent false D3D9 device loss on focus switch/Super key
-dxvk.latencySleep = True
+# Prevent false D3D9 device loss on focus switch/Super key and block exclusive fullscreen
+# NOTE: dxvk.latencySleep was removed in DXVK 3.x; real 3.2.1 knobs are dxvk.enableNvLowLatency2 and dxvk.enablePresentTiming
 dxvk.allowFse = False
 d3d9.deviceLossOnFocusLoss = False
 
 # Modern Graphics Pipeline Library (VK_EXT_graphics_pipeline_library)
-# Replaces legacy dxvk.enableAsync = True for stutter-free shader compilation
 dxvk.enableGraphicsPipelineLibrary = Auto
 dxvk.numCompilerThreads = 4

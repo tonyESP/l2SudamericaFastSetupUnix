@@ -12,16 +12,32 @@ OPTION_TEMPLATE = os.path.join(PROJECT_ROOT, "config", "Option.ini.template")
 
 
 class TestTuningTemplates(unittest.TestCase):
+    @staticmethod
+    def _parse_active_dxvk_keys(content: str) -> dict[str, str]:
+        active: dict[str, str] = {}
+        for raw_line in content.splitlines():
+            line = raw_line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            k, v = line.split("=", 1)
+            active[k.strip()] = v.strip()
+        return active
+
     def test_dxvk_template_exists_and_valid(self):
         self.assertTrue(os.path.isfile(DXVK_TEMPLATE))
         with open(DXVK_TEMPLATE, "r", encoding="utf-8") as f:
             content = f.read()
 
-        # Check required DXVK directives for Unreal Engine 2.5 on NVIDIA Turing
-        self.assertIn("d3d9.maxFrameRate", content)
-        self.assertIn("d3d9.samplerAnisotropy", content)
-        self.assertIn("d3d9.deferSurfaceCreation", content)
-        self.assertIn("dxvk.enableAsync", content)
+        # Check active (non-comment) DXVK v3.2.1 directives
+        active = self._parse_active_dxvk_keys(content)
+        self.assertIn("d3d9.maxFrameRate", active)
+        self.assertIn("d3d9.samplerAnisotropy", active)
+        self.assertIn("d3d9.deferSurfaceCreation", active)
+        self.assertEqual(active.get("dxvk.enableGraphicsPipelineLibrary"), "Auto")
+        self.assertEqual(active.get("d3d9.cachedWriteOnlyBuffers"), "True")
+        self.assertNotIn("dxvk.enableAsync", active)
+        self.assertNotIn("dxvk.latencySleep", active)
+        self.assertNotIn("d3d9.cachedDynamicBuffers", active)
 
     def test_option_ini_template_exists_and_valid(self):
         self.assertTrue(os.path.isfile(OPTION_TEMPLATE))
@@ -80,21 +96,64 @@ class TestTuningTemplates(unittest.TestCase):
             env_content = f.read()
         self.assertNotIn('L2_PROJECT_ROOT="/mnt/disk4u/L2"', env_content)
         self.assertNotIn("/home/floky", env_content)
-        self.assertIn("PULSE_LATENCY_MSEC=30", env_content)
+        self.assertIn('PULSE_LATENCY_MSEC="${PULSE_LATENCY_MSEC:-60}"', env_content)
+        self.assertNotIn("export WINEESYNC=1", env_content)
+        self.assertNotIn("export WINEFSYNC=1", env_content)
 
         apply_path = os.path.join(PROJECT_ROOT, "scripts", "apply_tuning.sh")
         with open(apply_path, "r", encoding="utf-8") as f:
             apply_content = f.read()
         self.assertIn("--force", apply_content)
+        self.assertIn("l2suda-optimizado-plus", apply_content)
 
         for tmpl in ("dxvk.conf.template", "dxvk.siege.conf.template"):
             with open(os.path.join(PROJECT_ROOT, "config", tmpl), "r", encoding="utf-8") as f:
-                lines = [ln.strip() for ln in f if ln.strip() and not ln.lstrip().startswith("#")]
-            self.assertIn("dxvk.enableGraphicsPipelineLibrary = Auto", lines)
-            self.assertIn("dxvk.numCompilerThreads = 4", lines)
-            self.assertIn("d3d9.deviceLossOnFocusLoss = False", lines)
-            self.assertNotIn("d3d9.deviceLossOnFocusLoss = True", lines)
-            self.assertIn("d3d9.cachedDynamicBuffers = True", lines)
+                active = self._parse_active_dxvk_keys(f.read())
+            self.assertEqual(active.get("dxvk.enableGraphicsPipelineLibrary"), "Auto")
+            self.assertEqual(active.get("dxvk.numCompilerThreads"), "4")
+            self.assertEqual(active.get("d3d9.deviceLossOnFocusLoss"), "False")
+            self.assertEqual(active.get("d3d9.cachedWriteOnlyBuffers"), "True")
+            self.assertNotIn("d3d9.cachedDynamicBuffers", active)
+            self.assertNotIn("dxvk.latencySleep", active)
+            self.assertNotIn("dxvk.enableAsync", active)
+
+    def test_patch_option_ini_helper_preserves_eol_and_upserts_crash_guards(self):
+        import subprocess
+        import tempfile
+
+        helper = os.path.join(PROJECT_ROOT, "scripts", "patch_option_ini.py")
+        self.assertTrue(os.path.isfile(helper), "scripts/patch_option_ini.py missing")
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            lf_ini = os.path.join(tmpdir, "Option_lf.ini")
+            with open(lf_ini, "wb") as f:
+                f.write(b"[Video]\nStartupResolutionX=1920\nUseAGP=True\n")
+            res = subprocess.run(["python3", helper, lf_ini], capture_output=True, text=True)
+            self.assertEqual(res.returncode, 0, res.stderr)
+            with open(lf_ini, "rb") as f:
+                raw_lf = f.read()
+            self.assertNotIn(b"\r\n", raw_lf)
+            txt_lf = raw_lf.decode("utf-8")
+            for k in ("UseAGP=False", "GPUAnimation=False", "PostProc=0", "StartupFullScreen=False"):
+                self.assertIn(k, txt_lf)
+
+            crlf_ini = os.path.join(tmpdir, "Option_crlf.ini")
+            with open(crlf_ini, "wb") as f:
+                f.write(b"[Video]\r\nPostProc=3\r\n[Audio]\r\nSound=True\r\n")
+            res2 = subprocess.run(["python3", helper, crlf_ini], capture_output=True, text=True)
+            self.assertEqual(res2.returncode, 0, res2.stderr)
+            with open(crlf_ini, "rb") as f:
+                raw_crlf = f.read()
+            self.assertNotIn(b"\n", raw_crlf.replace(b"\r\n", b""))
+            txt_crlf = raw_crlf.decode("utf-8")
+            self.assertIn("PostProc=0\r\n", txt_crlf)
+            self.assertIn("UseAGP=False\r\n", txt_crlf)
+            self.assertIn("GPUAnimation=False\r\n", txt_crlf)
+            self.assertIn("StartupFullScreen=False\r\n", txt_crlf)
+            # Idempotency check
+            subprocess.run(["python3", helper, crlf_ini], check=True)
+            with open(crlf_ini, "rb") as f:
+                self.assertEqual(f.read(), raw_crlf)
 
 
 if __name__ == "__main__":

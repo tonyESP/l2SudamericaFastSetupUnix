@@ -32,21 +32,16 @@ export __NV_PRIME_RENDER_OFFLOAD=1
 export __VK_LAYER_NV_optimus=NVIDIA_only
 
 # Wine DLL overrides for custom server loaders (dsetup.dll)
-export WINEDLLOVERRIDES="dsetup=n,b;${WINEDLLOVERRIDES:-}"
+export WINEDLLOVERRIDES="dsetup=n,b${WINEDLLOVERRIDES:+;${WINEDLLOVERRIDES}}"
 
 # DXVK optimizations (error-only logging: 0 FPS cost, full crash visibility)
 export DXVK_LOG_LEVEL="${DXVK_LOG_LEVEL:-error}"
 export DXVK_LOG_PATH="${DXVK_LOG_PATH:-${L2_LOGS_DIR}}"
 export DXVK_STATE_CACHE=1
 export DXVK_STATE_CACHE_PATH="${L2_TOOLS_DIR}/dxvk_cache"
-mkdir -p "${DXVK_STATE_CACHE_PATH}" "${L2_LOGS_DIR}"
 
-# WINE performance variables
-export WINEESYNC=1
-export WINEFSYNC=1
-
-# Wine low-latency audio for snappy Soulshots and spell effects (PipeWire/PulseAudio)
-export PULSE_LATENCY_MSEC=30
+# Wine low-latency audio buffer (PipeWire/PulseAudio) — overridable per profile/env
+export PULSE_LATENCY_MSEC="${PULSE_LATENCY_MSEC:-60}"
 
 # Helper colors
 C_RESET='\033[0m'

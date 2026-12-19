@@ -82,9 +82,9 @@
         "drop": "x7",
         "spoil": "x7"
       },
-      "style": "Hispano LATAM: Interface 3.0 Oficial + Mapas Catacumbas + Heal Limpio + DXVK + vkBasalt Remaster",
+      "style": "Hispano LATAM: Interface 3.0 Oficial + Mapas Catacumbas + Heal Limpio + DXVK",
       "website": "https://l2sudamerica.com",
-      "anticheat": "Win32 Estándar (100% Ban-Safe / Fair-Play QoL)",
+      "anticheat": "Win32 Estándar (QoL Ético — archivos UI/mapa preservados)",
       "linux_status": "Verified / Excellent",
       "client_dir": "clients/l2suda-optimizado-plus",
       "prefix_dir": "prefixes/l2suda-optimizado-plus",

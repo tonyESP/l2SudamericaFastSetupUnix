@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Injects fine-tuning configuration into a Lineage 2 client system directory
 
+set -euo pipefail
+
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "${SCRIPT_DIR}/env.sh"
 
@@ -35,36 +37,40 @@ case "${SERVER_ID}" in
         [[ -f "${L2_CONFIG_DIR}/dxvk.siege.conf.template" ]] && DXVK_TEMPLATE="${L2_CONFIG_DIR}/dxvk.siege.conf.template"
         [[ -f "${L2_CONFIG_DIR}/Option.siege.ini.template" ]] && OPT_TEMPLATE="${L2_CONFIG_DIR}/Option.siege.ini.template"
         ;;
-    l2suda-optimizado)
+    l2suda-optimizado|l2suda-optimizado-plus|l2suda-clan-mod)
         [[ -f "${L2_CONFIG_DIR}/Option.optimized.ini.template" ]] && OPT_TEMPLATE="${L2_CONFIG_DIR}/Option.optimized.ini.template"
         ;;
 esac
 
-# 1. Inyectar dxvk.conf
-cp "${DXVK_TEMPLATE}" "${CLIENT_SYSTEM_DIR}/dxvk.conf"
+# 1. Inyectar dxvk.conf de forma atómica
+cp -f "${DXVK_TEMPLATE}" "${CLIENT_SYSTEM_DIR}/dxvk.conf.tmp.$$"
+mv -f "${CLIENT_SYSTEM_DIR}/dxvk.conf.tmp.$$" "${CLIENT_SYSTEM_DIR}/dxvk.conf"
 log_success "dxvk.conf ($(basename "${DXVK_TEMPLATE}")) inyectado en ${CLIENT_SYSTEM_DIR}/dxvk.conf"
 
-# 2. Inyectar Option.ini (nuevo o con --force respaldando el anterior)
+# 2. Inyectar Option.ini (nuevo o con --force respaldando el anterior) y asegurar crash-guards
 if [[ ! -f "${CLIENT_SYSTEM_DIR}/Option.ini" || "${FORCE_TUNING}" == "1" ]]; then
     if [[ -f "${CLIENT_SYSTEM_DIR}/Option.ini" ]]; then
         cp -p "${CLIENT_SYSTEM_DIR}/Option.ini" "${CLIENT_SYSTEM_DIR}/Option.ini.bak-pre-tuning"
     fi
-    cp "${OPT_TEMPLATE}" "${CLIENT_SYSTEM_DIR}/Option.ini"
+    cp -f "${OPT_TEMPLATE}" "${CLIENT_SYSTEM_DIR}/Option.ini.tmp.$$"
+    mv -f "${CLIENT_SYSTEM_DIR}/Option.ini.tmp.$$" "${CLIENT_SYSTEM_DIR}/Option.ini"
     log_success "Option.ini ($(basename "${OPT_TEMPLATE}")) inyectado."
 else
     log_info "Option.ini existente detectado; se mantiene para no sobrescribir keybindings (usa --force para reemplazar)."
-    if ! grep -q "UseAGP" "${CLIENT_SYSTEM_DIR}/Option.ini"; then
-        sed -i '/\[Video\]/a UseAGP=False\r' "${CLIENT_SYSTEM_DIR}/Option.ini"
-        log_success "Directiva UseAGP=False inyectada en Option.ini existente."
-    fi
 fi
 
-# 3. Provisionar vkBasalt.conf si existe tools/vkbasalt (o falta / apunta a otra ruta)
-if [[ -d "${L2_TOOLS_DIR}/vkbasalt" && -f "${L2_CONFIG_DIR}/vkBasalt.conf.template" ]]; then
-    if [[ ! -f "${L2_TOOLS_DIR}/vkbasalt/vkBasalt.conf" || "${FORCE_TUNING}" == "1" ]] || ! grep -q "${L2_PROJECT_ROOT}/tools/vkbasalt" "${L2_TOOLS_DIR}/vkbasalt/vkBasalt.conf" 2>/dev/null; then
-        sed "s|/mnt/disk4u/L2|${L2_PROJECT_ROOT}|g" "${L2_CONFIG_DIR}/vkBasalt.conf.template" > "${L2_TOOLS_DIR}/vkbasalt/vkBasalt.conf"
-        log_success "vkBasalt.conf generado desde plantilla en ${L2_TOOLS_DIR}/vkbasalt/vkBasalt.conf"
-    fi
-fi
+python3 "${SCRIPT_DIR}/patch_option_ini.py" "${CLIENT_SYSTEM_DIR}/Option.ini"
+log_success "Crash-guards UE2.5 (UseAGP, GPUAnimation, PostProc, StartupFullScreen) verificados en Option.ini."
 
-log_success "Fine-tuning completado para ${SERVER_ID}."
+# 3. Inyectar vkBasalt.conf adaptado al directorio actual (sin depender de /mnt/disk4u/L2)
+if [[ -f "${L2_CONFIG_DIR}/vkBasalt.conf.template" && -d "${L2_TOOLS_DIR}/vkbasalt" ]]; then
+    python3 -c '
+import sys
+src, dst, root = sys.argv[1:4]
+with open(src, "r", encoding="utf-8") as f:
+    text = f.read()
+with open(dst, "w", encoding="utf-8") as f:
+    f.write(text.replace("/mnt/disk4u/L2", root))
+' "${L2_CONFIG_DIR}/vkBasalt.conf.template" "${L2_TOOLS_DIR}/vkbasalt/vkBasalt.conf" "${L2_PROJECT_ROOT}"
+    log_success "vkBasalt.conf actualizado en ${L2_TOOLS_DIR}/vkbasalt/vkBasalt.conf"
+fi
