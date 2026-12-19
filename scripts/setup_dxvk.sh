@@ -7,7 +7,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "${SCRIPT_DIR}/env.sh"
 
-DXVK_VERSION="2.4"
+DXVK_VERSION="3.2.1"
 DXVK_TARBALL="dxvk-${DXVK_VERSION}.tar.gz"
 DXVK_URL="https://github.com/doitsujin/dxvk/releases/download/v${DXVK_VERSION}/${DXVK_TARBALL}"
 DEST_ARCHIVE="${L2_DOWNLOADS_DIR}/${DXVK_TARBALL}"
@@ -41,11 +41,12 @@ tar -xzf "${DEST_ARCHIVE}" -C "${TMP_DIR}"
 if [[ -d "${TMP_DIR}/dxvk-${DXVK_VERSION}/x32" ]]; then
     cp -f "${TMP_DIR}/dxvk-${DXVK_VERSION}/x32/d3d9.dll" "${DEST_DIR}/d3d9.dll"
     cp -f "${TMP_DIR}/dxvk-${DXVK_VERSION}/x32/dxgi.dll" "${DEST_DIR}/dxgi.dll"
-    for extra_dll in d3d10core.dll d3d11.dll d3d8.dll openvr_api_dxvk.dll; do
+    for extra_dll in d3d10core.dll d3d11.dll d3d8.dll; do
         if [[ -f "${TMP_DIR}/dxvk-${DXVK_VERSION}/x32/${extra_dll}" ]]; then
             cp -f "${TMP_DIR}/dxvk-${DXVK_VERSION}/x32/${extra_dll}" "${DEST_DIR}/${extra_dll}"
         fi
     done
+    rm -f "${DEST_DIR}/openvr_api_dxvk.dll"
     chmod 644 "${DEST_DIR}"/*.dll
     log_success "DXVK 32-bit instalado correctamente en ${DEST_DIR}"
 else

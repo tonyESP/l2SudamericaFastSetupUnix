@@ -34,6 +34,25 @@ for s_id, s in data["servers"].items():
     echo ""
 }
 
+_find_lossless_dll() {
+    local candidate
+    if [[ -n "${LSFG_DLL_PATH:-}" && -f "${LSFG_DLL_PATH}" ]]; then
+        printf '%s\n' "${LSFG_DLL_PATH}"
+        return 0
+    fi
+    for candidate in \
+        "${L2_TOOLS_DIR}/lsfg_vk/Lossless.dll" \
+        "${HOME}/.local/share/Steam/steamapps/common/Lossless Scaling/Lossless.dll" \
+        "${HOME}/.steam/steam/steamapps/common/Lossless Scaling/Lossless.dll" \
+        "/mnt/disk4u/SteamLibrary/steamapps/common/Lossless Scaling/Lossless.dll"; do
+        if [[ -f "${candidate}" ]]; then
+            printf '%s\n' "${candidate}"
+            return 0
+        fi
+    done
+    return 1
+}
+
 cmd_doctor() {
     echo -e "${C_CYAN}=== DIAGNÓSTICO DE INGENIERÍA DEL SISTEMA ===${C_RESET}\n"
     
@@ -57,6 +76,41 @@ cmd_doctor() {
         echo -e "${C_GREEN}Disponible (Vulkan 1.3)${C_RESET}"
     else
         echo -e "${C_YELLOW}vulkaninfo no encontrado${C_RESET}"
+    fi
+
+    # DXVK 32-bit
+    echo -n "DXVK 32-bit: "
+    if [[ -f "${L2_TOOLS_DIR}/dxvk_32/d3d9.dll" ]]; then
+        local dxvk_ver
+        dxvk_ver=$(strings "${L2_TOOLS_DIR}/dxvk_32/d3d9.dll" 2>/dev/null | grep -E '^v?[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1 || true)
+        if [[ -n "${dxvk_ver}" ]]; then
+            echo -e "${C_GREEN}v${dxvk_ver#v}${C_RESET}"
+        else
+            echo -e "${C_GREEN}Instalado${C_RESET}"
+        fi
+    else
+        echo -e "${C_YELLOW}No instalado (ejecuta ./scripts/setup_dxvk.sh)${C_RESET}"
+    fi
+
+    # NTSYNC
+    echo -n "NTSYNC (/dev/ntsync): "
+    if [[ -r /dev/ntsync ]]; then
+        echo -e "${C_GREEN}Activo (sincronización NT nativa en kernel)${C_RESET}"
+    else
+        echo -e "${C_YELLOW}No disponible (ejecuta ./scripts/enable_ntsync_hwe.sh)${C_RESET}"
+    fi
+
+    # Frame Generation (lsfg-vk)
+    echo -n "Frame Generation (lsfg-vk): "
+    local lsfg_so="${L2_TOOLS_DIR}/lsfg_vk/lib/liblsfg-vk.so"
+    local lossless_dll=""
+    lossless_dll=$(_find_lossless_dll || true)
+    if [[ -f "${lsfg_so}" && -n "${lossless_dll}" ]]; then
+        echo -e "${C_GREEN}Listo (capa + Lossless.dll: ${lossless_dll})${C_RESET}"
+    elif [[ -f "${lsfg_so}" ]]; then
+        echo -e "${C_YELLOW}Capa instalada (falta Lossless.dll de Steam: Lossless Scaling)${C_RESET}"
+    else
+        echo -e "${C_YELLOW}No instalado (ejecuta ./scripts/setup_lsfg.sh)${C_RESET}"
     fi
 
     # Runner
@@ -95,6 +149,30 @@ cmd_run() {
         cmd_list
         exit 1
     fi
+    shift
+
+    local cli_lsfg=0
+    local cli_lsfg_mult=""
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
+            --lsfg)
+                cli_lsfg=1
+                ;;
+            --lsfg-mult)
+                shift
+                cli_lsfg=1
+                cli_lsfg_mult="${1:-2}"
+                ;;
+            --lsfg-mult=*)
+                cli_lsfg=1
+                cli_lsfg_mult="${1#--lsfg-mult=}"
+                ;;
+            *)
+                log_warn "Opción adicional ignorada para run: $1"
+                ;;
+        esac
+        shift || true
+    done
 
     local cfg_json
     cfg_json=$(python3 -c '
@@ -118,12 +196,13 @@ print("1" if srv.get("cpu_pinning") else "0")
 print("1" if srv.get("tcp_nodelay") else "0")
 print("1" if srv.get("ram_prewarm") else "0")
 print("1" if srv.get("vkbasalt") else "0")
+print("1" if srv.get("lsfg") else "0")
 ' "${L2_CONFIG_DIR}/servers.json" "${s_id}") || {
         log_error "Servidor no encontrado en servers.json: ${s_id}"
         exit 1
     }
 
-    local exe_rel runner_name proxy_host proxy_port opt_dxvk opt_mangohud opt_esync opt_fsync opt_af16x opt_gamemode opt_cpu_pinning opt_tcp_nodelay opt_ram_prewarm opt_vkbasalt
+    local exe_rel runner_name proxy_host proxy_port opt_dxvk opt_mangohud opt_esync opt_fsync opt_af16x opt_gamemode opt_cpu_pinning opt_tcp_nodelay opt_ram_prewarm opt_vkbasalt opt_lsfg
     {
         read -r exe_rel
         read -r runner_name
@@ -139,6 +218,7 @@ print("1" if srv.get("vkbasalt") else "0")
         read -r opt_tcp_nodelay
         read -r opt_ram_prewarm
         read -r opt_vkbasalt
+        read -r opt_lsfg
     } <<< "${cfg_json}"
 
     local client_dir="${L2_CLIENTS_DIR}/${s_id}"
@@ -375,12 +455,17 @@ print("1" if srv.get("vkbasalt") else "0")
         export L2_TCP_NODELAY=1
         log_info "Red TCP: TCP_NODELAY + QUICKACK + Thin-Stream + Wi-Fi QoS (DSCP EF) activos por socket."
     fi
-    if [[ "${opt_esync}" == "1" ]]; then
-        export WINEESYNC=1
-        export STAGING_SHARED_MEMORY=1
-    fi
-    if [[ "${opt_fsync}" == "1" ]]; then
-        export WINEFSYNC=1
+    if [[ -r /dev/ntsync ]]; then
+        log_info "Sincronización NT: NTSYNC nativo (/dev/ntsync) activo."
+    else
+        log_info "Sincronización NT: /dev/ntsync no disponible (fallback Wine)."
+        if [[ "${opt_esync}" == "1" ]]; then
+            export WINEESYNC=1
+            export STAGING_SHARED_MEMORY=1
+        fi
+        if [[ "${opt_fsync}" == "1" ]]; then
+            export WINEFSYNC=1
+        fi
     fi
     if [[ "${opt_af16x}" == "1" ]]; then
         export __GL_SHADER_DISK_CACHE=1
@@ -440,6 +525,28 @@ print("1" if srv.get("vkbasalt") else "0")
         export VK_ADD_LAYER_PATH="${L2_TOOLS_DIR}/vkbasalt/layer.d${VK_ADD_LAYER_PATH:+:${VK_ADD_LAYER_PATH}}"
         export VK_INSTANCE_LAYERS="VK_LAYER_VKBASALT_post_processing${VK_INSTANCE_LAYERS:+:${VK_INSTANCE_LAYERS}}"
         log_info "vkBasalt 32-bit activo (SMAA + Tonemap + Vibrance + Curves + CAS, toggle: Home)."
+    fi
+
+    if [[ "${opt_lsfg}" == "1" || "${cli_lsfg}" == "1" || "${L2_LSFG:-0}" == "1" ]]; then
+        local lsfg_so="${L2_TOOLS_DIR}/lsfg_vk/lib/liblsfg-vk.so"
+        local lsfg_layer_dir="${L2_TOOLS_DIR}/lsfg_vk/layer.d"
+        local lossless_dll=""
+        if [[ "${opt_dxvk}" != "1" ]]; then
+            log_warn "Frame Generation (lsfg-vk) requiere backend DXVK; se omite en este perfil."
+        elif [[ ! -f "${lsfg_so}" || ! -f "${lsfg_layer_dir}/VkLayer_LS_frame_generation.json" ]]; then
+            log_warn "Frame Generation solicitado pero falta lsfg-vk (ejecuta ./scripts/setup_lsfg.sh); continuando sin LSFG."
+        elif ! lossless_dll=$(_find_lossless_dll); then
+            log_warn "Frame Generation solicitado pero falta Lossless.dll (instala 'Lossless Scaling' en Steam o cópiala a tools/lsfg_vk/Lossless.dll); continuando sin LSFG."
+        else
+            export VK_ADD_LAYER_PATH="${lsfg_layer_dir}${VK_ADD_LAYER_PATH:+:${VK_ADD_LAYER_PATH}}"
+            export VK_INSTANCE_LAYERS="VK_LAYER_LS_frame_generation${VK_INSTANCE_LAYERS:+:${VK_INSTANCE_LAYERS}}"
+            export LSFG_LEGACY=1
+            export LSFG_DLL_PATH="${lossless_dll}"
+            export LSFG_MULTIPLIER="${cli_lsfg_mult:-${LSFG_MULTIPLIER:-2}}"
+            export LSFG_FLOW_SCALE="${LSFG_FLOW_SCALE:-0.85}"
+            export LSFG_PERFORMANCE_MODE="${LSFG_PERFORMANCE_MODE:-1}"
+            log_info "Frame Generation (lsfg-vk x${LSFG_MULTIPLIER}, flow=${LSFG_FLOW_SCALE}, perf=${LSFG_PERFORMANCE_MODE}) activo."
+        fi
     fi
 
     if [[ "${opt_mangohud}" == "1" ]]; then
@@ -593,16 +700,16 @@ cmd_stop() {
 }
 
 usage() {
-    echo "Uso: $0 {list|doctor|download <args>|update [id|all] [--check]|setup <server_id>|run <server_id>|stop [server_id|all]}"
+    echo "Uso: $0 {list|doctor|download <args>|update [id|all] [--check]|setup <server_id>|run <server_id> [--lsfg]|stop [server_id|all]}"
     echo ""
     echo "Comandos:"
     echo "  list                     Lista los servidores y el estado de clientes y prefijos"
     echo "  doctor                   Verifica hardware, controladores y dependencias de ejecución"
     echo "  download <args>          Gestiona la descarga y extracción de clientes (download_clients.sh)"
     echo "  update [id|all] [--check] Sincroniza parches oficiales, espeja perfiles preservando QoL y re-parchea D3DDrv.dll"
-    echo "  setup <server_id>    Aprovisiona de forma desatendida el prefijo Wine y aplica el fine-tuning"
-    echo "  run <server_id>      Lanza el juego con aceleración NVIDIA y DXVK"
-    echo "  stop [server_id|all] Detiene limpiamente las instancias de L2 y libera bloqueos dual-box"
+    echo "  setup <server_id>        Aprovisiona de forma desatendida el prefijo Wine y aplica el fine-tuning"
+    echo "  run <server_id> [--lsfg] Lanza el juego con aceleración NVIDIA y DXVK (opcional: --lsfg [--lsfg-mult N])"
+    echo "  stop [server_id|all]     Detiene limpiamente las instancias de L2 y libera bloqueos dual-box"
     echo ""
 }
 

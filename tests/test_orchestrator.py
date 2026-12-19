@@ -74,6 +74,31 @@ class TestL2CtlOrchestrator(unittest.TestCase):
             lines = [line.strip() for line in f]
         self.assertIn("logs/", lines)
 
+    def test_doctor_reports_ntsync_dxvk_and_lsfg(self):
+        res = subprocess.run([L2_CTL, "doctor"], capture_output=True, text=True)
+        self.assertEqual(res.returncode, 0, f"Doctor failed: {res.stderr}")
+        self.assertIn("NTSYNC", res.stdout)
+        self.assertIn("DXVK", res.stdout)
+        self.assertIn("lsfg-vk", res.stdout)
+
+    def test_l2_ctl_detects_ntsync_before_legacy_sync(self):
+        with open(L2_CTL, "r", encoding="utf-8") as f:
+            content = f.read()
+        self.assertIn("/dev/ntsync", content)
+
+    def test_enable_ntsync_hwe_script_exists_and_dry_run(self):
+        script_path = os.path.join(PROJECT_ROOT, "scripts", "enable_ntsync_hwe.sh")
+        self.assertTrue(os.path.isfile(script_path), "scripts/enable_ntsync_hwe.sh missing")
+        self.assertTrue(os.access(script_path, os.X_OK), "scripts/enable_ntsync_hwe.sh not executable")
+
+        chk = subprocess.run(["bash", "-n", script_path], capture_output=True, text=True)
+        self.assertEqual(chk.returncode, 0, f"Syntax error in {script_path}: {chk.stderr}")
+
+        res = subprocess.run([script_path, "--dry-run"], capture_output=True, text=True)
+        self.assertEqual(res.returncode, 0, f"enable_ntsync_hwe.sh --dry-run failed: {res.stderr}")
+        self.assertIn("linux-generic-hwe-24.04", res.stdout)
+        self.assertIn("dkms status", res.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()
