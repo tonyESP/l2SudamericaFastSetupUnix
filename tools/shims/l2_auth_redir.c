@@ -2,9 +2,11 @@
 #include <arpa/inet.h>
 #include <dlfcn.h>
 #include <errno.h>
+#include <limits.h>
 #include <netinet/in.h>
 #include <netinet/ip.h>
 #include <netinet/tcp.h>
+#include <stdint.h>
 #include <stdlib.h>
 #include <sys/socket.h>
 #include <unistd.h>
@@ -17,129 +19,173 @@
 #define TCP_THIN_DUPACK 17
 #endif
 
-#define MAX_TRACKED_FDS 8
+#define TRACKED_FD_LIMIT 1024
+#define TRACKED_WORDS (TRACKED_FD_LIMIT / 64)
 
-static volatile int g_ipv4_fds[MAX_TRACKED_FDS] = {-1, -1, -1, -1, -1, -1, -1, -1};
-static volatile unsigned int g_fd_cursor = 0;
+static uint64_t g_tcp_fds[TRACKED_WORDS];
 
-static void track_ipv4_fd(int sockfd) {
-    if (sockfd < 0) {
-        return;
+static int (*g_orig_connect)(int, const struct sockaddr *, socklen_t) = NULL;
+static int (*g_orig_setsockopt)(int, int, int, const void *, socklen_t) = NULL;
+static ssize_t (*g_orig_recv)(int, void *, size_t, int) = NULL;
+static ssize_t (*g_orig_recvfrom)(int, void *, size_t, int, struct sockaddr *, socklen_t *) = NULL;
+static ssize_t (*g_orig_recvmsg)(int, struct msghdr *, int) = NULL;
+static int (*g_orig_close)(int) = NULL;
+
+static int g_nodelay_enabled = 0;
+static int g_target_port = 2106;
+static int g_proxy_port = 21060;
+static int g_has_target_ip = 0;
+static uint32_t g_target_ip_nbo = 0;
+
+static int parse_port_env(const char *name, int fallback) {
+    const char *val = getenv(name);
+    if (!val || val[0] == '\0') {
+        return fallback;
     }
-    for (int i = 0; i < MAX_TRACKED_FDS; i++) {
-        if (g_ipv4_fds[i] == sockfd) {
-            return;
-        }
+    char *end = NULL;
+    errno = 0;
+    long parsed = strtol(val, &end, 10);
+    if (errno != 0 || end == val || *end != '\0' || parsed < 1 || parsed > 65535) {
+        return -1;
     }
-    for (int i = 0; i < MAX_TRACKED_FDS; i++) {
-        if (g_ipv4_fds[i] == -1) {
-            g_ipv4_fds[i] = sockfd;
-            return;
-        }
-    }
-    unsigned int idx = __atomic_fetch_add(&g_fd_cursor, 1, __ATOMIC_RELAXED) % MAX_TRACKED_FDS;
-    g_ipv4_fds[idx] = sockfd;
+    return (int)parsed;
 }
 
-static void untrack_ipv4_fd(int fd) {
-    if (fd < 0) {
-        return;
-    }
-    for (int i = 0; i < MAX_TRACKED_FDS; i++) {
-        if (g_ipv4_fds[i] == fd) {
-            g_ipv4_fds[i] = -1;
+__attribute__((constructor))
+static void l2_auth_redir_init(void) {
+    int saved_errno = errno;
+    g_orig_connect = dlsym(RTLD_NEXT, "connect");
+    g_orig_setsockopt = dlsym(RTLD_NEXT, "setsockopt");
+    g_orig_recv = dlsym(RTLD_NEXT, "recv");
+    g_orig_recvfrom = dlsym(RTLD_NEXT, "recvfrom");
+    g_orig_recvmsg = dlsym(RTLD_NEXT, "recvmsg");
+    g_orig_close = dlsym(RTLD_NEXT, "close");
+
+    const char *nodelay_env = getenv("L2_TCP_NODELAY");
+    g_nodelay_enabled = (nodelay_env && nodelay_env[0] == '1' && nodelay_env[1] == '\0') ? 1 : 0;
+
+    g_target_port = parse_port_env("L2_AUTH_TARGET_PORT", 2106);
+    g_proxy_port = parse_port_env("L2_AUTH_PROXY_PORT", 21060);
+
+    const char *target_ip_env = getenv("L2_AUTH_TARGET_IP");
+    if (target_ip_env && target_ip_env[0] != '\0') {
+        struct in_addr addr;
+        if (inet_pton(AF_INET, target_ip_env, &addr) == 1) {
+            g_target_ip_nbo = addr.s_addr;
+            g_has_target_ip = 1;
         }
     }
+    errno = saved_errno;
 }
 
-static inline int is_tracked_ipv4_fd(int sockfd) {
-    if (sockfd < 0) {
+static inline void track_tcp_fd(int fd) {
+    if (fd < 0 || fd >= TRACKED_FD_LIMIT) {
+        return;
+    }
+    uint64_t mask = UINT64_C(1) << (fd & 63);
+    __atomic_or_fetch(&g_tcp_fds[fd >> 6], mask, __ATOMIC_RELAXED);
+}
+
+static inline void untrack_tcp_fd(int fd) {
+    if (fd < 0 || fd >= TRACKED_FD_LIMIT) {
+        return;
+    }
+    uint64_t mask = ~(UINT64_C(1) << (fd & 63));
+    __atomic_and_fetch(&g_tcp_fds[fd >> 6], mask, __ATOMIC_RELAXED);
+}
+
+static inline int is_tracked_tcp_fd(int fd) {
+    if (fd < 0 || fd >= TRACKED_FD_LIMIT) {
         return 0;
     }
-    for (int i = 0; i < MAX_TRACKED_FDS; i++) {
-        if (g_ipv4_fds[i] == sockfd) {
-            return 1;
-        }
+    uint64_t word = __atomic_load_n(&g_tcp_fds[fd >> 6], __ATOMIC_RELAXED);
+    return (word & (UINT64_C(1) << (fd & 63))) != 0;
+}
+
+static int is_tcp_stream_socket(int sockfd) {
+    int sock_type = 0;
+    socklen_t len = sizeof(sock_type);
+    if (getsockopt(sockfd, SOL_SOCKET, SO_TYPE, &sock_type, &len) != 0) {
+        return 0;
     }
-    return 0;
+    return sock_type == SOCK_STREAM;
 }
 
 static void apply_low_latency_opts(int sockfd) {
-    const char *nodelay_env = getenv("L2_TCP_NODELAY");
-    if (!nodelay_env || nodelay_env[0] != '1') {
+    if (!g_nodelay_enabled || !g_orig_setsockopt) {
         return;
     }
-
     int one = 1;
-    setsockopt(sockfd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
+    g_orig_setsockopt(sockfd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
 #ifdef TCP_QUICKACK
-    setsockopt(sockfd, IPPROTO_TCP, TCP_QUICKACK, &one, sizeof(one));
+    g_orig_setsockopt(sockfd, IPPROTO_TCP, TCP_QUICKACK, &one, sizeof(one));
 #endif
-    setsockopt(sockfd, IPPROTO_TCP, TCP_THIN_LINEAR_TIMEOUTS, &one, sizeof(one));
-    setsockopt(sockfd, IPPROTO_TCP, TCP_THIN_DUPACK, &one, sizeof(one));
+    g_orig_setsockopt(sockfd, IPPROTO_TCP, TCP_THIN_LINEAR_TIMEOUTS, &one, sizeof(one));
+    g_orig_setsockopt(sockfd, IPPROTO_TCP, TCP_THIN_DUPACK, &one, sizeof(one));
 
     int tos = 0xb8; /* DSCP EF (46) for Wi-Fi WMM AC_VO priority */
-    if (setsockopt(sockfd, IPPROTO_IP, IP_TOS, &tos, sizeof(tos)) < 0) {
+    if (g_orig_setsockopt(sockfd, IPPROTO_IP, IP_TOS, &tos, sizeof(tos)) < 0) {
         int lowdelay = IPTOS_LOWDELAY;
-        setsockopt(sockfd, IPPROTO_IP, IP_TOS, &lowdelay, sizeof(lowdelay));
+        g_orig_setsockopt(sockfd, IPPROTO_IP, IP_TOS, &lowdelay, sizeof(lowdelay));
     }
 }
 
 static inline void rearm_quickack(int sockfd) {
 #ifdef TCP_QUICKACK
-    const char *nodelay_env = getenv("L2_TCP_NODELAY");
-    if (nodelay_env && nodelay_env[0] == '1') {
+    if (g_nodelay_enabled && g_orig_setsockopt) {
         int one = 1;
-        setsockopt(sockfd, IPPROTO_TCP, TCP_QUICKACK, &one, sizeof(one));
+        g_orig_setsockopt(sockfd, IPPROTO_TCP, TCP_QUICKACK, &one, sizeof(one));
     }
 #else
     (void)sockfd;
 #endif
 }
 
-/**
- * Intercepts AF_INET connect() targeting AuthServer port (2106 by default,
- * configurable via L2_AUTH_TARGET_PORT) and redirects it to 127.0.0.1 on
- * L2_AUTH_PROXY_PORT (default 21060) so Wine's WSAAsyncSelect completes the
- * local TCP handshake before L2.exe overwrites FD_CONNECT with FD_READ.
- * Also applies low-latency per-socket TCP/QoS options when L2_TCP_NODELAY=1.
- */
 int connect(int sockfd, const struct sockaddr *addr, socklen_t addrlen) {
-    static int (*orig_connect)(int, const struct sockaddr *, socklen_t) = NULL;
-    if (!orig_connect) {
-        orig_connect = dlsym(RTLD_NEXT, "connect");
+    if (!g_orig_connect) {
+        g_orig_connect = dlsym(RTLD_NEXT, "connect");
+        if (!g_orig_connect) {
+            errno = ENOSYS;
+            return -1;
+        }
     }
 
     int rc = 0;
     int target_handled = 0;
-    int is_ipv4 = (addr && addr->sa_family == AF_INET && addrlen >= sizeof(struct sockaddr_in));
+    int is_ipv4_tcp = 0;
 
-    if (is_ipv4) {
-        track_ipv4_fd(sockfd);
+    if (addr && addr->sa_family == AF_INET && addrlen >= sizeof(struct sockaddr_in)) {
+        int saved_errno = errno;
+        is_ipv4_tcp = is_tcp_stream_socket(sockfd);
+        errno = saved_errno;
+    }
+
+    if (is_ipv4_tcp) {
+        int saved_errno = errno;
+        track_tcp_fd(sockfd);
         apply_low_latency_opts(sockfd);
+        errno = saved_errno;
 
         const struct sockaddr_in *in = (const struct sockaddr_in *)addr;
-        const char *target_env = getenv("L2_AUTH_TARGET_PORT");
-        int target_port = target_env ? atoi(target_env) : 2106;
+        uint32_t dst_addr = ntohl(in->sin_addr.s_addr);
+        int not_loopback = (dst_addr & 0xFF000000u) != 0x7F000000u;
+        int ip_matches = (!g_has_target_ip || in->sin_addr.s_addr == g_target_ip_nbo);
 
-        if (target_port > 0 && ntohs(in->sin_port) == (uint16_t)target_port) {
-            const char *proxy_env = getenv("L2_AUTH_PROXY_PORT");
-            int proxy_port = proxy_env ? atoi(proxy_env) : 21060;
-            if (proxy_port > 0) {
-                struct sockaddr_in local = *in;
-                local.sin_port = htons((uint16_t)proxy_port);
-                local.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-                rc = orig_connect(sockfd, (const struct sockaddr *)&local, sizeof(local));
-                target_handled = 1;
-            }
+        if (g_target_port > 0 && g_proxy_port > 0 && not_loopback && ip_matches &&
+            ntohs(in->sin_port) == (uint16_t)g_target_port) {
+            struct sockaddr_in local = *in;
+            local.sin_port = htons((uint16_t)g_proxy_port);
+            local.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+            rc = g_orig_connect(sockfd, (const struct sockaddr *)&local, sizeof(local));
+            target_handled = 1;
         }
     }
 
     if (!target_handled) {
-        rc = orig_connect(sockfd, addr, addrlen);
+        rc = g_orig_connect(sockfd, addr, addrlen);
     }
 
-    if (is_ipv4) {
+    if (is_ipv4_tcp) {
         int saved_errno = errno;
         apply_low_latency_opts(sockfd);
         errno = saved_errno;
@@ -148,36 +194,36 @@ int connect(int sockfd, const struct sockaddr *addr, socklen_t addrlen) {
     return rc;
 }
 
-/**
- * Prevent Wine or Engine.dll from disabling TCP_NODELAY when L2_TCP_NODELAY=1.
- */
 int setsockopt(int sockfd, int level, int optname, const void *optval, socklen_t optlen) {
-    static int (*orig_setsockopt)(int, int, int, const void *, socklen_t) = NULL;
-    if (!orig_setsockopt) {
-        orig_setsockopt = dlsym(RTLD_NEXT, "setsockopt");
-    }
-
-    if (level == IPPROTO_TCP && optname == TCP_NODELAY) {
-        const char *nodelay_env = getenv("L2_TCP_NODELAY");
-        if (nodelay_env && nodelay_env[0] == '1') {
-            int one = 1;
-            (void)optval;
-            (void)optlen;
-            return orig_setsockopt(sockfd, level, optname, &one, sizeof(one));
+    if (!g_orig_setsockopt) {
+        g_orig_setsockopt = dlsym(RTLD_NEXT, "setsockopt");
+        if (!g_orig_setsockopt) {
+            errno = ENOSYS;
+            return -1;
         }
     }
 
-    return orig_setsockopt(sockfd, level, optname, optval, optlen);
+    if (level == IPPROTO_TCP && optname == TCP_NODELAY && g_nodelay_enabled) {
+        int one = 1;
+        (void)optval;
+        (void)optlen;
+        return g_orig_setsockopt(sockfd, level, optname, &one, sizeof(one));
+    }
+
+    return g_orig_setsockopt(sockfd, level, optname, optval, optlen);
 }
 
 ssize_t recv(int sockfd, void *buf, size_t len, int flags) {
-    static ssize_t (*orig_recv)(int, void *, size_t, int) = NULL;
-    if (!orig_recv) {
-        orig_recv = dlsym(RTLD_NEXT, "recv");
+    if (!g_orig_recv) {
+        g_orig_recv = dlsym(RTLD_NEXT, "recv");
+        if (!g_orig_recv) {
+            errno = ENOSYS;
+            return -1;
+        }
     }
 
-    ssize_t ret = orig_recv(sockfd, buf, len, flags);
-    if (ret > 0 && is_tracked_ipv4_fd(sockfd)) {
+    ssize_t ret = g_orig_recv(sockfd, buf, len, flags);
+    if (ret > 0 && is_tracked_tcp_fd(sockfd)) {
         int saved_errno = errno;
         rearm_quickack(sockfd);
         errno = saved_errno;
@@ -187,13 +233,16 @@ ssize_t recv(int sockfd, void *buf, size_t len, int flags) {
 
 ssize_t recvfrom(int sockfd, void *buf, size_t len, int flags,
                  struct sockaddr *src_addr, socklen_t *addrlen) {
-    static ssize_t (*orig_recvfrom)(int, void *, size_t, int, struct sockaddr *, socklen_t *) = NULL;
-    if (!orig_recvfrom) {
-        orig_recvfrom = dlsym(RTLD_NEXT, "recvfrom");
+    if (!g_orig_recvfrom) {
+        g_orig_recvfrom = dlsym(RTLD_NEXT, "recvfrom");
+        if (!g_orig_recvfrom) {
+            errno = ENOSYS;
+            return -1;
+        }
     }
 
-    ssize_t ret = orig_recvfrom(sockfd, buf, len, flags, src_addr, addrlen);
-    if (ret > 0 && is_tracked_ipv4_fd(sockfd)) {
+    ssize_t ret = g_orig_recvfrom(sockfd, buf, len, flags, src_addr, addrlen);
+    if (ret > 0 && is_tracked_tcp_fd(sockfd)) {
         int saved_errno = errno;
         rearm_quickack(sockfd);
         errno = saved_errno;
@@ -202,13 +251,16 @@ ssize_t recvfrom(int sockfd, void *buf, size_t len, int flags,
 }
 
 ssize_t recvmsg(int sockfd, struct msghdr *msg, int flags) {
-    static ssize_t (*orig_recvmsg)(int, struct msghdr *, int) = NULL;
-    if (!orig_recvmsg) {
-        orig_recvmsg = dlsym(RTLD_NEXT, "recvmsg");
+    if (!g_orig_recvmsg) {
+        g_orig_recvmsg = dlsym(RTLD_NEXT, "recvmsg");
+        if (!g_orig_recvmsg) {
+            errno = ENOSYS;
+            return -1;
+        }
     }
 
-    ssize_t ret = orig_recvmsg(sockfd, msg, flags);
-    if (ret > 0 && is_tracked_ipv4_fd(sockfd)) {
+    ssize_t ret = g_orig_recvmsg(sockfd, msg, flags);
+    if (ret > 0 && is_tracked_tcp_fd(sockfd)) {
         int saved_errno = errno;
         rearm_quickack(sockfd);
         errno = saved_errno;
@@ -217,11 +269,14 @@ ssize_t recvmsg(int sockfd, struct msghdr *msg, int flags) {
 }
 
 int close(int fd) {
-    static int (*orig_close)(int) = NULL;
-    if (!orig_close) {
-        orig_close = dlsym(RTLD_NEXT, "close");
+    if (!g_orig_close) {
+        /* Avoid dlsym recursion if invoked unexpectedly before constructor completes */
+        errno = ENOSYS;
+        return -1;
     }
-
-    untrack_ipv4_fd(fd);
-    return orig_close(fd);
+    int rc = g_orig_close(fd);
+    if (rc == 0) {
+        untrack_tcp_fd(fd);
+    }
+    return rc;
 }
