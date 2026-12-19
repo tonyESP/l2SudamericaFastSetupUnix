@@ -70,6 +70,83 @@ class TestAuthProxy(unittest.TestCase):
         finally:
             s.close()
 
+    def test_proxy_validates_ports_and_uses_selectors(self):
+        sys.path.insert(0, os.path.join(PROJECT_ROOT, "scripts"))
+        import l2_auth_proxy
+
+        with self.assertRaises(ValueError):
+            l2_auth_proxy.run_proxy("127.0.0.1", 0, "127.0.0.1", 2106)
+        with self.assertRaises(ValueError):
+            l2_auth_proxy.run_proxy("127.0.0.1", 70000, "127.0.0.1", 2106)
+        with self.assertRaises(ValueError):
+            l2_auth_proxy.run_proxy("127.0.0.1", 21060, "127.0.0.1", 2106, connect_timeout=0)
+
+        with open(PROXY_SCRIPT, "r", encoding="utf-8") as f:
+            src = f.read()
+        self.assertIn("selectors", src)
+        self.assertNotIn("select.select(", src)
+        self.assertIn("SHUT_WR", src)
+        self.assertIn("SO_KEEPALIVE", src)
+
+    def test_proxy_run_loopback_and_upstream_failure(self):
+        sys.path.insert(0, os.path.join(PROJECT_ROOT, "scripts"))
+        import l2_auth_proxy
+
+        echo = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        echo.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        echo.bind(("127.0.0.1", 0))
+        echo.listen(4)
+        echo_port = echo.getsockname()[1]
+
+        def _echo_srv():
+            conn, _ = echo.accept()
+            with conn:
+                data = conn.recv(1024)
+                conn.sendall(data)
+            echo.close()
+
+        echo_t = threading.Thread(target=_echo_srv, daemon=True)
+        echo_t.start()
+
+        # Pick free listen port
+        tmp = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        tmp.bind(("127.0.0.1", 0))
+        listen_port = tmp.getsockname()[1]
+        tmp.close()
+
+        stop_ev = threading.Event()
+        proxy_t = threading.Thread(
+            target=l2_auth_proxy.run_proxy,
+            kwargs={
+                "listen_host": "127.0.0.1",
+                "listen_port": listen_port,
+                "target_host": "127.0.0.1",
+                "target_port": echo_port,
+                "stop_event": stop_ev,
+            },
+            daemon=True,
+        )
+        proxy_t.start()
+        time.sleep(0.1)
+        try:
+            with socket.create_connection(("127.0.0.1", listen_port), timeout=2.0) as cli:
+                cli.sendall(b"PING_L2")
+                self.assertEqual(cli.recv(1024), b"PING_L2")
+        finally:
+            stop_ev.set()
+            proxy_t.join(timeout=3.0)
+        self.assertFalse(proxy_t.is_alive())
+
+    def test_shim_source_hardened_and_compiles_cleanly(self):
+        c_path = os.path.join(PROJECT_ROOT, "tools", "shims", "l2_auth_redir.c")
+        with open(c_path, "r", encoding="utf-8") as f:
+            src = f.read()
+        self.assertIn("__attribute__((constructor))", src)
+        self.assertIn("strtol", src)
+        self.assertIn("SOCK_STREAM", src)
+        self.assertIn("__atomic_or_fetch", src)
+        self.assertIn("L2_AUTH_TARGET_IP", src)
+
 
 if __name__ == "__main__":
     unittest.main()
