@@ -136,7 +136,8 @@ class TestUniversalPortability(unittest.TestCase):
                 text=True,
             )
             self.assertEqual(res2.returncode, 0, res2.stderr)
-            txt2 = open(desk_ini, "r", encoding="utf-8", newline="").read()
+            with open(desk_ini, "r", encoding="utf-8", newline="") as f:
+                txt2 = f.read()
             self.assertIn("GamePlayViewportX=2560\r\n", txt2)
             self.assertIn("GamePlayViewportY=1368\r\n", txt2)
             self.assertIn("StartupResolutionX=2560\r\n", txt2)

@@ -104,18 +104,83 @@ cmd_doctor() {
         echo -e "${C_YELLOW}No disponible (ejecuta ./scripts/enable_ntsync_hwe.sh)${C_RESET}"
     fi
 
-    # Frame Generation (lsfg-vk)
+    # sched_ext (eBPF CPU Scheduler)
+    echo -n "sched_ext (CPU Scheduler): "
+    if [[ -r /sys/kernel/sched_ext/state ]]; then
+        local scx_state scx_ops=""
+        scx_state=$(cat /sys/kernel/sched_ext/state 2>/dev/null || echo "unknown")
+        [[ -r /sys/kernel/sched_ext/root/ops ]] && scx_ops=$(cat /sys/kernel/sched_ext/root/ops 2>/dev/null || true)
+        if [[ "${scx_state}" == "enabled" ]]; then
+            echo -e "${C_GREEN}Activo (${scx_ops:-enabled})${C_RESET}"
+        else
+            echo -e "${C_YELLOW}Disponible pero inactivo (EEVDF; usa ./scripts/setup_scx.sh)${C_RESET}"
+        fi
+    else
+        echo -e "${C_YELLOW}No soportado por este kernel${C_RESET}"
+    fi
+
+    # Tuning TCP / Sysctl
+    echo -n "Tuning TCP/Sysctl: "
+    local tcp_cc tcp_idle vm_maps slm_val="" slm_note=""
+    if [[ -r /proc/sys/net/ipv4/tcp_congestion_control ]]; then
+        tcp_cc=$(cat /proc/sys/net/ipv4/tcp_congestion_control 2>/dev/null || echo "?")
+    else
+        tcp_cc=$(sysctl -n net.ipv4.tcp_congestion_control 2>/dev/null || echo "?")
+    fi
+    if [[ -r /proc/sys/net/ipv4/tcp_slow_start_after_idle ]]; then
+        tcp_idle=$(cat /proc/sys/net/ipv4/tcp_slow_start_after_idle 2>/dev/null || echo "?")
+    else
+        tcp_idle=$(sysctl -n net.ipv4.tcp_slow_start_after_idle 2>/dev/null || echo "?")
+    fi
+    if [[ -r /proc/sys/vm/max_map_count ]]; then
+        vm_maps=$(cat /proc/sys/vm/max_map_count 2>/dev/null || echo "?")
+    else
+        vm_maps=$(sysctl -n vm.max_map_count 2>/dev/null || echo "?")
+    fi
+    if [[ -r /proc/sys/kernel/split_lock_mitigate ]]; then
+        slm_val=$(cat /proc/sys/kernel/split_lock_mitigate 2>/dev/null || echo "?")
+        slm_note=", split_lock_mitigate=${slm_val}"
+    fi
+    if [[ "${tcp_cc}" == "bbr" && "${tcp_idle}" == "0" && ( -z "${slm_val}" || "${slm_val}" == "0" ) ]]; then
+        echo -e "${C_GREEN}cc=${tcp_cc}, slow_start_after_idle=${tcp_idle}, vm.max_map_count=${vm_maps}${slm_note}${C_RESET}"
+    else
+        echo -e "${C_YELLOW}cc=${tcp_cc}, slow_start_after_idle=${tcp_idle}, vm.max_map_count=${vm_maps}${slm_note} (ejecuta ./scripts/setup_sys_tuning.sh --apply)${C_RESET}"
+    fi
+
+    # GameMode group permissions (needed for CPU governor=performance + split_lock_mitigate)
+    echo -n "GameMode (permisos): "
+    if command -v gamemoded >/dev/null 2>&1; then
+        local cur_user="${USER:-$(id -un 2>/dev/null || echo '')}"
+        if id -nG 2>/dev/null | grep -qw gamemode || ( [[ -n "${cur_user}" ]] && getent group gamemode 2>/dev/null | awk -F: -v u="${cur_user}" '{n=split($4,a,","); for(i=1;i<=n;i++) if(a[i]==u) found=1} END{exit !found}' ); then
+            echo -e "${C_GREEN}OK (usuario en grupo gamemode)${C_RESET}"
+        else
+            echo -e "${C_YELLOW}Usuario '${cur_user}' fuera del grupo 'gamemode' (ejecuta: sudo usermod -aG gamemode \"${cur_user}\" && reinicia sesión)${C_RESET}"
+        fi
+    else
+        echo -e "${C_YELLOW}gamemoded no instalado${C_RESET}"
+    fi
+
+    # Frame Generation (lsfg-vk v1/v2)
     echo -n "Frame Generation (lsfg-vk): "
-    local lsfg_so="${L2_TOOLS_DIR}/lsfg_vk/lib/liblsfg-vk.so"
+    local lsfg_so=""
+    if [[ -f "${L2_TOOLS_DIR}/lsfg_vk/lib/liblsfg-vk-layer.so" ]]; then
+        lsfg_so="${L2_TOOLS_DIR}/lsfg_vk/lib/liblsfg-vk-layer.so"
+    elif [[ -f "${L2_TOOLS_DIR}/lsfg_vk/lib/liblsfg-vk.so" ]]; then
+        lsfg_so="${L2_TOOLS_DIR}/lsfg_vk/lib/liblsfg-vk.so"
+    fi
+    local lsfg_ver="1.0.0"
+    if [[ -f "${L2_TOOLS_DIR}/lsfg_vk/VERSION" ]]; then
+        lsfg_ver=$(tr -d '[:space:]' < "${L2_TOOLS_DIR}/lsfg_vk/VERSION")
+    fi
     local wow64_bin="${L2_RUNNERS_DIR}/wine-11.22-staging-amd64-wow64/bin/wine"
     local lossless_dll=""
     lossless_dll=$(find_lossless_dll || true)
-    if [[ -f "${lsfg_so}" && -x "${wow64_bin}" && -n "${lossless_dll}" ]]; then
-        echo -e "${C_GREEN}Listo (WoW64 + capa + Lossless.dll: ${lossless_dll})${C_RESET}"
-    elif [[ -f "${lsfg_so}" && ! -x "${wow64_bin}" ]]; then
+    if [[ -n "${lsfg_so}" && -x "${wow64_bin}" && -n "${lossless_dll}" ]]; then
+        echo -e "${C_GREEN}Listo v${lsfg_ver} (WoW64 + capa + Lossless.dll: ${lossless_dll})${C_RESET}"
+    elif [[ -n "${lsfg_so}" && ! -x "${wow64_bin}" ]]; then
         echo -e "${C_YELLOW}Falta runner WoW64 (ejecuta ./scripts/setup_lsfg.sh)${C_RESET}"
-    elif [[ -f "${lsfg_so}" ]]; then
-        echo -e "${C_YELLOW}Capa instalada (falta Lossless.dll de Steam: Lossless Scaling)${C_RESET}"
+    elif [[ -n "${lsfg_so}" ]]; then
+        echo -e "${C_YELLOW}Capa v${lsfg_ver} instalada (falta Lossless.dll de Steam: Lossless Scaling)${C_RESET}"
     else
         echo -e "${C_YELLOW}No instalado (ejecuta ./scripts/setup_lsfg.sh)${C_RESET}"
     fi
@@ -188,10 +253,14 @@ cmd_run() {
     local cli_lsfg_mult=""
     local cli_lsfg_present=""
     local cli_no_vkbasalt=0
+    local cli_reflex=0
     while [[ $# -gt 0 ]]; do
         case "$1" in
             --no-vkbasalt)
                 cli_no_vkbasalt=1
+                ;;
+            --reflex)
+                cli_reflex=1
                 ;;
             --lsfg)
                 cli_lsfg=1
@@ -308,14 +377,27 @@ print("1" if srv.get("lsfg") else "0")
     fi
 
     local use_lsfg=0
+    local lsfg_ver="1.0.0"
     local lsfg_lossless_dll=""
     if [[ "${opt_lsfg}" == "1" || "${cli_lsfg}" == "1" || "${L2_LSFG:-0}" == "1" ]]; then
-        local lsfg_so="${L2_TOOLS_DIR}/lsfg_vk/lib/liblsfg-vk.so"
-        local lsfg_manifest="${L2_TOOLS_DIR}/lsfg_vk/xdg/vulkan/implicit_layer.d/VkLayer_LS_frame_generation.json"
+        local lsfg_so=""
+        local lsfg_manifest=""
+        if [[ -f "${L2_TOOLS_DIR}/lsfg_vk/lib/liblsfg-vk-layer.so" && -f "${L2_TOOLS_DIR}/lsfg_vk/xdg/vulkan/implicit_layer.d/VkLayer_LSFGVK_frame_generation.json" ]]; then
+            lsfg_so="${L2_TOOLS_DIR}/lsfg_vk/lib/liblsfg-vk-layer.so"
+            lsfg_manifest="${L2_TOOLS_DIR}/lsfg_vk/xdg/vulkan/implicit_layer.d/VkLayer_LSFGVK_frame_generation.json"
+            lsfg_ver="2.0.0"
+        elif [[ -f "${L2_TOOLS_DIR}/lsfg_vk/lib/liblsfg-vk.so" && -f "${L2_TOOLS_DIR}/lsfg_vk/xdg/vulkan/implicit_layer.d/VkLayer_LS_frame_generation.json" ]]; then
+            lsfg_so="${L2_TOOLS_DIR}/lsfg_vk/lib/liblsfg-vk.so"
+            lsfg_manifest="${L2_TOOLS_DIR}/lsfg_vk/xdg/vulkan/implicit_layer.d/VkLayer_LS_frame_generation.json"
+            lsfg_ver="1.0.0"
+        fi
+        if [[ -f "${L2_TOOLS_DIR}/lsfg_vk/VERSION" ]]; then
+            lsfg_ver=$(tr -d '[:space:]' < "${L2_TOOLS_DIR}/lsfg_vk/VERSION")
+        fi
         local wow64_runner="${L2_RUNNERS_DIR}/wine-11.22-staging-amd64-wow64/bin/wine"
         if [[ "${opt_dxvk}" != "1" ]]; then
             log_warn "Frame Generation (lsfg-vk) requiere backend DXVK; se omite en este perfil."
-        elif [[ ! -f "${lsfg_so}" || ! -f "${lsfg_manifest}" ]]; then
+        elif [[ -z "${lsfg_so}" || -z "${lsfg_manifest}" ]]; then
             log_warn "Frame Generation solicitado pero falta lsfg-vk (ejecuta ./scripts/setup_lsfg.sh); continuando sin LSFG."
         elif [[ ! -x "${wow64_runner}" ]]; then
             log_warn "Frame Generation solicitado pero falta runner WoW64 wine-11.22-staging-amd64-wow64 (ejecuta ./scripts/setup_lsfg.sh); continuando sin LSFG."
@@ -522,7 +604,16 @@ print("1" if srv.get("lsfg") else "0")
         if [[ "${has_active_l2}" == "1" ]]; then
             log_info "RAM Page-Cache ya caliente por instancia activa."
         else
+            local prewarm_delay="${L2_PREWARM_DELAY:-15}"
             (
+                _pw_sleep=""
+                trap '[[ -n "${_pw_sleep}" ]] && kill "${_pw_sleep}" 2>/dev/null || true; exit 0' TERM INT
+                if [[ "${prewarm_delay}" =~ ^[0-9]+$ ]] && (( prewarm_delay > 0 )); then
+                    sleep "${prewarm_delay}" &
+                    _pw_sleep=$!
+                    wait "${_pw_sleep}" 2>/dev/null || exit 0
+                    _pw_sleep=""
+                fi
                 for d in animations systextures textures staticmeshes maps; do
                     if [[ -d "${client_dir}/${d}" ]]; then
                         find "${client_dir}/${d}" -type f -exec cat {} + > /dev/null 2>&1 || true
@@ -532,7 +623,7 @@ print("1" if srv.get("lsfg") else "0")
             _L2_PREWARM_PID=$!
             renice -n 19 -p "${_L2_PREWARM_PID}" >/dev/null 2>&1 || true
             ionice -c 3 -p "${_L2_PREWARM_PID}" >/dev/null 2>&1 || true
-            log_info "RAM Page-Cache Pre-Warm activo en segundo plano."
+            log_info "RAM Page-Cache Pre-Warm diferido (${prewarm_delay}s) en segundo plano (usa './scripts/l2_ctl.sh prewarm ${s_id}' antes de jugar para 0 contención)."
         fi
     fi
 
@@ -603,6 +694,17 @@ print("1" if srv.get("lsfg") else "0")
         log_info "Backend gráfico: DXVK (Vulkan) + State Cache activo."
     fi
 
+    if [[ "${cli_reflex}" == "1" || "${L2_NV_REFLEX:-0}" == "1" ]]; then
+        if [[ "${opt_dxvk}" != "1" ]]; then
+            log_warn "--reflex requiere backend DXVK; se omite en este perfil."
+        elif [[ "${use_lsfg}" == "1" ]]; then
+            log_warn "--reflex omitido con --lsfg para preservar el frame pacing fifo."
+        else
+            export DXVK_CONFIG="${DXVK_CONFIG:+${DXVK_CONFIG};}dxvk.enableNvLowLatency2=True"
+            log_info "NVIDIA Reflex (dxvk.enableNvLowLatency2=True) activo (modo experimental sin --lsfg)."
+        fi
+    fi
+
     if [[ "${has_active_l2}" == "1" ]]; then
         export WINEDLLOVERRIDES="winepulse.drv=d;winealsa.drv=d${WINEDLLOVERRIDES:+;${WINEDLLOVERRIDES}}"
         log_info "Audio Dual-Box: 2.ª instancia silenciada automáticamente (0 CPU de audio)."
@@ -639,40 +741,76 @@ print("1" if srv.get("lsfg") else "0")
     # Final XDG_DATA_DIRS: vkbasalt/xdg64:lsfg_vk/xdg:mangohud/xdg:...
     # Runtime chain: DXVK -> vkBasalt 64-bit -> lsfg-vk -> MangoHud v0.8.4 -> ICD
     if [[ "${opt_mangohud}" == "1" ]]; then
+        local default_mh_cfg="position=top-right,fps,fps_metrics=0.01,frametime,frame_timing=1,cpu_stats,gpu_stats,font_size=18,background_alpha=0.45,toggle_hud=Shift_R+F12,output_folder=${L2_LOGS_DIR},toggle_logging=Shift_L+F2,log_interval=100"
         if [[ "${opt_dxvk}" == "1" && -d "${L2_TOOLS_DIR}/mangohud/xdg/vulkan/implicit_layer.d" ]]; then
             export XDG_DATA_DIRS="${L2_TOOLS_DIR}/mangohud/xdg:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
             export MANGOHUD=1
-            export MANGOHUD_CONFIG="${MANGOHUD_CONFIG:-position=top-right,fps,fps_metrics=0.01,frametime,frame_timing=1,cpu_stats,gpu_stats,font_size=18,background_alpha=0.45,toggle_hud=Shift_R+F12}"
+            export MANGOHUD_CONFIG="${MANGOHUD_CONFIG:-${default_mh_cfg}}"
             if [[ "${use_lsfg}" == "1" ]]; then
-                log_info "Telemetría MangoHud v0.8.4 64-bit activa (WoW64, top-right, toggle: Shift_R+F12)."
+                log_info "Telemetría MangoHud v0.8.4 64-bit activa (WoW64, HUD: Shift_R+F12, CSV: Shift_L+F2 -> logs/)."
             else
-                log_info "Telemetría MangoHud v0.8.4 32-bit activa (top-right, toggle: Shift_R+F12)."
+                log_info "Telemetría MangoHud v0.8.4 32-bit activa (HUD: Shift_R+F12, CSV: Shift_L+F2 -> logs/)."
             fi
         elif [[ "${opt_dxvk}" == "1" && -d "${L2_TOOLS_DIR}/mangohud/layer.d" ]]; then
             export VK_ADD_LAYER_PATH="${L2_TOOLS_DIR}/mangohud/layer.d${VK_ADD_LAYER_PATH:+:${VK_ADD_LAYER_PATH}}"
             export MANGOHUD=1
-            export MANGOHUD_CONFIG="${MANGOHUD_CONFIG:-position=top-right,fps,fps_metrics=0.01,frametime,frame_timing=1,cpu_stats,gpu_stats,font_size=18,background_alpha=0.45,toggle_hud=Shift_R+F12}"
-            log_info "Telemetría MangoHud activa (top-right, toggle: Shift_R+F12)."
+            export MANGOHUD_CONFIG="${MANGOHUD_CONFIG:-${default_mh_cfg}}"
+            log_info "Telemetría MangoHud activa (HUD: Shift_R+F12, CSV: Shift_L+F2 -> logs/)."
         elif [[ "${opt_dxvk}" == "1" ]]; then
             export DXVK_HUD="${DXVK_HUD:-fps,frametimes,gpuload,scale=0.85,opacity=0.8}"
             log_info "Telemetría DXVK HUD activa (fps, frametimes, gpuload)."
         elif command -v mangohud >/dev/null 2>&1; then
-            export MANGOHUD_CONFIG="${MANGOHUD_CONFIG:-position=top-right,fps,fps_metrics=0.01,frametime,frame_timing=1,cpu_stats,gpu_stats,font_size=18,background_alpha=0.45,toggle_hud=Shift_R+F12}"
+            export MANGOHUD_CONFIG="${MANGOHUD_CONFIG:-${default_mh_cfg}}"
             launch_prefix+=(mangohud --dlsym)
-            log_info "Telemetría MangoHud activa (toggle: Shift_R+F12)."
+            log_info "Telemetría MangoHud activa (HUD: Shift_R+F12, CSV: Shift_L+F2 -> logs/)."
         fi
     fi
 
     if [[ "${use_lsfg}" == "1" ]]; then
         export XDG_DATA_DIRS="${L2_TOOLS_DIR}/lsfg_vk/xdg:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
-        export LSFG_LEGACY=1
-        export LSFG_PROCESS="${LSFG_PROCESS:-L2.exe}"
-        export LSFG_DLL_PATH="${lsfg_lossless_dll}"
-        export LSFG_MULTIPLIER="${cli_lsfg_mult:-${LSFG_MULTIPLIER:-2}}"
-        export LSFG_FLOW_SCALE="${LSFG_FLOW_SCALE:-0.85}"
-        export LSFG_PERFORMANCE_MODE="${LSFG_PERFORMANCE_MODE:-1}"
-        export LSFG_EXPERIMENTAL_PRESENT_MODE="${cli_lsfg_present:-${LSFG_EXPERIMENTAL_PRESENT_MODE:-fifo}}"
-        log_info "Frame Generation (lsfg-vk x${LSFG_MULTIPLIER} vía capa implícita WoW64 64-bit, proc=${LSFG_PROCESS}, flow=${LSFG_FLOW_SCALE}, perf=${LSFG_PERFORMANCE_MODE}, present=${LSFG_EXPERIMENTAL_PRESENT_MODE}) activo."
+        local lsfg_mult="${cli_lsfg_mult:-${LSFG_MULTIPLIER:-2}}"
+        local lsfg_flow="${LSFG_FLOW_SCALE:-0.85}"
+        local lsfg_perf="${LSFG_PERFORMANCE_MODE:-1}"
+        local lsfg_proc="${LSFG_PROCESS:-L2.exe}"
+        local lsfg_present="${cli_lsfg_present:-${LSFG_EXPERIMENTAL_PRESENT_MODE:-fifo}}"
+        if [[ "${lsfg_ver}" == 2.* ]]; then
+            local lsfg_fp16="${L2_LSFG_FP16:-1}"
+            local lsfg_conf="${L2_TOOLS_DIR}/lsfg_vk/conf.toml"
+            local lsfg_pacing="vsync"
+            [[ "${lsfg_present}" == "immediate" || "${lsfg_present}" == "mailbox" ]] && lsfg_pacing="none"
+            python3 -c '
+import json, os, sys
+out, proc, mult, flow, perf, fp16, pacing = sys.argv[1:8]
+tmp = f"{out}.tmp.{os.getpid()}"
+perf_b = "true" if perf in ("1", "true", "True") else "false"
+fp16_b = "true" if fp16 in ("1", "true", "True") else "false"
+with open(tmp, "w", encoding="utf-8") as f:
+    f.write("version = 2\n\n")
+    f.write("[global]\n")
+    f.write(f"allow_fp16 = {fp16_b}\n\n")
+    f.write("[[profile]]\n")
+    f.write("name = \"L2\"\n")
+    f.write(f"active_in = [{json.dumps(proc)}]\n")
+    f.write(f"multiplier = {int(mult)}\n")
+    f.write(f"flow_scale = {float(flow):.2f}\n")
+    f.write(f"performance_mode = {perf_b}\n")
+    f.write(f"pacing_mode = {json.dumps(pacing)}\n")
+os.replace(tmp, out)
+' "${lsfg_conf}" "${lsfg_proc}" "${lsfg_mult}" "${lsfg_flow}" "${lsfg_perf}" "${lsfg_fp16}" "${lsfg_pacing}"
+            export LSFGVK_CONFIG="${lsfg_conf}"
+            export LSFGVK_PROFILE="L2"
+            export LSFGVK_DLL_PATH="${lsfg_lossless_dll}"
+            log_info "Frame Generation (lsfg-vk v${lsfg_ver} x${lsfg_mult} bindless WoW64, proc=${lsfg_proc}, flow=${lsfg_flow}, perf=${lsfg_perf}, fp16=${lsfg_fp16}, pacing=${lsfg_pacing}) activo."
+        else
+            export LSFG_LEGACY=1
+            export LSFG_PROCESS="${lsfg_proc}"
+            export LSFG_DLL_PATH="${lsfg_lossless_dll}"
+            export LSFG_MULTIPLIER="${lsfg_mult}"
+            export LSFG_FLOW_SCALE="${lsfg_flow}"
+            export LSFG_PERFORMANCE_MODE="${lsfg_perf}"
+            export LSFG_EXPERIMENTAL_PRESENT_MODE="${lsfg_present}"
+            log_info "Frame Generation (lsfg-vk x${LSFG_MULTIPLIER} vía capa implícita WoW64 64-bit, proc=${LSFG_PROCESS}, flow=${LSFG_FLOW_SCALE}, perf=${LSFG_PERFORMANCE_MODE}, present=${LSFG_EXPERIMENTAL_PRESENT_MODE}) activo."
+        fi
     fi
 
     local effective_vkbasalt="${opt_vkbasalt}"
@@ -725,6 +863,43 @@ print("1" if srv.get("lsfg") else "0")
     set -e
     printf '=== L2 Exit [%s] rc=%d ===\n' "$(date '+%Y-%m-%d %H:%M:%S')" "${l2_rc}" >> "${run_log}"
     return "${l2_rc}"
+}
+
+cmd_prewarm() {
+    local s_id="${1:-l2suda-optimizado-plus}"
+    if [[ ! "${s_id}" =~ ^[a-zA-Z0-9._-]+$ ]]; then
+        log_error "ID de servidor inválido: ${s_id}"
+        exit 1
+    fi
+    local client_dir="${L2_CLIENTS_DIR}/${s_id}"
+    if [[ ! -d "${client_dir}" ]]; then
+        log_error "No existe el cliente '${client_dir}'."
+        exit 1
+    fi
+
+    local -a dirs=(animations systextures textures staticmeshes maps)
+    local -a existing_dirs=()
+    local d
+    for d in "${dirs[@]}"; do
+        [[ -d "${client_dir}/${d}" ]] && existing_dirs+=("${client_dir}/${d}")
+    done
+    if [[ ${#existing_dirs[@]} -eq 0 ]]; then
+        log_warn "No se encontraron carpetas de assets para precargar en ${client_dir}."
+        return 0
+    fi
+
+    local total_sz
+    total_sz=$(du -shc "${existing_dirs[@]}" 2>/dev/null | tail -n 1 | awk '{print $1}' || echo "?")
+    local t0 t1 elapsed
+    t0=$(date +%s)
+    log_info "Precargando ${total_sz} de '${s_id}' en RAM Page-Cache (persistente en disco, 0 riesgo de pérdida)..."
+    for d in "${existing_dirs[@]}"; do
+        log_info "  -> $(basename "${d}")/"
+        find "${d}" -type f -exec cat {} + > /dev/null 2>&1 || true
+    done
+    t1=$(date +%s)
+    elapsed=$((t1 - t0))
+    log_success "Cliente '${s_id}' (${total_sz}) residente en RAM Page-Cache en ${elapsed}s."
 }
 
 cmd_download() {
@@ -871,15 +1046,16 @@ with open(sys.argv[1], "r", encoding="utf-8") as f:
 }
 
 usage() {
-    echo "Uso: $0 {list|doctor|download <args>|update [id|all] [--check]|setup <server_id>|run <server_id> [--lsfg] [--no-vkbasalt]|stop [server_id|all]}"
+    echo "Uso: $0 {list|doctor|prewarm [server_id]|download <args>|update [id|all] [--check]|setup <server_id>|run <server_id> [--lsfg] [--no-vkbasalt] [--reflex]|stop [server_id|all]}"
     echo ""
     echo "Comandos:"
     echo "  list                     Lista los servidores y el estado de clientes y prefijos"
     echo "  doctor                   Verifica hardware, controladores y dependencias de ejecución"
+    echo "  prewarm [server_id]      Precarga assets del cliente en RAM Page-Cache antes de lanzar"
     echo "  download <args>          Gestiona la descarga y extracción de clientes (download_clients.sh)"
     echo "  update [id|all] [--check] Sincroniza parches oficiales, espeja perfiles preservando QoL y re-parchea D3DDrv.dll"
     echo "  setup <server_id>        Aprovisiona de forma desatendida el prefijo Wine y aplica el fine-tuning"
-    echo "  run <server_id> [--lsfg] Lanza el juego con aceleración NVIDIA y DXVK (opcional: --lsfg [--lsfg-mult N] [--no-vkbasalt])"
+    echo "  run <server_id> [--lsfg] Lanza el juego con aceleración NVIDIA y DXVK (opcional: --lsfg [--lsfg-mult N] [--no-vkbasalt] [--reflex])"
     echo "  stop [server_id|all]     Detiene limpiamente las instancias de L2 y libera bloqueos dual-box"
     echo ""
 }
@@ -887,6 +1063,7 @@ usage() {
 case "${1:-}" in
     list)      cmd_list ;;
     doctor)    cmd_doctor ;;
+    prewarm)   shift; cmd_prewarm "$@" ;;
     download)  shift; cmd_download "$@" ;;
     update)    shift; cmd_update "$@" ;;
     setup)     shift; cmd_setup "$@" ;;

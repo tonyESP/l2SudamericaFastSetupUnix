@@ -25,7 +25,9 @@ Para permitir perfiles gráficos, QoL y pruebas de sandbox sin conflictos de con
 │   ├── provision_prefix.sh       <── Generador desatendido de Wineprefix (win32 / --wow64)
 │   ├── setup_runner.sh           <── Descarga e instala Kron4ek wine-11.22-staging-amd64
 │   ├── setup_dxvk.sh             <── Descarga y despliega DXVK v3.2.1 32-bit
-│   ├── setup_lsfg.sh             <── Instala lsfg-vk v1.0.0 implícito + runner WoW64 puro
+│   ├── setup_lsfg.sh             <── Instala lsfg-vk v1.0.0/v2.0.0 implícito + runner WoW64 puro
+│   ├── setup_scx.sh              <── Instala/activa sched_ext (scx_lavd / scx_bpfland, clang-20 + rustup)
+│   ├── setup_sys_tuning.sh       <── Perfil sysctl reversible (BBR/FQ/TCP/VM + split_lock_mitigate=0)
 │   ├── setup_vkbasalt.sh         <── Compila vkBasalt 64-bit parcheado + clona shaders + xdg32/xdg64
 │   ├── setup_mangohud.sh         <── Instala MangoHud v0.8.4 local (sin sudo) + manifiestos xdg
 │   ├── adapt_display.py          <── Ajusta Option.ini/dxvk.conf a resolución/Hz (--borderless en Deck)

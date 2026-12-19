@@ -183,6 +183,50 @@ class TestLsfgVkSupport(unittest.TestCase):
                 f"Missing 'MODERN_STACK_GUIDE.md' reference in {doc_name}",
             )
 
+    def test_setup_lsfg_supports_dual_version_v1_and_v2(self):
+        with open(SETUP_LSFG_SH, "r", encoding="utf-8") as f:
+            content = f.read()
+
+        for token in (
+            "--v2",
+            "--v1",
+            "builds.lsfg-vk.dev",
+            'LSFG_V2_VERSION="2.0.0"',
+            "tar.xz",
+            "tarfile",
+            "VERSION",
+            "lsfg-vk-cli",
+            "DISABLE_LSFGVK",
+        ):
+            self.assertIn(token, content, f"Missing '{token}' in scripts/setup_lsfg.sh")
+
+        help_res = subprocess.run([SETUP_LSFG_SH, "--help"], capture_output=True, text=True)
+        self.assertEqual(help_res.returncode, 0, help_res.stderr)
+        self.assertIn("--v2", help_res.stdout)
+        self.assertIn("--v1", help_res.stdout)
+
+    def test_l2_ctl_supports_lsfg_v2_conf_toml_and_preserves_v1(self):
+        with open(L2_CTL, "r", encoding="utf-8") as f:
+            content = f.read()
+
+        for token in (
+            "LSFGVK_CONFIG",
+            "LSFGVK_PROFILE",
+            "L2_LSFG_FP16",
+            "conf.toml",
+            "lsfg_vk/VERSION",
+            "LSFG_LEGACY=1",
+            "LSFG_EXPERIMENTAL_PRESENT_MODE:-fifo",
+        ):
+            self.assertIn(token, content, f"Missing '{token}' in scripts/l2_ctl.sh")
+
+        # Keep exact 3-layer prepend order intact
+        idx_mh = content.index('export XDG_DATA_DIRS="${L2_TOOLS_DIR}/mangohud/xdg')
+        idx_ls = content.index('export XDG_DATA_DIRS="${L2_TOOLS_DIR}/lsfg_vk/xdg')
+        idx_vb = content.index('export XDG_DATA_DIRS="${L2_TOOLS_DIR}/vkbasalt/xdg64')
+        self.assertLess(idx_mh, idx_ls)
+        self.assertLess(idx_ls, idx_vb)
+
 
 if __name__ == "__main__":
     unittest.main()

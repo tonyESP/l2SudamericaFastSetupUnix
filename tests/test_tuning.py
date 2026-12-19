@@ -67,7 +67,8 @@ class TestTuningTemplates(unittest.TestCase):
     def test_reproducible_profile_templates_exist(self):
         checks = {
             "vkBasalt.conf.template": [
-                "effects = smaa:tonemap:vibrance:curves:cas",
+                "effects = smaa:deband:tonemap:vibrance:curves:cas",
+                "debandAvgdiff = 2.4",
                 "casSharpness = 0.45",
             ],
             "dxvk.siege.conf.template": [
