@@ -10,7 +10,7 @@ Se mantienen 5 perfiles declarativos en [`config/servers.json`](../config/server
    - Base limpia de Interlude + sincronización oficial de `updater.ini`.
    - Parche [`tools/patches/D3DDrv.dll.noagp`](../tools/patches/D3DDrv.dll.noagp) cuando aplica sobre `system/D3DDrv.dll` para suprimir el modal bloqueante de AGP desactivado.
 2. **`l2suda-optimizado` (Perfil Diario — Remaster Extreme)**:
-   - DXVK `v3.2.1` 32-bit (`d3d9.dll`, `dxgi.dll`, GPL `Auto`, `numCompilerThreads = 4`, `maxFrameRate = 60`, `presentInterval = 0`, `maxFrameLatency = 1`, `d3d9.cachedWriteOnlyBuffers = True`, `allowFse = False`, `deviceLossOnFocusLoss = False`, `samplerAnisotropy = 16`, `samplerLodBias = -0.25`).
+   - DXVK `v3.2.1` 32-bit (`d3d9.dll`, `dxgi.dll`, GPL `Auto`, `numCompilerThreads = 4`, `maxFrameRate = 60`, `presentInterval = 0`, `maxFrameLatency = 1`, `allowFse = False`, `deviceLossOnFocusLoss = False`, `samplerAnisotropy = 16`, `samplerLodBias = -0.25`; sin `d3d9.cachedWriteOnlyBuffers = True`).
    - `vkBasalt` 32-bit en swapchain Vulkan (`effects = smaa:tonemap:vibrance:curves:cas`, `Gamma = 0.96`, `Exposure = 0.04`, `Vibrance = 0.34`, `Contrast = 0.32`, `casSharpness = 0.45`, toggle en vivo **`Home`**).
    - `Option.ini`: `Gamma=1.000000`, `PostProc=0`, `GPUAnimation=False`, `AntiAliasing=0`, `L2WaterEffect.EffectType=2`, `[ClippingRange]` ampliado (`Terrain=10`, `Actor=8`, `StaticMesh=8`, `StaticMeshLod=8`, `Pawn=6`).
    - Primario del updater oficial (`updater.primary: true`).

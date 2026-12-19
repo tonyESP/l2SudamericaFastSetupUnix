@@ -182,7 +182,7 @@ python3 -m unittest discover -s tests -p "test_*.py" -v
 ```
 
 ### Notas adicionales conocidas
-- **MangoHud `v0.8.4` en modo WoW64**: `scripts/l2_ctl.sh` antepone `tools/mangohud/xdg` a `XDG_DATA_DIRS` para que el `libMangoHud.so` `v0.8.4` local tenga precedencia sobre el paquete del sistema (`0.6.9.1`).
+- **MangoHud `v0.8.4` en modo WoW64 y orden obligatorio de `XDG_DATA_DIRS`**: `scripts/l2_ctl.sh` antepone `tools/mangohud/xdg` **antes** que `tools/lsfg_vk/xdg` para que `XDG_DATA_DIRS` quede como `lsfg_vk/xdg:mangohud/xdg:...`. Esto garantiza dos cosas: (1) el `libMangoHud.so` `v0.8.4` local tiene precedencia sobre el paquete del sistema (`0.6.9.1`), y (2) la cadena de capas Vulkan queda como `DXVK -> lsfg-vk -> MangoHud v0.8.4 -> ICD`, de modo que MangoHud mide los FPS generados (post-LSFG) y `lsfg-vk` no aplica flujo óptico sobre el HUD.
 - **`vkBasalt` 32-bit**: se omite automáticamente cuando `--lsfg` está activo (arquitectura 64 bits).
 - **Verificación del guard `DISABLE_LSFG=1`**:
   ```bash
