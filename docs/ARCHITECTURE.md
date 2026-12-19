@@ -16,7 +16,7 @@ Para permitir perfiles gráficos, QoL y pruebas de sandbox sin conflictos de con
 │   ├── downloads.json            <── Paridad 1:1 con servers.json (orígenes/mirrors)
 │   ├── dxvk*.conf.template       <── Plantillas DXVK v3.2.1 (diario y asedio)
 │   ├── Option*.ini.template      <── Plantillas UE2.5 (diario y asedio)
-│   └── vkBasalt.conf.template    <── Cadena de post-procesado 32-bit
+│   └── vkBasalt.conf.template    <── Cadena de post-procesado 32-bit y 64-bit WoW64
 │
 ├── scripts/
 │   ├── l2_ctl.sh                 <── CLI central (setup, run, stop, update, doctor)
@@ -26,7 +26,9 @@ Para permitir perfiles gráficos, QoL y pruebas de sandbox sin conflictos de con
 │   ├── setup_runner.sh           <── Descarga e instala Kron4ek wine-11.22-staging-amd64
 │   ├── setup_dxvk.sh             <── Descarga y despliega DXVK v3.2.1 32-bit
 │   ├── setup_lsfg.sh             <── Instala lsfg-vk v1.0.0 implícito + runner WoW64 puro
-│   ├── setup_vkbasalt.sh         <── Compila vkBasalt 64-bit parcheado + manifiestos implícitos xdg32/xdg64
+│   ├── setup_vkbasalt.sh         <── Compila vkBasalt 64-bit parcheado + clona shaders + xdg32/xdg64
+│   ├── setup_mangohud.sh         <── Instala MangoHud v0.8.4 local (sin sudo) + manifiestos xdg
+│   ├── adapt_display.py          <── Ajusta Option.ini/dxvk.conf a resolución/Hz (--borderless en Deck)
 │   ├── enable_ntsync_hwe.sh      <── Helper para kernel HWE >= 6.14 (/dev/ntsync)
 │   ├── l2_updater.py             <── Updater inteligente atómico y multi-perfil
 │   ├── l2_auth_proxy.py          <── Relay TCP con selectors (límite 64 conns, timeout)
@@ -38,6 +40,7 @@ Para permitir perfiles gráficos, QoL y pruebas de sandbox sin conflictos de con
 │   ├── dxvk_32/                  <── d3d9.dll y dxgi.dll (DXVK v3.2.1)
 │   ├── mangohud/xdg/             <── Capa implícita MangoHud v0.8.4 (prioridad sobre sistema)
 │   ├── lsfg_vk/xdg/              <── Capa implícita lsfg-vk v1.0.0 (gitignored)
+│   ├── patches/                  <── Parches de texto versionados (vkbasalt-lsfg-compat.patch)
 │   └── shims/                    <── l2_auth_redir.c (binarios .so locales, gitignored)
 │
 ├── prefixes/                     <── Prefijos Wine aislados (<id> y <id>-wow64)
@@ -52,8 +55,8 @@ El equipo cuenta con una arquitectura híbrida Intel TigerLake + NVIDIA T1200 La
 
 ```bash
 # Variables inyectadas automáticamente por scripts/env.sh:
+# (Solo se exportan en hosts NVIDIA o con L2_FORCE_NVIDIA=1; seguro en AMD RADV / Intel Mesa / SteamOS)
 export __NV_PRIME_RENDER_OFFLOAD=1
-export __GLX_VENDOR_LIBRARY_NAME=nvidia
 export __VK_LAYER_NV_optimus=NVIDIA_only
 export DXVK_LOG_LEVEL=error
 export DXVK_STATE_CACHE=1
