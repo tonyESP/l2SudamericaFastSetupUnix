@@ -78,7 +78,9 @@ if [[ "${MODE}" == "dry-run" ]]; then
 fi
 
 log_info "Instalando kernel HWE (linux-generic-hwe-24.04)..."
-sudo apt-get update
+if ! sudo apt-get update; then
+    log_warn "apt-get update reportó errores en algún repositorio de terceros (ej. clave GPG externa); continuando con los repos oficiales de Ubuntu..."
+fi
 sudo apt-get install -y linux-generic-hwe-24.04
 
 log_info "Configurando carga automática del módulo ntsync..."

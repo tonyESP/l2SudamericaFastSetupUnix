@@ -99,6 +99,10 @@ class TestL2CtlOrchestrator(unittest.TestCase):
         self.assertIn("linux-generic-hwe-24.04", res.stdout)
         self.assertIn("dkms status", res.stdout)
 
+        with open(script_path, "r", encoding="utf-8") as f:
+            script_content = f.read()
+        self.assertIn("if ! sudo apt-get update; then", script_content)
+
 
 if __name__ == "__main__":
     unittest.main()
