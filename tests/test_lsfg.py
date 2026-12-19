@@ -6,6 +6,7 @@ Unit and integration tests for opt-in lsfg-vk Frame Generation support.
 import json
 import os
 import subprocess
+import tempfile
 import unittest
 
 PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
@@ -63,6 +64,27 @@ class TestLsfgVkSupport(unittest.TestCase):
         file_res = subprocess.run(["file", lib_path], capture_output=True, text=True)
         self.assertEqual(file_res.returncode, 0)
         self.assertIn("ELF 64-bit", file_res.stdout)
+
+    def test_setup_lsfg_discovers_dll_from_steam_libraryfolders_vdf(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            fake_home = os.path.join(tmp, "home")
+            steamapps = os.path.join(fake_home, ".local", "share", "Steam", "steamapps")
+            ext_lib = os.path.join(tmp, "Custom SteamLib")
+            dll_dir = os.path.join(ext_lib, "steamapps", "common", "Lossless Scaling")
+            dll_path = os.path.join(dll_dir, "Lossless.dll")
+            os.makedirs(steamapps, exist_ok=True)
+            os.makedirs(dll_dir, exist_ok=True)
+            with open(dll_path, "wb") as f:
+                f.write(b"MZ")
+            with open(os.path.join(steamapps, "libraryfolders.vdf"), "w", encoding="utf-8") as f:
+                f.write(f'"libraryfolders"\n{{\n\t"0"\n\t{{\n\t\t"path"\t\t"{ext_lib}"\n\t}}\n}}\n')
+
+            env = os.environ.copy()
+            env["HOME"] = fake_home
+            env["LSFG_DLL_PATH"] = ""
+            res = subprocess.run([SETUP_LSFG_SH, "--check"], env=env, capture_output=True, text=True)
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertIn(f"Lossless.dll detectada: {dll_path}", res.stdout)
 
 
 if __name__ == "__main__":
