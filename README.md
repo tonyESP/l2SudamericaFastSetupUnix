@@ -58,7 +58,7 @@ Le permitirá inyectar en 1 click el perfil Remaster Diario o el perfil Asedios 
 |---|---|---|
 | `l2sudamerica-interlude` | Fallback seguro / compatibilidad | WineD3D clásico (sin DXVK ni vkBasalt). Espejado en `update`. |
 | `l2suda-optimizado` | **Juego diario ("Bonito")** | DXVK `v3.2.1` (`AF 16x`, `LOD -0.25`) + `vkBasalt` (`smaa:tonemap:vibrance:curves:cas`) + `Pawn=6.0`, `StaticMesh=8.0`. Primario de `update`. |
-| `l2suda-optimizado-plus` | **Juego diario + QoL Ético** | DXVK `v3.2.1` + `preserve_files` (mapas de Catacumbas/Necrópolis en `L2Font-e.utx` y mejoras de visibilidad). Ideal para `--lsfg`. Espejado en `update`. |
+| `l2suda-optimizado-plus` | **Juego diario + QoL Ético** | DXVK `v3.2.1` + `vkBasalt` (32/64-bit) + `preserve_files` (mapas de Catacumbas/Necrópolis en `L2Font-e.utx` y mejoras de visibilidad). Ideal para `--lsfg`. Espejado en `update`. |
 | `l2suda-asedio` | **Asedios y Mass PvP (0 bajones)** | DXVK puro (`vkbasalt=false`, `AF 4x`, `LOD 0.0`) + CPU baja carga (`Pawn=3.0`, `SkipAnim=1`, `ModelDetail=1`, sin sombras de PJ/hierba/agua/música `.ogg`/números de cura). Espejado en `update`. |
 | `l2suda-clan-mod` | Laboratorio / Sandbox aislado | Interfaz custom aislada (`mirror_with_primary: false`, solo se actualiza con `update l2suda-clan-mod`). |
 
@@ -72,7 +72,7 @@ Todos los perfiles arrancan con **lanzador blindado** (`scripts/l2_ctl.sh`): ant
 - **DXVK `v3.2.1` (`config/dxvk.conf.template` / `dxvk.siege.conf.template`)**: `d3d9.maxFrameRate = 60`, `presentInterval = 0`, `maxFrameLatency = 1`, `allowFse = False`, `deviceLossOnFocusLoss = False`, `enableGraphicsPipelineLibrary = Auto` y `numCompilerThreads = 4`. Sin `openvr_api_dxvk.dll`, claves obsoletas ni `d3d9.cachedWriteOnlyBuffers = True`.
 - **Sincronización NT nativa (`NTSYNC`)**: `scripts/l2_ctl.sh` detecta `/dev/ntsync` (kernel `>= 6.14`, activable en Ubuntu/Mint vía `./scripts/enable_ntsync_hwe.sh`) y hace `unset WINEESYNC WINEFSYNC` para usar el driver nativo de `wine-11.22-staging`.
 - **Frame Generation opt-in (`--lsfg`)**: `lsfg-vk` `v1.0.0` cargado como **capa implícita** vía `XDG_DATA_DIRS` sobre el runner puro **`wine-11.22-staging-amd64-wow64`** (`prefixes/<perfil>-wow64`), con `LSFG_EXPERIMENTAL_PRESENT_MODE=fifo` por defecto para eliminar *judder* en paneles 60 Hz X11. Guía completa: [`docs/MODERN_STACK_GUIDE.md`](docs/MODERN_STACK_GUIDE.md).
-- **vkBasalt (`config/vkBasalt.conf.template`)**: cadena `smaa:tonemap:vibrance:curves:cas` (sin `deband` ni `FakeHDR` para no crear trama sobre texturas DXT de 2006), con `Gamma = 0.96`, `Exposure = 0.04`, `Vibrance = 0.34`, `Contrast = 0.32`, `casSharpness = 0.45` (tecla **`Home`** para activar/desactivar en vivo). Se omite automáticamente en modo `--lsfg` (64-bit).
+- **vkBasalt (`config/vkBasalt.conf.template`, 32-bit y 64-bit WoW64)**: cadena `smaa:tonemap:vibrance:curves:cas` (sin `deband` ni `FakeHDR` para no crear trama sobre texturas DXT de 2006), con `Gamma = 0.96`, `Exposure = 0.04`, `Vibrance = 0.34`, `Contrast = 0.32`, `casSharpness = 0.45` (tecla **`Home`** para activar/desactivar en vivo o **`--no-vkbasalt`** al lanzar). `./scripts/setup_vkbasalt.sh` compila la versión 64-bit parcheada (`tools/patches/vkbasalt-lsfg-compat.patch`) para encadenarse antes de `lsfg-vk` en modo `--lsfg` (`vkbasalt/xdg64:lsfg_vk/xdg:mangohud/xdg:...`).
 - **MangoHud**: `fps,fps_metrics=0.01,frametime,frame_timing=1,cpu_stats,gpu_stats` (tecla **`Shift_R+F12`**).
 
 ### B. Ergonomía Dual-Box (2 cuentas simultáneas en ventana)
@@ -153,7 +153,8 @@ for f in config/l2suda-*.desktop; do sed "s|/mnt/disk4u/L2|$(pwd)|g" "$f" > ~/.l
 ./scripts/setup_dxvk.sh --force          # Actualiza DXVK a v3.2.1 (sin openvr_api_dxvk.dll)
 ./scripts/enable_ntsync_hwe.sh --apply   # Kernel HWE >= 6.14 en Ubuntu 24.04 / Mint 22.x (requiere reinicio)
 ./scripts/setup_lsfg.sh                  # Instala lsfg-vk v1.0.0 implícito + Wine 11.22 WoW64 puro
-./scripts/l2_ctl.sh run l2suda-optimizado-plus --lsfg   # Frame Gen x2 con pacing fifo por defecto
+./scripts/setup_vkbasalt.sh              # Compila vkBasalt 64-bit compatible con lsfg-vk + manifiestos implícitos
+./scripts/l2_ctl.sh run l2suda-optimizado-plus --lsfg   # Remaster (vkBasalt 64-bit) + Frame Gen x2 (fifo)
 
 # Detener limpiamente instancias y liberar bloqueos dual-box en caso de cuelgue
 ./scripts/l2_ctl.sh stop all

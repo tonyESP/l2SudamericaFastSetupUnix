@@ -82,7 +82,7 @@
         "drop": "x7",
         "spoil": "x7"
       },
-      "style": "Hispano LATAM: Interface 3.0 Oficial + Mapas Catacumbas + Heal Limpio + DXVK",
+      "style": "Hispano LATAM: Interface 3.0 Oficial + Mapas Catacumbas + Heal Limpio + DXVK + vkBasalt Remaster",
       "website": "https://l2sudamerica.com",
       "anticheat": "Win32 Estándar (QoL Ético — archivos UI/mapa preservados)",
       "linux_status": "Verified / Excellent",
@@ -92,7 +92,7 @@
       "runner": "wine-11.22-staging-amd64",
       "dxvk": true,
       "mangohud": true,
-      "vkbasalt": false,
+      "vkbasalt": true,
       "gamemode": true,
       "cpu_pinning": true,
       "tcp_nodelay": true,

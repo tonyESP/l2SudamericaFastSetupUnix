@@ -182,8 +182,8 @@ python3 -m unittest discover -s tests -p "test_*.py" -v
 ```
 
 ### Notas adicionales conocidas
-- **MangoHud `v0.8.4` en modo WoW64 y orden obligatorio de `XDG_DATA_DIRS`**: `scripts/l2_ctl.sh` antepone `tools/mangohud/xdg` **antes** que `tools/lsfg_vk/xdg` para que `XDG_DATA_DIRS` quede como `lsfg_vk/xdg:mangohud/xdg:...`. Esto garantiza dos cosas: (1) el `libMangoHud.so` `v0.8.4` local tiene precedencia sobre el paquete del sistema (`0.6.9.1`), y (2) la cadena de capas Vulkan queda como `DXVK -> lsfg-vk -> MangoHud v0.8.4 -> ICD`, de modo que MangoHud mide los FPS generados (post-LSFG) y `lsfg-vk` no aplica flujo óptico sobre el HUD.
-- **`vkBasalt` 32-bit**: se omite automáticamente cuando `--lsfg` está activo (arquitectura 64 bits).
+- **MangoHud `v0.8.4` + `vkBasalt` 64-bit + orden obligatorio de 3 capas implícitas en `XDG_DATA_DIRS`**: `scripts/l2_ctl.sh` antepone `tools/mangohud/xdg`, luego `tools/lsfg_vk/xdg` y finalmente `tools/vkbasalt/xdg64` (en `--lsfg`) o `tools/vkbasalt/xdg32` (en 32-bit), dejando `XDG_DATA_DIRS="vkbasalt/xdg64:lsfg_vk/xdg:mangohud/xdg:..."`. Esto garantiza la cadena exacta `DXVK -> vkBasalt 64-bit -> lsfg-vk -> MangoHud v0.8.4 -> ICD`: `vkBasalt` procesa solo los frames reales (no los interpolados), MangoHud mide los FPS generados (post-LSFG) y desplaza al paquete del sistema (`0.6.9.1`).
+- **`vkBasalt` 64-bit compatible con `lsfg-vk`**: `./scripts/setup_vkbasalt.sh` compila `vkBasalt v0.3.2.10` en 64 bits con [`tools/patches/vkbasalt-lsfg-compat.patch`](../tools/patches/vkbasalt-lsfg-compat.patch) (omite `VK_KHR_swapchain_mutable_format` en dispositivos compute-only sin `VK_KHR_swapchain`, respeta `VkPhysicalDeviceFeatures2` y cambia `imageUsage =` a `|=`). Se puede desactivar en caliente con **`Home`** o en lanzamiento con **`--no-vkbasalt`** / `L2_VKBASALT=0`.
 - **Verificación del guard `DISABLE_LSFG=1`**:
   ```bash
   DISABLE_LSFG=1 XDG_DATA_DIRS="$PWD/tools/lsfg_vk/xdg:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}" \

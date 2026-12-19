@@ -26,6 +26,7 @@ Para permitir perfiles gráficos, QoL y pruebas de sandbox sin conflictos de con
 │   ├── setup_runner.sh           <── Descarga e instala Kron4ek wine-11.22-staging-amd64
 │   ├── setup_dxvk.sh             <── Descarga y despliega DXVK v3.2.1 32-bit
 │   ├── setup_lsfg.sh             <── Instala lsfg-vk v1.0.0 implícito + runner WoW64 puro
+│   ├── setup_vkbasalt.sh         <── Compila vkBasalt 64-bit parcheado + manifiestos implícitos xdg32/xdg64
 │   ├── enable_ntsync_hwe.sh      <── Helper para kernel HWE >= 6.14 (/dev/ntsync)
 │   ├── l2_updater.py             <── Updater inteligente atómico y multi-perfil
 │   ├── l2_auth_proxy.py          <── Relay TCP con selectors (límite 64 conns, timeout)
@@ -61,7 +62,7 @@ export DXVK_STATE_CACHE_PATH=/mnt/disk4u/L2/tools/dxvk_cache
 
 1. **DirectX 9**: El ejecutable original `L2.exe` emite llamadas Direct3D 9.
 2. **DXVK `v3.2.1`**: Intercepta `d3d9.dll` y compila shaders y estados a Vulkan (`Graphics Pipeline Library`).
-3. **Capas implícitas (`XDG_DATA_DIRS`)**: el orden obligatorio es `lsfg_vk/xdg:mangohud/xdg:...` (`DXVK -> lsfg-vk -> MangoHud v0.8.4 -> ICD`), anteponiendo `tools/mangohud/xdg` antes que `tools/lsfg_vk/xdg` en `scripts/l2_ctl.sh` para medir FPS post-LSFG, evitar interpolación del HUD y mantener precedencia sobre el MangoHud `0.6.9.1` del sistema (nunca usar `VK_INSTANCE_LAYERS` con `lsfg-vk`).
+3. **Capas implícitas (`XDG_DATA_DIRS`)**: el orden obligatorio es `vkbasalt/xdg64:lsfg_vk/xdg:mangohud/xdg:...` (`DXVK -> vkBasalt 64-bit -> lsfg-vk -> MangoHud v0.8.4 -> ICD`), anteponiendo `mangohud/xdg`, luego `lsfg_vk/xdg` y por último `vkbasalt/xdg64` (o `vkbasalt/xdg32` en 32-bit) en `scripts/l2_ctl.sh`. `vkBasalt` usa `tools/patches/vkbasalt-lsfg-compat.patch` para no romper el dispositivo compute-only de `lsfg-vk` (toggle en vivo con `Home` o `--no-vkbasalt`).
 4. **Sincronización NT**: `l2_ctl.sh` usa `/dev/ntsync` nativo cuando está disponible (desactivando `WINEESYNC`/`WINEFSYNC`).
 
 ---

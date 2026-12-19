@@ -93,6 +93,7 @@ Si eres un modelo de IA (Antigravity, Cursor, Claude Code, Windsurf, Copilot, et
    - Cuando `/dev/ntsync` está disponible, `l2_ctl.sh` ejecuta `unset WINEESYNC WINEFSYNC` para usar el driver nativo del kernel en `wine-11.22-staging`.
    - `lsfg-vk` (64-bit) **exige** el runner puro `wine-11.22-staging-amd64-wow64` (sin `i386-unix/wine`) y prefijos aislados `prefixes/<id>-wow64` (`#arch=win64`); los prefijos `win32` descartan en silencio `liblsfg-vk.so`.
    - `lsfg-vk` **debe** cargarse como capa Vulkan **implícita** vía `XDG_DATA_DIRS` (`tools/lsfg_vk/xdg/vulkan/implicit_layer.d/`), **nunca** vía `VK_INSTANCE_LAYERS`, porque el cargador Vulkan ignora `DISABLE_LSFG=1` en capas explícitas y provoca recursión fatal (`0xc0000005` en `vkQueuePresentKHR`).
+   - Orden obligatorio de las 3 capas implícitas en `XDG_DATA_DIRS`: `vkbasalt/xdg64:lsfg_vk/xdg:mangohud/xdg:...` (`DXVK -> vkBasalt 64-bit -> lsfg-vk -> MangoHud v0.8.4 -> ICD`). `vkBasalt` 64-bit se compila vía `./scripts/setup_vkbasalt.sh` con `tools/patches/vkbasalt-lsfg-compat.patch` (toggle `Home` / flag `--no-vkbasalt`).
    - `LSFG_EXPERIMENTAL_PRESENT_MODE` usa `fifo` por defecto para estabilizar el *frame pacing* en paneles 60 Hz X11.
 4. **Higiene Git y Secretos**:
    - **NUNCA** commitear carpetas `clients/*`, `prefixes/*`, `downloads/*`, `tools/lsfg_vk/`, `.env`, ni archivos `.zip`, `.rar`, `.7z`, `.iso`, `.log`.
@@ -102,8 +103,8 @@ Si eres un modelo de IA (Antigravity, Cursor, Claude Code, Windsurf, Copilot, et
 
 ## 4. MATRIZ DE SERVIDORES Y PERFILES (`config/servers.json`)
 
-- `l2suda-optimizado`: Perfil diario con DXVK (`d3d9.maxFrameRate=60`, `latencySleep=True`, `AF 16x`, `LOD -0.25`), vkBasalt (`SMAA+Tonemap+Vibrance+Curves+CAS`), y rango de visión expandido (`Pawn=6.0`, `StaticMesh=8.0`). Primario de actualización (`updater.primary: true`).
-- `l2suda-optimizado-plus`: Perfil diario con QoL ético (mapas de Catacumbas/Necrópolis en `L2Font-e.utx` y mejoras de visibilidad). Se espeja automáticamente en `update` preservando `preserve_files`.
+- `l2suda-optimizado`: Perfil diario con DXVK (`d3d9.maxFrameRate=60`, `AF 16x`, `LOD -0.25`), vkBasalt (`SMAA+Tonemap+Vibrance+Curves+CAS`), y rango de visión expandido (`Pawn=6.0`, `StaticMesh=8.0`). Primario de actualización (`updater.primary: true`).
+- `l2suda-optimizado-plus`: Perfil diario con QoL ético (mapas de Catacumbas/Necrópolis en `L2Font-e.utx` y mejoras de visibilidad) + `vkBasalt` 32/64-bit (pre-LSFG en `--lsfg`). Se espeja automáticamente en `update` preservando `preserve_files`.
 - `l2suda-asedio`: Perfil Ultra-FPS para Mass PvP sin vkBasalt, sombras ni post-procesado (`Pawn=3.0`, `SkipAnim=1`, `ModelDetail=1`). Espejado automáticamente en `update`.
 - `l2sudamerica-interlude`: Perfil fallback bajo WineD3D clásico sin Vulkan. Espejado automáticamente en `update`.
 - `l2suda-clan-mod`: Laboratorio sandbox aislado (`mirror_with_primary: false`, solo se actualiza si se invoca explícitamente `./scripts/l2_ctl.sh update l2suda-clan-mod`).

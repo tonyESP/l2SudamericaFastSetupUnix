@@ -1,0 +1,88 @@
+--- a/src/basalt.cpp
++++ b/src/basalt.cpp
+@@ -186,6 +186,38 @@
+ 
+         PFN_vkCreateDevice createFunc = (PFN_vkCreateDevice) gipa(VK_NULL_HANDLE, "vkCreateDevice");
+ 
++        bool hasSwapchain = false;
++        for (uint32_t i = 0; i < pCreateInfo->enabledExtensionCount; i++)
++        {
++            if (std::strcmp(pCreateInfo->ppEnabledExtensionNames[i], "VK_KHR_swapchain") == 0)
++            {
++                hasSwapchain = true;
++                break;
++            }
++        }
++
++        if (!hasSwapchain)
++        {
++            VkResult ret = createFunc(physicalDevice, pCreateInfo, pAllocator, pDevice);
++            if (ret != VK_SUCCESS)
++                return ret;
++
++            std::shared_ptr<LogicalDevice> pLogicalDevice(new LogicalDevice());
++            pLogicalDevice->vki                   = instanceDispatchMap[GetKey(physicalDevice)];
++            pLogicalDevice->device                = *pDevice;
++            pLogicalDevice->physicalDevice        = physicalDevice;
++            pLogicalDevice->instance              = instanceMap[GetKey(physicalDevice)];
++            pLogicalDevice->queue                 = VK_NULL_HANDLE;
++            pLogicalDevice->queueFamilyIndex      = 0;
++            pLogicalDevice->commandPool           = VK_NULL_HANDLE;
++            pLogicalDevice->supportsMutableFormat = false;
++
++            fillDispatchTableDevice(*pDevice, gdpa, &pLogicalDevice->vkd);
++            deviceMap[GetKey(*pDevice)] = pLogicalDevice;
++
++            return VK_SUCCESS;
++        }
++
+         // check and activate extentions
+         uint32_t extensionCount = 0;
+ 
+@@ -229,13 +261,29 @@
+         modifiedCreateInfo.enabledExtensionCount   = enabledExtensionNames.size();
+ 
+         // Active needed Features
++        VkPhysicalDeviceFeatures2* pFeatures2 = nullptr;
++        for (const VkBaseInStructure* pNext = (const VkBaseInStructure*) modifiedCreateInfo.pNext; pNext != nullptr; pNext = pNext->pNext)
++        {
++            if (pNext->sType == VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2)
++            {
++                pFeatures2 = (VkPhysicalDeviceFeatures2*) pNext;
++                break;
++            }
++        }
+         VkPhysicalDeviceFeatures deviceFeatures = {};
+-        if (modifiedCreateInfo.pEnabledFeatures)
+-        {
+-            deviceFeatures = *(modifiedCreateInfo.pEnabledFeatures);
+-        }
+-        deviceFeatures.shaderImageGatherExtended = VK_TRUE;
+-        modifiedCreateInfo.pEnabledFeatures      = &deviceFeatures;
++        if (pFeatures2 && modifiedCreateInfo.pEnabledFeatures == nullptr)
++        {
++            pFeatures2->features.shaderImageGatherExtended = VK_TRUE;
++        }
++        else
++        {
++            if (modifiedCreateInfo.pEnabledFeatures)
++            {
++                deviceFeatures = *(modifiedCreateInfo.pEnabledFeatures);
++            }
++            deviceFeatures.shaderImageGatherExtended = VK_TRUE;
++            modifiedCreateInfo.pEnabledFeatures      = &deviceFeatures;
++        }
+ 
+         VkResult ret = createFunc(physicalDevice, &modifiedCreateInfo, pAllocator, pDevice);
+ 
+@@ -337,8 +385,8 @@
+         VkImageFormatListCreateInfoKHR imageFormatListCreateInfo;
+         if (pLogicalDevice->supportsMutableFormat)
+         {
+-            modifiedCreateInfo.imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT
+-                                            | VK_IMAGE_USAGE_SAMPLED_BIT; // we want to use the swapchain images as output of the graphics pipeline
++            modifiedCreateInfo.imageUsage |= VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT
++                                             | VK_IMAGE_USAGE_SAMPLED_BIT; // we want to use the swapchain images as output of the graphics pipeline
+             modifiedCreateInfo.flags |= VK_SWAPCHAIN_CREATE_MUTABLE_FORMAT_BIT_KHR;
+             // TODO what if the application already uses multiple formats for the swapchain?
+ 
