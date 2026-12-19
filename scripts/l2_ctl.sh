@@ -273,11 +273,11 @@ print("1" if srv.get("lsfg") else "0")
     local lsfg_lossless_dll=""
     if [[ "${opt_lsfg}" == "1" || "${cli_lsfg}" == "1" || "${L2_LSFG:-0}" == "1" ]]; then
         local lsfg_so="${L2_TOOLS_DIR}/lsfg_vk/lib/liblsfg-vk.so"
-        local lsfg_layer_dir="${L2_TOOLS_DIR}/lsfg_vk/layer.d"
+        local lsfg_manifest="${L2_TOOLS_DIR}/lsfg_vk/xdg/vulkan/implicit_layer.d/VkLayer_LS_frame_generation.json"
         local wow64_runner="${L2_RUNNERS_DIR}/wine-11.22-staging-amd64-wow64/bin/wine"
         if [[ "${opt_dxvk}" != "1" ]]; then
             log_warn "Frame Generation (lsfg-vk) requiere backend DXVK; se omite en este perfil."
-        elif [[ ! -f "${lsfg_so}" || ! -f "${lsfg_layer_dir}/VkLayer_LS_frame_generation.json" ]]; then
+        elif [[ ! -f "${lsfg_so}" || ! -f "${lsfg_manifest}" ]]; then
             log_warn "Frame Generation solicitado pero falta lsfg-vk (ejecuta ./scripts/setup_lsfg.sh); continuando sin LSFG."
         elif [[ ! -x "${wow64_runner}" ]]; then
             log_warn "Frame Generation solicitado pero falta runner WoW64 wine-11.22-staging-amd64-wow64 (ejecuta ./scripts/setup_lsfg.sh); continuando sin LSFG."
@@ -583,15 +583,13 @@ print("1" if srv.get("lsfg") else "0")
     fi
 
     if [[ "${use_lsfg}" == "1" ]]; then
-        local lsfg_layer_dir="${L2_TOOLS_DIR}/lsfg_vk/layer.d"
-        export VK_ADD_LAYER_PATH="${lsfg_layer_dir}${VK_ADD_LAYER_PATH:+:${VK_ADD_LAYER_PATH}}"
-        export VK_INSTANCE_LAYERS="VK_LAYER_LS_frame_generation${VK_INSTANCE_LAYERS:+:${VK_INSTANCE_LAYERS}}"
+        export XDG_DATA_DIRS="${L2_TOOLS_DIR}/lsfg_vk/xdg:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
         export LSFG_LEGACY=1
         export LSFG_DLL_PATH="${lsfg_lossless_dll}"
         export LSFG_MULTIPLIER="${cli_lsfg_mult:-${LSFG_MULTIPLIER:-2}}"
         export LSFG_FLOW_SCALE="${LSFG_FLOW_SCALE:-0.85}"
         export LSFG_PERFORMANCE_MODE="${LSFG_PERFORMANCE_MODE:-1}"
-        log_info "Frame Generation (lsfg-vk x${LSFG_MULTIPLIER} vía Wine 11.22 WoW64 64-bit, flow=${LSFG_FLOW_SCALE}, perf=${LSFG_PERFORMANCE_MODE}) activo."
+        log_info "Frame Generation (lsfg-vk x${LSFG_MULTIPLIER} vía capa implícita WoW64 64-bit, flow=${LSFG_FLOW_SCALE}, perf=${LSFG_PERFORMANCE_MODE}) activo."
     fi
 
     if [[ "${opt_mangohud}" == "1" ]]; then

@@ -15,7 +15,7 @@ DEST_ARCHIVE="${L2_DOWNLOADS_DIR}/lsfg-vk-${LSFG_VERSION}-noui.zip"
 LSFG_DIR="${L2_TOOLS_DIR}/lsfg_vk"
 LSFG_LIB_DIR="${LSFG_DIR}/lib"
 LSFG_LIB="${LSFG_LIB_DIR}/liblsfg-vk.so"
-LSFG_LAYER_DIR="${LSFG_DIR}/layer.d"
+LSFG_LAYER_DIR="${LSFG_DIR}/xdg/vulkan/implicit_layer.d"
 LSFG_LAYER_JSON="${LSFG_LAYER_DIR}/VkLayer_LS_frame_generation.json"
 WOW64_RUNNER_NAME="wine-11.22-staging-amd64-wow64"
 WOW64_ARCHIVE="${WOW64_RUNNER_NAME}.tar.xz"
@@ -150,6 +150,7 @@ with zipfile.ZipFile(sys.argv[1], "r") as zf:
 
     cp -f "${FOUND_SO}" "${LSFG_LIB}"
     chmod 755 "${LSFG_LIB}"
+    rm -rf "${LSFG_DIR}/layer.d"
 
     cat > "${LSFG_LAYER_JSON}" <<EOF
 {

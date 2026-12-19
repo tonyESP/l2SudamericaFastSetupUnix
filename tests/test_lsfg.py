@@ -13,7 +13,13 @@ PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 SETUP_LSFG_SH = os.path.join(PROJECT_ROOT, "scripts", "setup_lsfg.sh")
 L2_CTL = os.path.join(PROJECT_ROOT, "scripts", "l2_ctl.sh")
 LSFG_LAYER_JSON = os.path.join(
-    PROJECT_ROOT, "tools", "lsfg_vk", "layer.d", "VkLayer_LS_frame_generation.json"
+    PROJECT_ROOT,
+    "tools",
+    "lsfg_vk",
+    "xdg",
+    "vulkan",
+    "implicit_layer.d",
+    "VkLayer_LS_frame_generation.json",
 )
 
 
@@ -37,7 +43,8 @@ class TestLsfgVkSupport(unittest.TestCase):
         for token in (
             "--lsfg",
             "L2_LSFG",
-            "VK_LAYER_LS_frame_generation",
+            "XDG_DATA_DIRS",
+            "lsfg_vk/xdg",
             "LSFG_LEGACY=1",
             "LSFG_DLL_PATH",
             "LSFG_MULTIPLIER",
@@ -45,6 +52,9 @@ class TestLsfgVkSupport(unittest.TestCase):
             "LSFG_PERFORMANCE_MODE",
         ):
             self.assertIn(token, content, f"Missing '{token}' in scripts/l2_ctl.sh")
+
+        # Must NOT force lsfg-vk via VK_INSTANCE_LAYERS (breaks DISABLE_LSFG=1 recursion guard)
+        self.assertNotIn('VK_INSTANCE_LAYERS="VK_LAYER_LS_frame_generation', content)
 
         usage = subprocess.run([L2_CTL], capture_output=True, text=True)
         self.assertIn("run <server_id> [--lsfg]", usage.stdout)
@@ -58,6 +68,7 @@ class TestLsfgVkSupport(unittest.TestCase):
 
         layer = data["layer"]
         self.assertEqual(layer["name"], "VK_LAYER_LS_frame_generation")
+        self.assertEqual(layer["disable_environment"], {"DISABLE_LSFG": "1"})
         lib_path = layer["library_path"]
         self.assertTrue(os.path.isfile(lib_path), f"Missing library_path: {lib_path}")
 
