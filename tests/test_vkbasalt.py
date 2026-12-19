@@ -48,6 +48,9 @@ class TestVkBasalt64AndLayerChain(unittest.TestCase):
         self.assertIn("VK_KHR_swapchain", patch_txt)
         self.assertIn("VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2", patch_txt)
         self.assertIn("modifiedCreateInfo.imageUsage |=", patch_txt)
+        self.assertIn("std::recursive_mutex", patch_txt)
+        self.assertIn("lock.unlock()", patch_txt)
+        self.assertIn("*new std::recursive_mutex()", patch_txt)
 
     def test_l2_ctl_supports_no_vkbasalt_and_three_layer_implicit_order(self):
         with open(L2_CTL, "r", encoding="utf-8") as f:

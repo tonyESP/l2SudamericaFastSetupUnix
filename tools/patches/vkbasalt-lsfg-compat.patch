@@ -1,6 +1,64 @@
 --- a/src/basalt.cpp
 +++ b/src/basalt.cpp
-@@ -186,6 +186,38 @@
+@@ -54,17 +54,19 @@
+     Logger Logger::s_instance;
+ 
+     // layer book-keeping information, to store dispatch tables by key
+-    std::unordered_map<void*, InstanceDispatch>                           instanceDispatchMap;
+-    std::unordered_map<void*, VkInstance>                                 instanceMap;
+-    std::unordered_map<void*, uint32_t>                                   instanceVersionMap;
+-    std::unordered_map<void*, std::shared_ptr<LogicalDevice>>             deviceMap;
+-    std::unordered_map<VkSwapchainKHR, std::shared_ptr<LogicalSwapchain>> swapchainMap;
+-
+-    std::mutex globalLock;
++    // Heap-allocated immortal references prevent cross-.so static-destruction-order crashes
++    // when LSFG::Vulkan::~Vulkan() tears down its internal compute device during exit().
++    auto& instanceDispatchMap = *new std::unordered_map<void*, InstanceDispatch>();
++    auto& instanceMap         = *new std::unordered_map<void*, VkInstance>();
++    auto& instanceVersionMap  = *new std::unordered_map<void*, uint32_t>();
++    auto& deviceMap           = *new std::unordered_map<void*, std::shared_ptr<LogicalDevice>>();
++    auto& swapchainMap        = *new std::unordered_map<VkSwapchainKHR, std::shared_ptr<LogicalSwapchain>>();
++
++    std::recursive_mutex& globalLock = *new std::recursive_mutex();
+ #ifdef _GCC_
+-    using scoped_lock __attribute__((unused)) = std::lock_guard<std::mutex>;
++    using scoped_lock __attribute__((unused)) = std::lock_guard<std::recursive_mutex>;
+ #else
+-    using scoped_lock = std::lock_guard<std::mutex>;
++    using scoped_lock = std::lock_guard<std::recursive_mutex>;
+ #endif
+ 
+     template<typename DispatchableType>
+@@ -144,17 +146,22 @@
+         if (!instance)
+             return;
+ 
+-        scoped_lock l(globalLock);
++        std::unique_lock<std::recursive_mutex> lock(globalLock);
+ 
+         Logger::trace("vkDestroyInstance");
+ 
+-        InstanceDispatch dispatchTable = instanceDispatchMap[GetKey(instance)];
+-
+-        dispatchTable.DestroyInstance(instance, pAllocator);
+-
+-        instanceDispatchMap.erase(GetKey(instance));
++        auto it = instanceDispatchMap.find(GetKey(instance));
++        if (it == instanceDispatchMap.end())
++            return;
++
++        InstanceDispatch dispatchTable = it->second;
++
++        instanceDispatchMap.erase(it);
+         instanceMap.erase(GetKey(instance));
+         instanceVersionMap.erase(GetKey(instance));
++
++        lock.unlock();
++        dispatchTable.DestroyInstance(instance, pAllocator);
+     }
+ 
+     VkResult VKAPI_CALL vkBasalt_CreateDevice(VkPhysicalDevice             physicalDevice,
+@@ -186,6 +193,38 @@
  
          PFN_vkCreateDevice createFunc = (PFN_vkCreateDevice) gipa(VK_NULL_HANDLE, "vkCreateDevice");
  
@@ -39,7 +97,7 @@
          // check and activate extentions
          uint32_t extensionCount = 0;
  
-@@ -229,13 +261,29 @@
+@@ -229,13 +268,29 @@
          modifiedCreateInfo.enabledExtensionCount   = enabledExtensionNames.size();
  
          // Active needed Features
@@ -75,7 +133,51 @@
  
          VkResult ret = createFunc(physicalDevice, &modifiedCreateInfo, pAllocator, pDevice);
  
-@@ -337,8 +385,8 @@
+@@ -297,20 +352,25 @@
+         if (!device)
+             return;
+ 
+-        scoped_lock l(globalLock);
++        std::unique_lock<std::recursive_mutex> lock(globalLock);
+ 
+         Logger::trace("vkDestroyDevice");
+ 
+-        LogicalDevice* pLogicalDevice = deviceMap[GetKey(device)].get();
++        auto it = deviceMap.find(GetKey(device));
++        if (it == deviceMap.end() || !it->second)
++            return;
++
++        std::shared_ptr<LogicalDevice> pLogicalDevice = it->second;
+         if (pLogicalDevice->commandPool != VK_NULL_HANDLE)
+         {
+             Logger::debug("DestroyCommandPool");
+             pLogicalDevice->vkd.DestroyCommandPool(device, pLogicalDevice->commandPool, pAllocator);
+         }
+ 
++        deviceMap.erase(it);
++
++        lock.unlock();
+         pLogicalDevice->vkd.DestroyDevice(device, pAllocator);
+-
+-        deviceMap.erase(GetKey(device));
+     }
+ 
+     VKAPI_ATTR VkResult VKAPI_CALL vkBasalt_CreateSwapchainKHR(VkDevice                        device,
+@@ -318,11 +378,11 @@
+                                                                const VkAllocationCallbacks*    pAllocator,
+                                                                VkSwapchainKHR*                 pSwapchain)
+     {
+-        scoped_lock l(globalLock);
++        std::unique_lock<std::recursive_mutex> lock(globalLock);
+ 
+         Logger::trace("vkCreateSwapchainKHR");
+ 
+-        LogicalDevice* pLogicalDevice = deviceMap[GetKey(device)].get();
++        std::shared_ptr<LogicalDevice> pLogicalDevice = deviceMap[GetKey(device)];
+ 
+         VkSwapchainCreateInfoKHR modifiedCreateInfo = *pCreateInfo;
+ 
+@@ -337,8 +397,8 @@
          VkImageFormatListCreateInfoKHR imageFormatListCreateInfo;
          if (pLogicalDevice->supportsMutableFormat)
          {
@@ -85,4 +187,80 @@
 +                                             | VK_IMAGE_USAGE_SAMPLED_BIT; // we want to use the swapchain images as output of the graphics pipeline
              modifiedCreateInfo.flags |= VK_SWAPCHAIN_CREATE_MUTABLE_FORMAT_BIT_KHR;
              // TODO what if the application already uses multiple formats for the swapchain?
+ 
+@@ -354,15 +414,20 @@
+ 
+         Logger::debug("format " + std::to_string(modifiedCreateInfo.imageFormat));
+         std::shared_ptr<LogicalSwapchain> pLogicalSwapchain(new LogicalSwapchain());
+-        pLogicalSwapchain->pLogicalDevice      = pLogicalDevice;
++        pLogicalSwapchain->pLogicalDevice      = pLogicalDevice.get();
+         pLogicalSwapchain->swapchainCreateInfo = *pCreateInfo;
+         pLogicalSwapchain->imageExtent         = modifiedCreateInfo.imageExtent;
+         pLogicalSwapchain->format              = modifiedCreateInfo.imageFormat;
+         pLogicalSwapchain->imageCount          = 0;
+ 
++        lock.unlock();
+         VkResult result = pLogicalDevice->vkd.CreateSwapchainKHR(device, &modifiedCreateInfo, pAllocator, pSwapchain);
+-
+-        swapchainMap[*pSwapchain] = pLogicalSwapchain;
++        lock.lock();
++
++        if (result == VK_SUCCESS)
++        {
++            swapchainMap[*pSwapchain] = pLogicalSwapchain;
++        }
+ 
+         return result;
+     }
+@@ -542,7 +607,7 @@
+ 
+     VKAPI_ATTR VkResult VKAPI_CALL vkBasalt_QueuePresentKHR(VkQueue queue, const VkPresentInfoKHR* pPresentInfo)
+     {
+-        scoped_lock l(globalLock);
++        std::unique_lock<std::recursive_mutex> lock(globalLock);
+ 
+         static uint32_t keySymbol = convertToKeySym(pConfig->getOption<std::string>("toggleKey", "Home"));
+ 
+@@ -562,7 +627,7 @@
+             pressed = false;
+         }
+ 
+-        LogicalDevice* pLogicalDevice = deviceMap[GetKey(queue)].get();
++        std::shared_ptr<LogicalDevice> pLogicalDevice = deviceMap[GetKey(queue)];
+ 
+         std::vector<VkSemaphore> presentSemaphores;
+         presentSemaphores.reserve(pPresentInfo->swapchainCount);
+@@ -606,6 +671,7 @@
+         presentInfo.waitSemaphoreCount = presentSemaphores.size();
+         presentInfo.pWaitSemaphores    = presentSemaphores.data();
+ 
++        lock.unlock();
+         return pLogicalDevice->vkd.QueuePresentKHR(queue, &presentInfo);
+     }
+ 
+@@ -614,14 +680,20 @@
+         if (!swapchain)
+             return;
+ 
+-        scoped_lock l(globalLock);
++        std::unique_lock<std::recursive_mutex> lock(globalLock);
+         // we need to delete the infos of the oldswapchain
+ 
+         Logger::trace("vkDestroySwapchainKHR " + convertToString(swapchain));
+-        swapchainMap[swapchain]->destroy();
+-        swapchainMap.erase(swapchain);
+-        LogicalDevice* pLogicalDevice = deviceMap[GetKey(device)].get();
+-
++        auto scIt = swapchainMap.find(swapchain);
++        if (scIt == swapchainMap.end())
++            return;
++        std::shared_ptr<LogicalSwapchain> pLogicalSwapchain = scIt->second;
++        swapchainMap.erase(scIt);
++        std::shared_ptr<LogicalDevice> pLogicalDevice = deviceMap[GetKey(device)];
++
++        pLogicalSwapchain->destroy();
++
++        lock.unlock();
+         pLogicalDevice->vkd.DestroySwapchainKHR(device, swapchain, pAllocator);
+     }
  
