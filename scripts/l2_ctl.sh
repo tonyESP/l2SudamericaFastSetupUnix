@@ -975,10 +975,18 @@ os.replace(tmp, out)
             log_warn "vkBasalt.conf no encontrado (${vkb_conf}); continuando sin vkBasalt (./scripts/apply_tuning.sh <id>)."
             effective_vkbasalt=0
         else
-            # La LUT de color debe existir y coincidir con config/color_grade.json: un .cube ausente = pantalla blanca
+            # La LUT de color debe existir y coincidir con el grade: un .cube ausente = pantalla blanca.
+            # A/B: L2_COLOR_GRADE=<json> usa otro grade solo en esta sesión; nunca puede reescribir la LUT
+            # compartida por defecto (requiere un L2_VKBASALT_CONF con su propio lutFile).
             local lut_status
+            local grade_json="${L2_COLOR_GRADE:-${L2_CONFIG_DIR}/color_grade.json}"
+            local -a lut_guard=()
+            if [[ -n "${L2_COLOR_GRADE:-}" ]]; then
+                lut_guard=(--forbid-lut "${L2_TOOLS_DIR}/vkbasalt/luts/l2_remaster.cube")
+                log_info "Grade de color alternativo para esta sesión: ${grade_json}"
+            fi
             if lut_status=$(python3 "${SCRIPT_DIR}/gen_color_lut.py" ensure --vkbasalt-conf "${vkb_conf}" \
-                    --grade "${L2_CONFIG_DIR}/color_grade.json" 2>&1); then
+                    --grade "${grade_json}" "${lut_guard[@]}" 2>&1); then
                 log_info "LUT de color vkBasalt: ${lut_status}"
             else
                 log_error "LUT de color vkBasalt inválida (${lut_status}); continuando sin vkBasalt para evitar pantalla blanca."

@@ -13,14 +13,17 @@ depthCapture = off
 lutFile = "/mnt/disk4u/L2/tools/vkbasalt/luts/l2_remaster.cube"
 
 # Built-in SPIR-V deband (runs before the LUT to eliminate 8-bit sky/fog banding without softening UI text)
-debandAvgdiff = 2.4
+# avg/mid 1.2/1.1 (was 2.4/2.2): same banding removal, far more low-contrast texture detail kept (numeric model
+# 2026-12-21). Do not go below 1.0: noisy skies band again.
+debandAvgdiff = 1.2
 debandMaxdiff = 5.0
-debandMiddiff = 2.2
+debandMiddiff = 1.1
 debandRange = 14.0
 debandIterations = 3
 
 # Built-in DLS (NVIDIA luma-only sharpen + denoise): replaces CAS 0.45, fewer colour halos on UI text
-dlsSharpness = 0.40
+# 0.30 (was 0.40): at 0.40 the 3.24x gain at Nyquist re-sharpened the stair-steps SMAA had just blended
+dlsSharpness = 0.30
 dlsDenoise = 0.20
 
 # Built-in SMAA

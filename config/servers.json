@@ -73,7 +73,17 @@
       "option_overrides": {
         "Video": {
           "RenderActorLimited": "6",
-          "WeatherEffect": "2"
+          "WeatherEffect": "2",
+          "IsKeepMinFrameRate": "False",
+          "TextureDetail": "0",
+          "ModelDetail": "0",
+          "SkipAnim": "0",
+          "PawnShadow": "True",
+          "RenderDeco": "True"
+        },
+        "L2WaterEffect": {
+          "IsUseEffect": "True",
+          "EffectType": "2"
         },
         "ClippingRange": {
           "Terrain": "8.000000",
@@ -130,7 +140,17 @@
       "option_overrides": {
         "Video": {
           "RenderActorLimited": "6",
-          "WeatherEffect": "2"
+          "WeatherEffect": "2",
+          "IsKeepMinFrameRate": "False",
+          "TextureDetail": "0",
+          "ModelDetail": "0",
+          "SkipAnim": "0",
+          "PawnShadow": "True",
+          "RenderDeco": "True"
+        },
+        "L2WaterEffect": {
+          "IsUseEffect": "True",
+          "EffectType": "2"
         },
         "ClippingRange": {
           "Terrain": "8.000000",

@@ -238,6 +238,47 @@ class TestEnsureCli(unittest.TestCase):
         self.assertNotEqual(self._ensure().returncode, 0)
         self.assertFalse(os.path.exists(self.lut), "no partial LUT may be left behind")
 
+    def test_ensure_rejects_unknown_grade_operators(self):
+        # A grade with operators this generator does not implement (e.g. "pre"/"mid"/"post" stages)
+        # must fail loudly instead of baking a LUT that silently drops them.
+        params = json.loads(json.dumps(NEUTRAL))
+        params["mid"] = [{"op": "vibrance_ex", "amount": 0.3}]
+        with open(self.grade, "w", encoding="utf-8") as f:
+            json.dump(params, f)
+        res = self._ensure()
+        self.assertNotEqual(res.returncode, 0)
+        self.assertIn("mid", res.stderr)
+        self.assertFalse(os.path.exists(self.lut))
+
+    def test_comment_keys_are_allowed(self):
+        params = json.loads(json.dumps(NEUTRAL))
+        params["_comment"] = "notes"
+        with open(self.grade, "w", encoding="utf-8") as f:
+            json.dump(params, f)
+        self.assertEqual(self._ensure().returncode, 0)
+
+    def test_forbid_lut_refuses_to_rewrite_protected_file(self):
+        # L2_COLOR_GRADE A/B sessions pass --forbid-lut <default LUT>: a conf that points at the shared
+        # default LUT must be refused (even through a symlinked path) and the file left untouched.
+        os.makedirs(os.path.dirname(self.lut), exist_ok=True)
+        with open(self.lut, "w", encoding="ascii") as f:
+            f.write("sentinel\n")
+        alias = os.path.join(self.tmp.name, "alias")
+        os.symlink(os.path.dirname(self.lut), alias)
+        res = subprocess.run([sys.executable, GEN, "ensure", "--vkbasalt-conf", self.conf, "--grade",
+                              self.grade, "--forbid-lut", os.path.join(alias, "grade.cube")],
+                             capture_output=True, text=True)
+        self.assertNotEqual(res.returncode, 0)
+        with open(self.lut, "r", encoding="ascii") as f:
+            self.assertEqual(f.read(), "sentinel\n")
+
+    def test_forbid_lut_allows_other_files(self):
+        other = os.path.join(self.tmp.name, "default.cube")
+        res = subprocess.run([sys.executable, GEN, "ensure", "--vkbasalt-conf", self.conf, "--grade",
+                              self.grade, "--forbid-lut", other], capture_output=True, text=True)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertTrue(os.path.isfile(self.lut))
+
 
 class TestRepoGradeKeepsCurrentLook(unittest.TestCase):
     """The repo grade must equal the pre-LUT chain parameters (Phase A look)."""

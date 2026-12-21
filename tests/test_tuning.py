@@ -68,7 +68,7 @@ class TestTuningTemplates(unittest.TestCase):
         checks = {
             "vkBasalt.conf.template": [
                 "effects = smaa:deband:lut:dls",
-                "debandAvgdiff = 2.4",
+                "debandAvgdiff = 1.2",
                 "lutFile = ",
             ],
             "dxvk.siege.conf.template": [

@@ -45,6 +45,25 @@ VIDEO_FLOORS = {
     "RenderActorLimited": 6,
     "WeatherEffect": 2,
 }
+# Engine quality locks (engine.dll / nwindow.dll disassembly, 2026-12-21). The client can lower these
+# silently, so the daily profiles re-impose exact values at every launch:
+#   IsKeepMinFrameRate=True is a global low-quality mode (drops >=2 texture mips, forces ModelDetail and
+#   SkipAnim, disables pawn shadows, nearest fog band, shrinks clipping ranges).
+#   ModelDetail is inverted: 1/True *reduces* character mesh detail (0x106dd4c9).
+#   TextureDetail=0 is full resolution (0x1073e910).
+#   [L2WaterEffect] EffectType: only 1 and 2 are handled; 2 is the full reflection path.
+VIDEO_QUALITY_LOCKS = {
+    "IsKeepMinFrameRate": "False",
+    "TextureDetail": "0",
+    "ModelDetail": "0",
+    "SkipAnim": "0",
+    "PawnShadow": "True",
+    "RenderDeco": "True",
+}
+WATER_QUALITY_LOCKS = {
+    "IsUseEffect": "True",
+    "EffectType": "2",
+}
 # Siege is CPU-bound in mass PvP: it must keep the actor cap and weather off.
 SIEGE_VIDEO_CEILINGS = {
     "RenderActorLimited": 2,
@@ -224,6 +243,29 @@ class TestDeclaredVisualBaseline(unittest.TestCase):
             for k, v in self.servers[sid]["option_overrides"]["Video"].items():
                 self.assertEqual(sec[k], v, f"template vs {sid} drift on [Video] {k}")
 
+    def test_visual_profiles_lock_engine_quality_settings(self):
+        for sid in VISUAL_PROFILES:
+            ov = self.servers[sid].get("option_overrides", {})
+            for section, locks in (("Video", VIDEO_QUALITY_LOCKS), ("L2WaterEffect", WATER_QUALITY_LOCKS)):
+                for key, want in locks.items():
+                    self.assertEqual(ov.get(section, {}).get(key), want,
+                                     f"{sid}: [{section}] {key} must be re-imposed as {want}")
+
+    def test_optimized_template_agrees_with_quality_locks(self):
+        tmpl = _read(os.path.join(CONFIG_DIR, "Option.optimized.ini.template"))
+        for section, locks in (("Video", VIDEO_QUALITY_LOCKS), ("L2WaterEffect", WATER_QUALITY_LOCKS)):
+            sec = _kv(tmpl.split(f"[{section}]", 1)[1].split("[", 1)[0])
+            for key, want in locks.items():
+                self.assertEqual(sec.get(key), want, f"template [{section}] {key}")
+
+    def test_siege_profile_does_not_inherit_quality_locks(self):
+        # Siege deliberately runs ModelDetail=1 / SkipAnim=1 / no pawn shadows / no water effect.
+        ov = self.servers["l2suda-asedio"].get("option_overrides", {})
+        self.assertNotIn("L2WaterEffect", ov)
+        for key in VIDEO_QUALITY_LOCKS:
+            if key != "IsKeepMinFrameRate":
+                self.assertNotIn(key, ov.get("Video", {}), f"siege must not force daily {key}")
+
     def test_siege_profile_keeps_cpu_cheap_video_settings(self):
         tmpl = _kv(_read(os.path.join(CONFIG_DIR, "Option.siege.ini.template")).split("[Video]", 1)[1].split("[", 1)[0])
         ov = self.servers["l2suda-asedio"].get("option_overrides", {}).get("Video", {})
@@ -263,14 +305,33 @@ class TestDeclaredVisualBaseline(unittest.TestCase):
             self.assertNotIn(legacy, chain, "colour passes live in the LUT (config/color_grade.json)")
         self.assertTrue(active["lutFile"].strip('"').endswith("/tools/vkbasalt/luts/l2_remaster.cube"))
         self.assertGreaterEqual(float(active["dlsSharpness"]), 0.3)
+        # Above ~0.35 DLS gain at Nyquist (3.24x at 0.40) re-sharpens the stair-steps SMAA just blended.
+        self.assertLessEqual(float(active["dlsSharpness"]), 0.35)
         self.assertLessEqual(float(active["dlsDenoise"]), 0.3)
         self.assertEqual(active.get("enableOnLaunch"), "True")
+
+    def test_vkbasalt_deband_thresholds_preserve_texture_detail(self):
+        # Numeric model (2026-12-21): avgdiff/middiff 1.2/1.1 remove the same sky/fog/DXT1 banding as
+        # 2.4/2.2 but keep far more low-contrast texture detail (sigma=4 LSB: 72% -> 96% preserved).
+        # Below 1.0 noisy skies start banding again.
+        active = _kv(_read(os.path.join(CONFIG_DIR, "vkBasalt.conf.template")))
+        for key in ("debandAvgdiff", "debandMiddiff"):
+            self.assertGreaterEqual(float(active[key]), 1.0, key)
+            self.assertLessEqual(float(active[key]), 1.2, key)
+
+    def test_launcher_color_grade_override_cannot_clobber_default_lut(self):
+        # L2_COLOR_GRADE=<json> selects another grade for an A/B session; it must never rewrite the
+        # shared default LUT (dual-box sessions and the default chain would silently change colour).
+        ctl = _read(os.path.join(SCRIPTS_DIR, "l2_ctl.sh"))
+        self.assertIn('${L2_COLOR_GRADE:-${L2_CONFIG_DIR}/color_grade.json}', ctl)
+        self.assertIn('--forbid-lut "${L2_TOOLS_DIR}/vkbasalt/luts/l2_remaster.cube"', ctl)
 
     def test_launcher_ensures_lut_before_enabling_vkbasalt(self):
         # A missing .cube leaves vkBasalt's cube at 255 -> white screen. The launcher must generate or
         # verify the LUT and fall back to no vkBasalt if that fails.
         ctl = _read(os.path.join(SCRIPTS_DIR, "l2_ctl.sh"))
         self.assertIn('gen_color_lut.py" ensure --vkbasalt-conf "${vkb_conf}"', ctl)
+        self.assertIn('--grade "${grade_json}"', ctl)
         self.assertIn("L2_VKBASALT_CONF", ctl, "A/B override for the vkBasalt config")
         self.assertNotIn('VKBASALT_CONFIG_FILE="${L2_TOOLS_DIR}/vkbasalt/vkBasalt.conf"', ctl)
         self.assertEqual(ctl.count('export VKBASALT_CONFIG_FILE="${vkb_conf}"'), 3)

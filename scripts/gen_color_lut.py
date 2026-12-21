@@ -17,7 +17,11 @@ vkBasalt v0.3.2.10 .cube loader quirks handled here:
 
 Usage:
   gen_color_lut.py write  --grade config/color_grade.json --out tools/vkbasalt/luts/l2_remaster.cube
-  gen_color_lut.py ensure --vkbasalt-conf tools/vkbasalt/vkBasalt.conf --grade config/color_grade.json
+  gen_color_lut.py ensure --vkbasalt-conf tools/vkbasalt/vkBasalt.conf --grade config/color_grade.json \
+                         [--forbid-lut tools/vkbasalt/luts/l2_remaster.cube]
+
+``--forbid-lut`` is used by A/B sessions (``L2_COLOR_GRADE``): it refuses to rewrite the shared default LUT.
+Grades are validated strictly: an operator this generator does not implement fails instead of being dropped.
 """
 
 from __future__ import annotations
@@ -35,6 +39,19 @@ Params = Mapping[str, Any]
 
 GENERATOR_VERSION = "1"
 DIGEST_PREFIX = "# source-sha256: "
+GRADE_KEYS = frozenset({"tonemap", "vibrance", "curves", "lut_size"})
+
+
+def validate_params(params: Params) -> None:
+    """Reject grade keys this generator would silently ignore ("_"-prefixed keys are comments)."""
+    if not isinstance(params, Mapping):
+        raise ValueError("grade debe ser un objeto JSON")
+    unknown = sorted(k for k in params if not k.startswith("_") and k not in GRADE_KEYS)
+    if unknown:
+        raise ValueError(f"operadores de grade no soportados por gen_color_lut.py: {', '.join(unknown)}")
+    missing = sorted(GRADE_KEYS - set(params))
+    if missing:
+        raise ValueError(f"grade incompleto, faltan: {', '.join(missing)}")
 
 
 def _sat(v: float) -> float:
@@ -114,6 +131,7 @@ def _encode(v: float) -> str:
 
 
 def render_cube(params: Params) -> str:
+    validate_params(params)
     n = int(params["lut_size"])
     if not 2 <= n <= 256:
         raise ValueError(f"lut_size {n} outside vkBasalt range [2,256]")
@@ -189,8 +207,11 @@ def current_digest(path: str) -> Optional[str]:
     return None
 
 
-def ensure(vkbasalt_conf: str, grade_json: str) -> str:
-    """Make sure the LUT a vkBasalt config uses exists and matches the grade. Returns a status."""
+def ensure(vkbasalt_conf: str, grade_json: str, forbid_lut: Optional[str] = None) -> str:
+    """Make sure the LUT a vkBasalt config uses exists and matches the grade. Returns a status.
+
+    ``forbid_lut``: a LUT path that must never be written (compared after resolving symlinks).
+    """
     conf = _read_conf(vkbasalt_conf)
     effects = [e.strip() for e in conf.get("effects", "").split(":") if e.strip()]
     if "lut" not in effects:
@@ -198,8 +219,12 @@ def ensure(vkbasalt_conf: str, grade_json: str) -> str:
     lut = conf.get("lutFile")
     if not lut:
         raise ValueError(f"{vkbasalt_conf}: effect 'lut' sin lutFile")
+    if forbid_lut and os.path.realpath(lut) == os.path.realpath(forbid_lut):
+        raise ValueError(f"{vkbasalt_conf}: lutFile apunta a la LUT protegida {forbid_lut}; "
+                         "usa una config vkBasalt con su propio lutFile para un grade alternativo")
     with open(grade_json, "r", encoding="utf-8") as f:
         params = json.load(f)
+    validate_params(params)
     if current_digest(lut) == source_digest(params):
         return f"al día: {lut}"
     write_cube(lut, params)
@@ -215,6 +240,7 @@ def main(argv: List[str]) -> int:
     e = sub.add_parser("ensure")
     e.add_argument("--vkbasalt-conf", required=True)
     e.add_argument("--grade", required=True)
+    e.add_argument("--forbid-lut", help="LUT path that must never be rewritten (A/B sessions)")
     a = ap.parse_args(argv)
     try:
         if a.cmd == "write":
@@ -222,7 +248,7 @@ def main(argv: List[str]) -> int:
                 write_cube(a.out, json.load(f))
             print(f"generado: {a.out}")
         else:
-            print(ensure(a.vkbasalt_conf, a.grade))
+            print(ensure(a.vkbasalt_conf, a.grade, a.forbid_lut))
     except (OSError, ValueError, KeyError) as exc:  # JSONDecodeError is a ValueError
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1
