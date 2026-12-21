@@ -46,6 +46,10 @@ _MAX_MSG_PAYLOAD_BYTES = 65536
 DASHBOARD_MAX_CHARS = 28
 # AlarmWnd shows the single From-Addr line; keep it short and readable.
 TOAST_MAX_CHARS = 64
+# Alert thresholds (override: L2_MSN_GPU_HOT_C / L2_MSN_RTT_LAG_MS in env or .env).
+# 300 ms tolerates high-latency baselines (~233 ms measured to L2 Sudamerica from EU).
+DEFAULT_GPU_HOT_C = 85
+DEFAULT_RTT_LAG_MS = 300.0
 _SB_TICKET_TTL_SECONDS = 60.0
 _DEFAULT_MAX_CONNECTIONS = 32
 _DEFAULT_CHUNK_BYTES = 1200
@@ -541,8 +545,8 @@ class SystemLinuxPlugin(MsnContactPlugin):
     def __init__(
         self,
         telemetry: TelemetryProvider,
-        gpu_hot_c: int = 85,
-        rtt_lag_ms: float = 150.0,
+        gpu_hot_c: int = DEFAULT_GPU_HOT_C,
+        rtt_lag_ms: float = DEFAULT_RTT_LAG_MS,
     ) -> None:
         self._telemetry = telemetry
         self._gpu_hot_c = gpu_hot_c
@@ -1561,10 +1565,34 @@ class ProbePlugin(MsnContactPlugin):
         return None
 
 
+def _positive_number(raw: str, default: float) -> float:
+    try:
+        value = float(raw)
+    except ValueError:
+        return default
+    return value if value > 0 else default
+
+
+def system_linux_from_env(
+    telemetry: TelemetryProvider,
+    project_root: str,
+    environ: Optional[Mapping[str, str]] = None,
+) -> SystemLinuxPlugin:
+    """Build SystemLinuxPlugin with alert thresholds from env > .env > defaults."""
+    dotenv = load_dotenv_file(os.path.join(project_root, ".env"))
+    gpu = resolve_env_value("L2_MSN_GPU_HOT_C", dotenv, environ, str(DEFAULT_GPU_HOT_C))
+    rtt = resolve_env_value("L2_MSN_RTT_LAG_MS", dotenv, environ, str(DEFAULT_RTT_LAG_MS))
+    return SystemLinuxPlugin(
+        telemetry=telemetry,
+        gpu_hot_c=int(_positive_number(gpu, DEFAULT_GPU_HOT_C)),
+        rtt_lag_ms=_positive_number(rtt, DEFAULT_RTT_LAG_MS),
+    )
+
+
 def build_default_plugins(project_root: str, probe: bool = False) -> list[MsnContactPlugin]:
     """Instantiate the default MSNP8 plugin list (Sistema Linux + IA / L2 Wiki [+ Probe])."""
     plugins: list[MsnContactPlugin] = [
-        SystemLinuxPlugin(telemetry=HostTelemetryProvider(project_root)),
+        system_linux_from_env(HostTelemetryProvider(project_root), project_root),
         AiWikiPlugin(client=GeminiAiClient.from_env(project_root)),
     ]
     if probe:

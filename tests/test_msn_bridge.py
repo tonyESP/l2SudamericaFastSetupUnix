@@ -428,7 +428,7 @@ class TestMsnBridge(unittest.TestCase):
             src = "Live :7777"
 
         tele = _Tele()
-        plugin = mod.SystemLinuxPlugin(telemetry=tele)
+        plugin = mod.SystemLinuxPlugin(telemetry=tele, rtt_lag_ms=150.0)
         label = plugin.presence_label()
         self.assertEqual(label, "GPU 55C 22% RTT 28ms")
         self.assertLessEqual(len(label), mod.DASHBOARD_MAX_CHARS)
@@ -445,7 +445,7 @@ class TestMsnBridge(unittest.TestCase):
         self.assertEqual(plugin.poll_toasts(), ["Lag :7777 RTT 220ms"])
 
         # Stale RTT from net_telemetry.log (no live :7777) never raises a toast.
-        stale = mod.SystemLinuxPlugin(telemetry=tele)
+        stale = mod.SystemLinuxPlugin(telemetry=tele, rtt_lag_ms=150.0)
         tele.src = "Último log :7777"
         self.assertEqual(stale.presence_label(), "GPU 60C 22% RTT 220ms*")
         self.assertEqual(stale.poll_toasts(), [])
@@ -903,6 +903,73 @@ class TestMsnBridge(unittest.TestCase):
         self.assertLess(idx_ld_preload, idx_reg_import, "LD_PRELOAD must be set before reg import")
         self.assertIn('"${has_active_l2}" == "0"', msn_block)
         self.assertIn("env -u LD_PRELOAD", msn_block)
+
+    def test_l2_ctl_waits_for_wineserver_and_verifies_ca_import(self):
+        """Regression: `wineserver -k` without `-w` raced `reg import` in a fresh
+        win32 prefix; the CA was silently lost and MSN hung on 'Signing in'."""
+        with open(L2_CTL, "r", encoding="utf-8") as f:
+            src = f.read()
+        block = src[src.index('if [[ "${use_msn}" == "1" ]]; then'):]
+        idx_kill = block.index('"${msn_ws}" -k')
+        idx_wait = block.index('"${msn_ws}" -w')
+        idx_import = block.index('reg import "${msn_ca_reg}"')
+        self.assertLess(idx_kill, idx_wait)
+        self.assertLess(idx_wait, idx_import, "must wait for the old wineserver before reg import")
+        verify = block[idx_import:]
+        key_def = verify[verify.index("msn_ca_key_path="):]
+        self.assertIn("SystemCertificates", key_def[:200])
+        self.assertIn("${msn_ca_sha1}", key_def[:200])
+        idx_query = verify.index('reg query "${msn_ca_key_path}"')
+        self.assertIn("log_error", verify[idx_query:idx_query + 1200])
+
+    def test_l2_ctl_stop_terminates_orphaned_msn_bridges(self):
+        """Regression: `stop all` left l2_msn_bridge.py running when its launcher was gone."""
+        with open(L2_CTL, "r", encoding="utf-8") as f:
+            src = f.read()
+        stop = src[src.index("cmd_stop() {"):src.index("usage() {")]
+        # bash double-quoted "\\." == regex "\." (literal dot)
+        self.assertIn('l2_msn_bridge\\\\.py', stop)
+        self.assertIn("${SCRIPT_DIR}", stop, "bridge match must be scoped to this project")
+        self.assertIn("msn_bridge_${target}", stop, "per-profile stop must only hit that profile's bridge")
+
+    def test_system_linux_thresholds_configurable_from_env(self):
+        mod = self._import_bridge()
+
+        class _Tele(FakeTelemetryProvider):
+            gpu = 60
+            rtt = 233.0
+
+            def read_gpu(self) -> str:
+                return f"X | {self.gpu}°C | GPU 1% | VRAM 1/2 MiB | 1 W | 1 MHz"
+
+            def read_ping(self) -> str:
+                return f"Live :7777 — RTT {self.rtt} ms"
+
+        with tempfile.TemporaryDirectory() as root:
+            # Default lag threshold tolerates a ~233 ms baseline (real user RTT).
+            t = _Tele()
+            p = mod.system_linux_from_env(t, root, environ={})
+            p.presence_label()
+            self.assertEqual(p.poll_toasts(), [])
+            t.rtt = 320.0
+            p.presence_label()
+            self.assertEqual(p.poll_toasts(), ["Lag :7777 RTT 320ms"])
+
+            t2 = _Tele()
+            t2.gpu, t2.rtt = 75, 400.0
+            env = {"L2_MSN_GPU_HOT_C": "70", "L2_MSN_RTT_LAG_MS": "500"}
+            p2 = mod.system_linux_from_env(t2, root, environ=env)
+            p2.presence_label()
+            self.assertEqual(p2.poll_toasts(), ["GPU caliente: 75C"])
+
+            with open(os.path.join(root, ".env"), "w", encoding="utf-8") as fh:
+                fh.write('L2_MSN_RTT_LAG_MS="150"\nL2_MSN_GPU_HOT_C="abc"\n')
+            t3 = _Tele()
+            t3.gpu = 84
+            p3 = mod.system_linux_from_env(t3, root, environ={})
+            p3.presence_label()
+            # .env value applies; invalid value falls back to the safe default (85).
+            self.assertEqual(p3.poll_toasts(), ["Lag :7777 RTT 233ms"])
 
     def test_load_dotenv_parses_values_without_overriding_env(self):
         mod = self._import_bridge()

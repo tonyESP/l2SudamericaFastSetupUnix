@@ -618,6 +618,9 @@ print("1" if srv.get("lsfg") else "0")
             local msn_ws="${runner_bin%/*}/wineserver"
             if [[ "${has_active_l2}" == "0" && -x "${msn_ws}" && -f "${prefix_path}/system.reg" ]]; then
                 WINEPREFIX="${prefix_path}" "${msn_ws}" -k >/dev/null 2>&1 || true
+                # Wait for the old wineserver to exit: a `reg import` racing a dying
+                # server is silently lost (MSN then hangs on "Signing in...").
+                WINEPREFIX="${prefix_path}" "${msn_ws}" -w >/dev/null 2>&1 || true
             fi
             local msn_ca_info msn_ca_cert msn_ca_key msn_ca_reg msn_ca_sha1
             msn_ca_info=$(env -u LD_PRELOAD python3 "${SCRIPT_DIR}/l2_msn_bridge.py" --prepare-ca-dir "${prefix_path}/l2_msn_ca")
@@ -630,6 +633,14 @@ print("1" if srv.get("lsfg") else "0")
             if [[ -f "${prefix_path}/system.reg" ]] && ! grep -qi "${msn_ca_sha1}" "${prefix_path}/system.reg" 2>/dev/null; then
                 log_info "Registrando CA local MSNP8 Passport solo en prefijo aislado (${prefix_path})..."
                 WINEPREFIX="${prefix_path}" WINEDEBUG=-all "${runner_bin}" reg import "${msn_ca_reg}" >/dev/null 2>&1 || true
+                local msn_ca_key_path="HKLM\\Software\\Microsoft\\SystemCertificates\\Root\\Certificates\\${msn_ca_sha1}"
+                if ! WINEPREFIX="${prefix_path}" WINEDEBUG=-all "${runner_bin}" reg query "${msn_ca_key_path}" >/dev/null 2>&1; then
+                    log_warn "La CA MSNP8 no quedo registrada; reintentando reg import..."
+                    WINEPREFIX="${prefix_path}" WINEDEBUG=-all "${runner_bin}" reg import "${msn_ca_reg}" >/dev/null 2>&1 || true
+                    if ! WINEPREFIX="${prefix_path}" WINEDEBUG=-all "${runner_bin}" reg query "${msn_ca_key_path}" >/dev/null 2>&1; then
+                        log_error "CA MSNP8 ausente en ${prefix_path}: MSN se quedara en 'Signing in'. Importa a mano: WINEPREFIX=${prefix_path} wine reg import ${msn_ca_reg}"
+                    fi
+                fi
             fi
             local msn_log="${L2_LOGS_DIR}/msn_bridge_${s_id}.log"
             env -u LD_PRELOAD python3 "${SCRIPT_DIR}/l2_msn_bridge.py" \
@@ -1089,6 +1100,19 @@ cmd_stop() {
             killed_any=true
         done
     fi
+
+    # Stop MSN bridges of THIS project (they can outlive their launcher shell).
+    local bridge_pattern="${SCRIPT_DIR}/l2_msn_bridge\\.py"
+    if [[ -n "${target}" && "${target}" != "all" ]]; then
+        bridge_pattern="${bridge_pattern}.*msn_bridge_${target}\\.log"
+    fi
+    local bpid
+    for bpid in $(pgrep -f "${bridge_pattern}" 2>/dev/null || true); do
+        [[ "${bpid}" == "$$" ]] && continue
+        log_info "Deteniendo puente MSN (PID ${bpid})..."
+        kill -15 "${bpid}" 2>/dev/null || true
+        killed_any=true
+    done
 
     # Shutdown only L2-managed wineservers scoped strictly by WINEPREFIX (never global pkill)
     local -a prefix_targets=()
