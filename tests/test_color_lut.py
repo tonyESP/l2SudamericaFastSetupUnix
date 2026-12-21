@@ -1,0 +1,260 @@
+#!/usr/bin/env python3
+"""
+Tests for scripts/gen_color_lut.py: folds the vkBasalt colour chain
+(SweetFX Tonemap -> Vibrance -> Curves) into a single 3D .cube LUT.
+
+Why: each vkBasalt ReShade pass writes an 8-bit UNORM image, so three colour passes
+re-quantise three times. One LUT pass quantises once and is cheaper.
+
+The vkBasalt v0.3.2.10 .cube loader has two traps this generator must respect:
+  * it truncates instead of rounding: ``(unsigned char) 255 * (x / (max - min))``;
+  * it only parses data lines whose first character is a digit.
+A missing LUT file leaves the cube filled with 255 -> white screen, so the launcher
+must ensure the file before enabling vkBasalt.
+"""
+
+import json
+import math
+import os
+import random
+import subprocess
+import sys
+import tempfile
+import unittest
+
+PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+SCRIPTS_DIR = os.path.join(PROJECT_ROOT, "scripts")
+GEN = os.path.join(SCRIPTS_DIR, "gen_color_lut.py")
+GRADE_JSON = os.path.join(PROJECT_ROOT, "config", "color_grade.json")
+sys.path.insert(0, SCRIPTS_DIR)
+
+import gen_color_lut as g  # noqa: E402
+
+NEUTRAL = {
+    "tonemap": {"Gamma": 1.0, "Exposure": 0.0, "Saturation": 0.0, "Bleach": 0.0, "Defog": 0.0,
+                "FogColor": [0.0, 0.0, 1.0]},
+    "vibrance": {"Vibrance": 0.0, "VibranceRGBBalance": [1.0, 1.0, 1.0]},
+    "curves": {"Mode": 0, "Formula": 4, "Contrast": 0.0},
+    "lut_size": 17,
+}
+
+
+def _vkbasalt_parse(path: str):
+    """Byte-exact emulation of vkBasalt LutCube::parseLine (v0.3.2.10)."""
+    size = None
+    cube = []
+    with open(path, "r", encoding="ascii") as f:
+        for line in f.read().split("\n"):
+            if not line or line[0] == "#":
+                continue
+            if "LUT_3D_SIZE" in line:
+                size = int(line.split("LUT_3D_SIZE", 1)[1].strip())
+                continue
+            if line[0] in "0123456789":
+                x, y, z = (float(t) for t in line.split()[:3])
+                cube.append(tuple(int(255 * v) for v in (x, y, z)))  # C float->uchar truncation
+    return size, cube
+
+
+class TestGradeMath(unittest.TestCase):
+    def test_neutral_params_are_identity(self):
+        for rgb in [(0, 0, 0), (1, 1, 1), (0.2, 0.5, 0.9), (0.73, 0.1, 0.33)]:
+            out = g.grade(rgb, NEUTRAL)
+            for a, b in zip(rgb, out):
+                self.assertAlmostEqual(a, b, places=9)
+
+    def test_tonemap_matches_sweetfx_formula(self):
+        p = {"Gamma": 0.96, "Exposure": 0.04, "Saturation": 0.08, "Bleach": 0.0, "Defog": 0.0,
+             "FogColor": [0.0, 0.0, 1.0]}
+        c = (0.4, 0.5, 0.6)
+        e = [min(max(v, 0.0), 1.0) * 2 ** 0.04 for v in c]
+        e = [v ** 0.96 for v in e]
+        mg = sum(e) / 3.0
+        exp = [(v + (v - mg) * 0.08) / (1 + (v - mg) * 0.08) for v in e]
+        for a, b in zip(g.tonemap(c, p), exp):
+            self.assertAlmostEqual(a, b, places=12)
+
+    def test_vibrance_boosts_low_saturation_more(self):
+        p = {"Vibrance": 0.34, "VibranceRGBBalance": [1.0, 1.0, 1.0]}
+        grey = (0.5, 0.5, 0.5)
+        self.assertEqual(tuple(round(v, 12) for v in g.vibrance(grey, p)), grey)
+        low = g.vibrance((0.5, 0.45, 0.4), p)
+        self.assertGreater(low[0] - low[2], 0.1)  # spread grows from 0.1
+        sat = g.vibrance((1.0, 0.0, 0.0), p)  # saturation 1 -> factor 1 + 0.34*(1-1) = 1
+        for a, b in zip(sat, (1.0, 0.0, 0.0)):
+            self.assertAlmostEqual(a, b, places=12)
+
+    def test_curves_catmull_rom_luma_mode(self):
+        p = {"Mode": 0, "Formula": 4, "Contrast": 0.32}
+        c = (0.3, 0.3, 0.3)
+        x = 0.3 * (0.3 * (1.5 - 0.3) + 0.5)
+        exp = 0.3 + (x - 0.3) * 0.64
+        for v in g.curves(c, p):
+            self.assertAlmostEqual(v, exp, places=12)
+        mid = g.curves((0.5, 0.5, 0.5), p)
+        self.assertAlmostEqual(mid[0], 0.5, places=12)
+
+    def test_unsupported_curve_settings_fail_loudly(self):
+        with self.assertRaises(ValueError):
+            g.curves((0.5, 0.5, 0.5), {"Mode": 1, "Formula": 4, "Contrast": 0.3})
+        with self.assertRaises(ValueError):
+            g.curves((0.5, 0.5, 0.5), {"Mode": 0, "Formula": 2, "Contrast": 0.3})
+
+    def test_tonemap_bleach_matches_sweetfx_formula(self):
+        p = {"Gamma": 1.0, "Exposure": 0.0, "Saturation": 0.0, "Bleach": 0.3, "Defog": 0.0,
+             "FogColor": [0.0, 0.0, 1.0]}
+        c = (0.7, 0.6, 0.2)
+        lum = 0.2126 * 0.7 + 0.7152 * 0.6 + 0.0722 * 0.2
+        L = min(max(10.0 * (lum - 0.45), 0.0), 1.0)
+        exp = []
+        for v in c:
+            a2 = 0.3 * v
+            r1, r2 = 2 * v * lum, 1 - 2 * (1 - lum) * (1 - v)
+            exp.append(v + (1 - a2) * (a2 * (r1 + (r2 - r1) * L)))
+        for a, b in zip(g.tonemap(c, p), exp):
+            self.assertAlmostEqual(a, b, places=12)
+
+    def test_each_pass_clamps_like_unorm_storage(self):
+        params = json.loads(json.dumps(NEUTRAL))
+        params["tonemap"]["Exposure"] = 1.0  # x2 -> overflow must be clamped before vibrance
+        out = g.grade((0.9, 0.9, 0.9), params)
+        self.assertEqual(out, (1.0, 1.0, 1.0))
+
+
+class TestCubeFile(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.out = os.path.join(self.tmp.name, "luts", "t.cube")
+        with open(GRADE_JSON, "r", encoding="utf-8") as f:
+            self.params = json.load(f)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_vkbasalt_loader_reads_exact_rounded_values(self):
+        g.write_cube(self.out, self.params)
+        size, cube = _vkbasalt_parse(self.out)
+        n = self.params["lut_size"]
+        self.assertEqual(size, n)
+        self.assertEqual(len(cube), n ** 3)
+        # R fastest, then G, then B (vkBasalt writeColor x->y->z order)
+        for idx in (0, 1, n, n * n, n ** 3 - 1, 1234 % n ** 3):
+            r, gg, b = idx % n, (idx // n) % n, idx // (n * n)
+            exp = g.grade((r / (n - 1), gg / (n - 1), b / (n - 1)), self.params)
+            self.assertEqual(cube[idx], tuple(int(round(v * 255)) for v in exp), idx)
+
+    def test_every_data_line_starts_with_a_digit_and_stays_in_range(self):
+        g.write_cube(self.out, self.params)
+        with open(self.out, "r", encoding="ascii") as f:
+            for line in f:
+                line = line.rstrip("\n")
+                if not line or line.startswith(("#", "TITLE", "LUT_3D_SIZE")):
+                    continue
+                self.assertIn(line[0], "0123456789", line)
+                for t in line.split():
+                    self.assertTrue(0.0 <= float(t) < 256.0 / 255.0, line)
+
+    def test_lut_reproduces_chain_within_one_8bit_step(self):
+        g.write_cube(self.out, self.params)
+        _, cube = _vkbasalt_parse(self.out)
+        n = self.params["lut_size"]
+        rnd = random.Random(1234)
+        worst = 0.0
+        for _ in range(3000):
+            c = tuple(rnd.random() for _ in range(3))
+            ref = g.grade(c, self.params)
+            got = g.sample_trilinear(cube, n, c)
+            worst = max(worst, max(abs(a * 255 - b) for a, b in zip(ref, got)))
+        self.assertLessEqual(worst, 1.5, f"max error {worst:.2f}/255")
+
+    def test_output_is_world_readable(self):
+        # mkstemp creates 0600; the LUT is a plain shared asset like vkBasalt.conf
+        g.write_cube(self.out, {**self.params, "lut_size": 2})
+        self.assertEqual(os.stat(self.out).st_mode & 0o777, 0o644)
+
+    def test_output_is_deterministic(self):
+        g.write_cube(self.out, self.params)
+        with open(self.out, "rb") as f:
+            first = f.read()
+        g.write_cube(self.out, self.params)
+        with open(self.out, "rb") as f:
+            self.assertEqual(f.read(), first)
+
+
+class TestEnsureCli(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        t = self.tmp.name
+        self.lut = os.path.join(t, "luts", "grade.cube")
+        self.conf = os.path.join(t, "vkBasalt.conf")
+        self.grade = os.path.join(t, "grade.json")
+        with open(self.grade, "w", encoding="utf-8") as f:
+            json.dump(NEUTRAL, f)
+        self._conf(f"effects = smaa:deband:lut:dls\nlutFile = \"{self.lut}\"\n")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def _conf(self, text: str) -> None:
+        with open(self.conf, "w", encoding="utf-8") as f:
+            f.write(text)
+
+    def _ensure(self):
+        return subprocess.run([sys.executable, GEN, "ensure", "--vkbasalt-conf", self.conf,
+                               "--grade", self.grade], capture_output=True, text=True)
+
+    def test_ensure_generates_missing_lut_then_is_noop(self):
+        res = self._ensure()
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertTrue(os.path.isfile(self.lut))
+        mtime = os.stat(self.lut).st_mtime_ns
+        res = self._ensure()
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertEqual(os.stat(self.lut).st_mtime_ns, mtime, "up-to-date LUT must not be rewritten")
+
+    def test_ensure_regenerates_when_grade_changes(self):
+        self.assertEqual(self._ensure().returncode, 0)
+        params = json.loads(json.dumps(NEUTRAL))
+        params["vibrance"]["Vibrance"] = 0.5
+        with open(self.grade, "w", encoding="utf-8") as f:
+            json.dump(params, f)
+        self.assertEqual(self._ensure().returncode, 0)
+        with open(self.lut, "r", encoding="ascii") as f:
+            self.assertIn(g.source_digest(params), f.read())
+
+    def test_ensure_without_lut_effect_is_noop(self):
+        self._conf("effects = smaa:cas\n")
+        res = self._ensure()
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertFalse(os.path.exists(self.lut))
+
+    def test_ensure_fails_when_lut_effect_has_no_file(self):
+        self._conf("effects = smaa:lut:cas\n")
+        self.assertNotEqual(self._ensure().returncode, 0)
+
+    def test_ensure_fails_on_bad_grade(self):
+        with open(self.grade, "w", encoding="utf-8") as f:
+            f.write("{not json")
+        self.assertNotEqual(self._ensure().returncode, 0)
+        self.assertFalse(os.path.exists(self.lut), "no partial LUT may be left behind")
+
+
+class TestRepoGradeKeepsCurrentLook(unittest.TestCase):
+    """The repo grade must equal the pre-LUT chain parameters (Phase A look)."""
+
+    def test_repo_grade_values(self):
+        with open(GRADE_JSON, "r", encoding="utf-8") as f:
+            p = json.load(f)
+        self.assertEqual(p["tonemap"]["Gamma"], 0.96)
+        self.assertEqual(p["tonemap"]["Exposure"], 0.04)
+        self.assertEqual(p["tonemap"]["Saturation"], 0.08)
+        self.assertEqual(p["tonemap"]["Defog"], 0.0)
+        self.assertEqual(p["vibrance"]["Vibrance"], 0.34)
+        self.assertEqual(p["curves"]["Contrast"], 0.32)
+        self.assertEqual((p["curves"]["Mode"], p["curves"]["Formula"]), (0, 4))
+        self.assertGreaterEqual(p["lut_size"], 64, "33^3 measured 2.9/255 max error in deep shadows; 64^3 stays <= 1.5")
+        self.assertTrue(math.isfinite(sum(g.grade((0.5, 0.5, 0.5), p))))
+
+
+if __name__ == "__main__":
+    unittest.main()

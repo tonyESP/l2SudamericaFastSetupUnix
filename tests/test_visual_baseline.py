@@ -38,6 +38,19 @@ CLIPPING_FLOORS = {
 }
 VISUAL_PROFILES = ("l2suda-optimizado", "l2suda-optimizado-plus")
 
+# [Video] floors, derived from engine.dll disassembly (2026-12-21):
+#   RenderActorLimited: 1->50, 2->100, 3->200, 4->300, 5->400, >=6->10000 rendered actors (0x1057a361).
+#   WeatherEffect: 0 none, 1 half particle density, 2 full, 3 double (0x10606077).
+VIDEO_FLOORS = {
+    "RenderActorLimited": 6,
+    "WeatherEffect": 2,
+}
+# Siege is CPU-bound in mass PvP: it must keep the actor cap and weather off.
+SIEGE_VIDEO_CEILINGS = {
+    "RenderActorLimited": 2,
+    "WeatherEffect": 0,
+}
+
 
 def _kv(content: str) -> dict:
     out = {}
@@ -196,21 +209,77 @@ class TestDeclaredVisualBaseline(unittest.TestCase):
             for k, v in ov.items():
                 self.assertEqual(float(sec[k]), float(v), f"template vs {sid} drift on {k}")
 
+    def test_visual_profiles_enforce_video_floors(self):
+        for sid in VISUAL_PROFILES:
+            ov = self.servers[sid].get("option_overrides", {}).get("Video", {})
+            for key, floor in VIDEO_FLOORS.items():
+                self.assertIn(key, ov, f"{sid}: [Video] {key} not enforced at launch")
+                self.assertRegex(ov[key], r"^\d+$", f"{sid}: [Video] {key} must be an integer string")
+                self.assertGreaterEqual(int(ov[key]), floor, f"{sid}: [Video] {key} below visual floor")
+
+    def test_optimized_template_agrees_with_video_overrides(self):
+        tmpl = _read(os.path.join(CONFIG_DIR, "Option.optimized.ini.template"))
+        sec = _kv(tmpl.split("[Video]", 1)[1].split("[", 1)[0])
+        for sid in VISUAL_PROFILES:
+            for k, v in self.servers[sid]["option_overrides"]["Video"].items():
+                self.assertEqual(sec[k], v, f"template vs {sid} drift on [Video] {k}")
+
+    def test_siege_profile_keeps_cpu_cheap_video_settings(self):
+        tmpl = _kv(_read(os.path.join(CONFIG_DIR, "Option.siege.ini.template")).split("[Video]", 1)[1].split("[", 1)[0])
+        ov = self.servers["l2suda-asedio"].get("option_overrides", {}).get("Video", {})
+        for key, ceiling in SIEGE_VIDEO_CEILINGS.items():
+            self.assertLessEqual(int(tmpl[key]), ceiling, f"siege template {key}")
+            if key in ov:
+                self.assertLessEqual(int(ov[key]), ceiling, f"siege override {key}")
+
+    def test_dxvk_templates_keep_default_texture_memory(self):
+        # DXVK docs: textureMemory only caps *mapped* locked textures; it never affects quality or VRAM.
+        # 0 (unlimited) lets a 32-bit L2.exe exhaust its address space in long sessions. Keep default (100).
+        for name in ("dxvk.conf.template", "dxvk.siege.conf.template"):
+            active = _kv(_read(os.path.join(CONFIG_DIR, name)))
+            self.assertNotIn("d3d9.textureMemory", active, f"{name}: leave d3d9.textureMemory at DXVK default")
+
+    def test_vkbasalt_smaa_threshold_keeps_ui_text_crisp(self):
+        # 0.05 (half the SMAA default) made luma edge detection soften UI glyphs.
+        active = _kv(_read(os.path.join(CONFIG_DIR, "vkBasalt.conf.template")))
+        self.assertGreaterEqual(float(active["smaaThreshold"]), 0.10)
+
     def test_dxvk_template_image_quality_floor(self):
         active = _kv(_read(os.path.join(CONFIG_DIR, "dxvk.conf.template")))
         self.assertEqual(active.get("d3d9.samplerAnisotropy"), "16")
-        self.assertLessEqual(float(active.get("d3d9.samplerLodBias", "0")), -0.25)
+        # -0.375 adopted 2026-12-21 (sharper distant textures); below -0.5 shimmer outweighs the gain
+        lod = float(active.get("d3d9.samplerLodBias", "0"))
+        self.assertLessEqual(lod, -0.375)
+        self.assertGreaterEqual(lod, -0.5)
         self.assertEqual(active.get("d3d9.clampNegativeLodBias"), "False")
 
     def test_vkbasalt_template_effect_chain_and_strengths(self):
+        # Phase B (2026-12-21): tonemap:vibrance:curves were folded into one LUT pass (fewer 8-bit
+        # re-quantisations); CAS was replaced by luma-only DLS (less colour haloing on UI text).
         active = _kv(_read(os.path.join(CONFIG_DIR, "vkBasalt.conf.template")))
         chain = active["effects"].split(":")
-        for fx in ("smaa", "deband", "cas"):
-            self.assertIn(fx, chain)
-        self.assertLess(chain.index("deband"), chain.index("cas"), "deband must run before sharpening")
-        self.assertEqual(chain[-1], "cas", "CAS must be the last pass")
-        self.assertGreaterEqual(float(active["casSharpness"]), 0.3)
+        self.assertEqual(chain, ["smaa", "deband", "lut", "dls"])
+        for legacy in ("tonemap", "vibrance", "curves"):
+            self.assertNotIn(legacy, chain, "colour passes live in the LUT (config/color_grade.json)")
+        self.assertTrue(active["lutFile"].strip('"').endswith("/tools/vkbasalt/luts/l2_remaster.cube"))
+        self.assertGreaterEqual(float(active["dlsSharpness"]), 0.3)
+        self.assertLessEqual(float(active["dlsDenoise"]), 0.3)
         self.assertEqual(active.get("enableOnLaunch"), "True")
+
+    def test_launcher_ensures_lut_before_enabling_vkbasalt(self):
+        # A missing .cube leaves vkBasalt's cube at 255 -> white screen. The launcher must generate or
+        # verify the LUT and fall back to no vkBasalt if that fails.
+        ctl = _read(os.path.join(SCRIPTS_DIR, "l2_ctl.sh"))
+        self.assertIn('gen_color_lut.py" ensure --vkbasalt-conf "${vkb_conf}"', ctl)
+        self.assertIn("L2_VKBASALT_CONF", ctl, "A/B override for the vkBasalt config")
+        self.assertNotIn('VKBASALT_CONFIG_FILE="${L2_TOOLS_DIR}/vkbasalt/vkBasalt.conf"', ctl)
+        self.assertEqual(ctl.count('export VKBASALT_CONFIG_FILE="${vkb_conf}"'), 3)
+        i_ensure = ctl.index('gen_color_lut.py" ensure')
+        self.assertLess(i_ensure, ctl.index('export VKBASALT_CONFIG_FILE="${vkb_conf}"'))
+
+    def test_apply_tuning_generates_lut(self):
+        apply = _read(os.path.join(SCRIPTS_DIR, "apply_tuning.sh"))
+        self.assertIn('gen_color_lut.py" ensure', apply)
 
     def test_visual_profiles_keep_vkbasalt_and_dxvk_enabled(self):
         for sid in VISUAL_PROFILES:
@@ -249,6 +318,15 @@ class TestEnforcementWiring(unittest.TestCase):
         ctl = _read(os.path.join(SCRIPTS_DIR, "l2_ctl.sh"))
         self.assertIn("toggle_logging=Shift_L+F2,log_interval=0", ctl)
         self.assertNotIn("log_interval=100", ctl)
+
+    def test_exit_trap_helpers_do_not_use_function_locals(self):
+        # Regression 2026-12-21: cleanup_run runs from the EXIT trap after run_server returned, so the
+        # function-local _dualbox_dir was gone and `set -u` aborted with "variable sin asignar" (exit 1),
+        # skipping the WindowsInfo.ini/iwo/crest sync between optimizado and asedio.
+        ctl = _read(os.path.join(SCRIPTS_DIR, "l2_ctl.sh"))
+        body = ctl.split("    sync_ui_state() {", 1)[1].split("\n    }\n", 1)[0]
+        self.assertNotIn("${_dualbox_dir}", body)
+        self.assertIn("_L2_DUALBOX_DIR", body)
 
     def test_doctor_runs_visual_guard(self):
         ctl = _read(os.path.join(SCRIPTS_DIR, "l2_ctl.sh"))
@@ -330,6 +408,21 @@ class TestVisualGuardAudit(unittest.TestCase):
             self._w("config/servers.json", json.dumps(self.servers))
             findings = self.vg.audit(self.root)
             self.assertTrue(any(f["kind"] == "config" and f["server"] == "p1" for f in findings), (bad, findings))
+
+    def test_missing_or_stale_lut_is_reported(self):
+        import gen_color_lut  # noqa: E402
+        lut = os.path.join(self.root, "tools", "vkbasalt", "luts", "l2_remaster.cube")
+        tmpl = "effects = lut:cas\nlutFile = \"/mnt/disk4u/L2/tools/vkbasalt/luts/l2_remaster.cube\"\n"
+        self._w("config/vkBasalt.conf.template", tmpl)
+        self._w("tools/vkbasalt/vkBasalt.conf", tmpl.replace("/mnt/disk4u/L2", self.root))
+        grade = {"tonemap": {}, "vibrance": {"Vibrance": 0.0}, "curves": {"Contrast": 0.0}, "lut_size": 2}
+        self._w("config/color_grade.json", json.dumps(grade))
+        self.assertTrue(any(f["kind"] == "vkbasalt" and "LUT" in f["detail"] for f in self.vg.audit(self.root)))
+        gen_color_lut.write_cube(lut, grade)
+        self.assertEqual(self.vg.audit(self.root), [])
+        grade["vibrance"]["Vibrance"] = 0.5
+        self._w("config/color_grade.json", json.dumps(grade))
+        self.assertTrue(any(f["kind"] == "vkbasalt" and "LUT" in f["detail"] for f in self.vg.audit(self.root)))
 
     def test_missing_live_vkbasalt_conf_is_reported(self):
         os.unlink(os.path.join(self.root, "tools", "vkbasalt", "vkBasalt.conf"))

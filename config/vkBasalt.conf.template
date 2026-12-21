@@ -1,37 +1,32 @@
-# vkBasalt Remaster Extreme Profile for Lineage 2 Interlude (l2sudamerica-lab / optimized)
+# vkBasalt Remaster Profile for Lineage 2 Interlude (optimized / optimized-plus)
 # Toggle all effects on/off live in-game with Home key
-effects = smaa:deband:tonemap:vibrance:curves:cas
+# Phase B chain: SMAA -> deband -> colour LUT -> DLS sharpen (single 8-bit colour quantisation)
+effects = smaa:deband:lut:dls
 
 reshadeTexturePath = "/mnt/disk4u/L2/tools/vkbasalt/reshade-shaders/Textures"
 reshadeIncludePath = "/mnt/disk4u/L2/tools/vkbasalt/reshade-shaders/Shaders"
 depthCapture = off
 
-# ReShade / SweetFX .fx shaders
-tonemap = /mnt/disk4u/L2/tools/vkbasalt/sweetfx/Shaders/SweetFX/Tonemap.fx
-vibrance = /mnt/disk4u/L2/tools/vkbasalt/reshade-shaders/Shaders/Vibrance.fx
-curves = /mnt/disk4u/L2/tools/vkbasalt/reshade-shaders/Shaders/Curves.fx
+# Colour grade (former Tonemap Gamma 0.96/Exposure 0.04/Saturation 0.08 + Vibrance 0.34 + Curves 0.32)
+# baked into a 64^3 LUT by scripts/gen_color_lut.py from config/color_grade.json.
+# l2_ctl.sh run / apply_tuning.sh regenerate it when the grade changes (missing LUT = white screen).
+lutFile = "/mnt/disk4u/L2/tools/vkbasalt/luts/l2_remaster.cube"
 
-# Tonemap: subtle lift paired with neutral engine Gamma=1.000000 (no double gamma crush)
-Gamma = 0.96
-Exposure = 0.04
-Saturation = 0.08
-Defog = 0.0
-
-# Balanced color & contrast
-Vibrance = 0.34
-Contrast = 0.32
-
-# Built-in SPIR-V deband (runs before tonemap/curves to eliminate 8-bit sky/fog banding without softening UI text)
+# Built-in SPIR-V deband (runs before the LUT to eliminate 8-bit sky/fog banding without softening UI text)
 debandAvgdiff = 2.4
 debandMaxdiff = 5.0
 debandMiddiff = 2.2
 debandRange = 14.0
 debandIterations = 3
 
-# Built-in CAS + SMAA (0.45 avoids texel grid/trama on 2006 textures)
-casSharpness = 0.45
+# Built-in DLS (NVIDIA luma-only sharpen + denoise): replaces CAS 0.45, fewer colour halos on UI text
+dlsSharpness = 0.40
+dlsDenoise = 0.20
+
+# Built-in SMAA
 smaaEdgeDetection = luma
-smaaThreshold = 0.05
+# 0.10 = SMAA default; 0.05 softened UI glyph edges under luma detection
+smaaThreshold = 0.10
 smaaMaxSearchSteps = 32
 smaaMaxSearchStepsDiag = 16
 smaaCornerRounding = 25

@@ -1,0 +1,21 @@
+{
+  "_comment": "Colour grade baked into tools/vkbasalt/luts/l2_remaster.cube by scripts/gen_color_lut.py (replaces the tonemap:vibrance:curves vkBasalt passes). Values are the exact Phase A shader parameters; edit here, the launcher regenerates the LUT.",
+  "tonemap": {
+    "Gamma": 0.96,
+    "Exposure": 0.04,
+    "Saturation": 0.08,
+    "Bleach": 0.0,
+    "Defog": 0.0,
+    "FogColor": [0.0, 0.0, 1.0]
+  },
+  "vibrance": {
+    "Vibrance": 0.34,
+    "VibranceRGBBalance": [1.0, 1.0, 1.0]
+  },
+  "curves": {
+    "Mode": 0,
+    "Formula": 4,
+    "Contrast": 0.32
+  },
+  "lut_size": 64
+}

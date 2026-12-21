@@ -71,6 +71,10 @@
       },
       "winetricks": ["corefonts", "tahoma", "d3dx9", "vcrun2008", "msxml4"],
       "option_overrides": {
+        "Video": {
+          "RenderActorLimited": "6",
+          "WeatherEffect": "2"
+        },
         "ClippingRange": {
           "Terrain": "8.000000",
           "Actor": "8.000000",
@@ -124,6 +128,10 @@
       },
       "winetricks": ["corefonts", "tahoma", "d3dx9", "vcrun2008", "msxml4"],
       "option_overrides": {
+        "Video": {
+          "RenderActorLimited": "6",
+          "WeatherEffect": "2"
+        },
         "ClippingRange": {
           "Terrain": "8.000000",
           "Actor": "8.000000",

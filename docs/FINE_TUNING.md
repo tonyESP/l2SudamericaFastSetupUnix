@@ -19,7 +19,7 @@ d3d9.maxFrameLatency = 1
 
 # Filtro anisotrópico forzado a x16 (en perfil diario) y LOD bias sutil
 d3d9.samplerAnisotropy = 16
-d3d9.samplerLodBias = -0.25
+d3d9.samplerLodBias = -0.375
 
 # Estabilidad de buffers y Alt-Tab en Wine/X11
 d3d9.deferSurfaceCreation = True

@@ -93,4 +93,12 @@ with open(dst, "w", encoding="utf-8") as f:
     f.write(text.replace("/mnt/disk4u/L2", root))
 ' "${L2_CONFIG_DIR}/vkBasalt.conf.template" "${L2_TOOLS_DIR}/vkbasalt/vkBasalt.conf" "${L2_PROJECT_ROOT}"
     log_success "vkBasalt.conf actualizado en ${L2_TOOLS_DIR}/vkbasalt/vkBasalt.conf"
+    # LUT de color (tonemap+vibrance+curves horneados): sin el .cube vkBasalt pinta la pantalla en blanco
+    if lut_status=$(python3 "${SCRIPT_DIR}/gen_color_lut.py" ensure --vkbasalt-conf "${L2_TOOLS_DIR}/vkbasalt/vkBasalt.conf" \
+            --grade "${L2_CONFIG_DIR}/color_grade.json"); then
+        log_success "LUT de color vkBasalt ${lut_status}"
+    else
+        log_error "No se pudo generar la LUT de color (config/color_grade.json); usa --no-vkbasalt hasta corregirlo."
+        exit 1
+    fi
 fi

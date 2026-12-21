@@ -137,7 +137,38 @@ def audit(root: str) -> List[Finding]:
                     "server": "*", "kind": "vkbasalt",
                     "detail": "tools/vkbasalt/vkBasalt.conf difiere de config/vkBasalt.conf.template",
                 })
+        if live is not None:
+            lut_issue = _lut_issue(live, os.path.join(cfg, "color_grade.json"))
+            if lut_issue:
+                findings.append({"server": "*", "kind": "vkbasalt", "detail": lut_issue})
     return findings
+
+
+def _lut_issue(vkbasalt_conf: str, grade_json: str) -> Optional[str]:
+    """LUT used by the live vkBasalt chain must exist and match config/color_grade.json."""
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import gen_color_lut  # noqa: E402
+
+    conf = {}
+    for raw in vkbasalt_conf.splitlines():
+        line = raw.strip()
+        if line and not line.startswith("#") and "=" in line:
+            k, v = line.split("=", 1)
+            conf[k.strip()] = v.strip().strip('"')
+    if "lut" not in [e.strip() for e in conf.get("effects", "").split(":")]:
+        return None
+    lut = conf.get("lutFile", "")
+    fix = "(se regenera en el próximo 'l2_ctl.sh run' o ./scripts/apply_tuning.sh <id>)"
+    if not lut or not os.path.isfile(lut):
+        return f"LUT de color ausente: {lut or '(sin lutFile)'} — vkBasalt mostraría pantalla blanca {fix}"
+    try:
+        with open(grade_json, "r", encoding="utf-8") as f:
+            want = gen_color_lut.source_digest(json.load(f))
+    except (OSError, ValueError) as exc:
+        return f"config/color_grade.json ilegible: {exc}"
+    if gen_color_lut.current_digest(lut) != want:
+        return f"LUT de color desactualizada respecto a config/color_grade.json {fix}"
+    return None
 
 
 def main(argv: List[str]) -> int:

@@ -8,7 +8,7 @@ d3d9.presentInterval = 0
 
 # Force 16x Anisotropic Filtering + sharper negative LOD bias for distant textures
 d3d9.samplerAnisotropy = 16
-d3d9.samplerLodBias = -0.25
+d3d9.samplerLodBias = -0.375
 d3d9.clampNegativeLodBias = False
 d3d9.seamlessCubes = True
 d3d9.dpiAware = True
@@ -17,8 +17,9 @@ d3d9.maxFrameLatency = 1
 # Defer surface creation for clean Alt+Tab and window resize stability
 d3d9.deferSurfaceCreation = True
 
-# Allow full VRAM utilization without legacy 2006 memory cap
-d3d9.textureMemory = 0
+# d3d9.textureMemory intentionally left at the DXVK default (100 MB). It only caps *mapped* locked
+# textures in virtual memory and never affects quality or VRAM (per DXVK docs). 0 (unlimited) lets the
+# 32-bit L2.exe exhaust its address space in long sessions.
 
 # Keep DXVK 3.2.1 default (d3d9.cachedWriteOnlyBuffers = False) so write-only D3DPOOL_DEFAULT
 # buffers stay in fast GPU-visible memory; setting True forces cached system RAM over PCIe and degrades performance.

@@ -42,7 +42,7 @@ Para llevar el cliente más allá de WineD3D sin tocar `l2.ini` (cifrado RSA) ni
   - `d3d9.maxFrameRate = 60` (ajustado al panel real `60.06 Hz` para evitar *thermal throttling*).
   - `d3d9.presentInterval = 0`, `d3d9.maxFrameLatency = 1`, `dxvk.latencySleep = True`.
   - `dxvk.allowFse = False`, `d3d9.deviceLossOnFocusLoss = False` (mantiene el dispositivo D3D9 activo y evita pantallas negras irrecuperables al pulsar la tecla Windows/Super o hacer Alt-Tab; complementado con `UseTakeFocus=N` en Wine X11 Driver).
-  - `d3d9.samplerAnisotropy = 16`, `d3d9.samplerLodBias = -0.25`, `d3d9.clampNegativeLodBias = False`, `d3d9.seamlessCubes = True`, `dxvk.numCompilerThreads = 4` (evita *shimmer*/trama en DXT de 2006 y contención de hilos en dual-box).
+  - `d3d9.samplerAnisotropy = 16`, `d3d9.samplerLodBias = -0.375`, `d3d9.clampNegativeLodBias = False`, `d3d9.seamlessCubes = True`, `dxvk.numCompilerThreads = 4` (evita *shimmer*/trama en DXT de 2006 y contención de hilos en dual-box).
 - **Sistema y Red (`l2_ctl.sh`, `l2_auth_redir.so`, `l2_auth_proxy.py`)**:
   - Catálogo de 3 perfiles operativos:
     1. `l2sudamerica-interlude`: fallback seguro bajo WineD3D.
@@ -57,7 +57,7 @@ Para llevar el cliente más allá de WineD3D sin tocar `l2.ini` (cifrado RSA) ni
   - Red por socket sin privilegios (`L2_TCP_NODELAY=1`, en 32 y 64 bits con `$LIB`): `TCP_NODELAY` blindado en `setsockopt`, `TCP_QUICKACK`, `TCP_THIN_LINEAR_TIMEOUTS`, `TCP_THIN_DUPACK` e `IP_TOS=0xb8` (DSCP EF / Wi-Fi WMM Voz `AC_VO`) tanto en `l2_auth_redir.so` como en `l2_auth_proxy.py`.
 - **Post-procesado Vulkan 32-bit (`vkBasalt` en `l2suda-optimizado`)**:
   - **Perfil anterior (backup `vkBasalt.conf.bak-remaster`)**: `effects = deband:smaa:vibrance:curves:cas` (`Vibrance=0.38`, `Contrast=0.45`, `casSharpness=0.65`).
-  - **Perfil Remaster Extreme actual (`l2suda-optimizado`)**: `effects = smaa:tonemap:vibrance:curves:cas` (sin `deband` para no suavizar el micro-detalle de `cas`; `Tonemap` `Gamma=0.96`/`Exposure=0.04`/`Saturation=0.08`/`Defog=0.0` emparejado con `Gamma=1.000000` neutro en `Option.ini`, `Vibrance=0.34`, `Contrast=0.32`, `casSharpness=0.45`, toggle en vivo con `Home`).
+  - **Perfil Remaster Extreme actual (`l2suda-optimizado`)**: `effects = smaa:deband:lut:dls` (gradación `Tonemap` `Gamma=0.96`/`Exposure=0.04`/`Saturation=0.08` + `Vibrance=0.34` + `Curves` `Contrast=0.32` horneada en LUT 64³ por `scripts/gen_color_lut.py` desde `config/color_grade.json`, emparejada con `Gamma=1.000000` neutro en `Option.ini`; `dlsSharpness=0.40`, `dlsDenoise=0.20`, `smaaThreshold=0.10`; toggle en vivo con `Home`).
   - **Motor UE2.5 (`clients/l2suda-optimizado/system/Option.ini`, backup `Option.ini.bak-pre-grad`)**: `Gamma=1.000000`, `PostProc=0`, `L2WaterEffect.EffectType=2`, `[ClippingRange]` ampliado (`Terrain=10`, `Actor=8`, `StaticMesh=8`, `StaticMeshLod=8`, `Pawn=6`).
   - Mantener `AntiAliasing=0`, `UseAGP=False`, `GPUAnimation=False` y `PostProc=0` en `Option.ini` (con `GPUAnimation=True` crashea en Gatekeeper/ciudad; `PostProc>0`, especialmente `PostProc=3` / HDR, provoca GPF en `FD3DRenderInterface::SetPixelShaderConstant <- UHDREffect::PostRender`; `AntiAliasing>0` puede bloquear `depthCapture` en Vulkan/DXVK). `l2_ctl.sh` sanea automáticamente `UseAGP=False`, `GPUAnimation=False` y `PostProc=0` antes de cada arranque.
 
