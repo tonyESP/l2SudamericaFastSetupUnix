@@ -56,6 +56,8 @@ Inspección en solo lectura realizada sobre `nwindow.dll` y `engine.dll`:
   - Redirige conexiones TCP salientes al puerto **`1863`** → `127.0.0.1:${L2_MSN_PORT:-18630}` (reutilizando el mismo patrón seguro que `2106 -> L2_AUTH_PROXY_PORT`).
   - **Fallback Passport condicional (solo si la prueba en vivo de Fase 1 lo exige)**: si `nwindow.dll` rechaza el atajo `USR <trid> OK` y fuerza la llamada HTTPS a `nexus.passport.com:443`, redirigir exclusivamente `nexus.passport.com:443` → `127.0.0.1:${L2_MSN_PASSPORT_PORT:-18643}` con una CA local confiada únicamente dentro del `WINEPREFIX` aislado.
 - Con `L2_MSN_BRIDGE=0` (por defecto), el shim no intercepta ni modifica tráfico en `1863` ni `443`.
+- **Resolución fail-closed** (tras el review): `messenger.hotmail.com` y `nexus.passport.com` **solo** resuelven a los sumideros IPv4 `198.18.0.1`/`198.18.0.2` vía `getaddrinfo`, `gethostbyname(_r)` y `gethostbyname2(_r)`. Cualquier consulta no-IPv4 de esos hosts devuelve `EAI_NONAME`/`HOST_NOT_FOUND`, porque el hook de `connect()` solo reescribe esas IPv4. Antes de este arreglo, `gethostbyname2(AF_INET)` devolvía la IP real de Microsoft y podía filtrar el login Passport.
+- **Marcador ABI** `L2_SHIM_ABI=2` embebido en `.rodata`, que sobrevive a `--strip-all`. `l2_ctl.sh run --msn` aborta si algún `.so` no lo contiene (shim anterior a los hooks MSN) y pide recompilar con `./quick_setup.sh --non-interactive`.
 
 ### B. Daemon local en Python stdlib (`scripts/l2_msn_bridge.py`)
 - Sin dependencias externas (`asyncio` / `selectors` + `urllib.request`, consistente con `scripts/l2_auth_proxy.py`).
@@ -68,6 +70,11 @@ Inspección en solo lectura realizada sobre `nwindow.dll` y `engine.dll`:
 ### C. Integración CLI (`scripts/l2_ctl.sh`)
 - Nuevo flag **`--msn`** (o `L2_MSN_BRIDGE=1`) en `cmd_run`.
 - Arranca `scripts/l2_msn_bridge.py` en segundo plano junto a `l2_auth_proxy.py`, registra su PID en `cleanup_run` para apagado limpio al cerrar L2 y exporta `L2_MSN_BRIDGE=1` y `L2_MSN_PORT=<puerto_libre>`.
+- **Dual-box**: `--msn` se ignora (con `log_warn`) si ya hay otra instancia L2 activa. El wineserver compartido es quien ejecuta `connect()` y conserva el entorno de la primera instancia, así que un segundo puente nunca se usaría y el cierre de la primera instancia mataría el puente del que dependería la segunda.
+- La CA local se importa (con `wineserver -w` previo y verificación `reg query` más un reintento) siempre que su SHA-1 no esté en `system.reg`, también en prefijos recién creados. Si falla la generación de la CA, se aborta con un mensaje claro.
+- `l2_ctl.sh stop [perfil]` también termina los `l2_msn_bridge.py` de este proyecto (filtrados por perfil vía `msn_bridge_<id>.log`).
+- Umbrales de alertas de "Sistema Linux": `L2_MSN_GPU_HOT_C` (85) y `L2_MSN_RTT_LAG_MS` (300), en env o `.env`.
+- **Riesgo aceptado (nit del review)**: el certificado Passport es una CA raíz (`CA:TRUE`) confiada solo dentro del prefijo aislado, con la clave en `l2_msn_ca/` (`0700`/`0600`). Migrar a un certificado hoja `CA:FALSE` requiere verificar en vivo que wininet de Wine lo acepta. Queda pendiente para no romper el inicio de sesión validado.
 
 ---
 

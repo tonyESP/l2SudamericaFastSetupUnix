@@ -582,6 +582,14 @@ print("1" if srv.get("lsfg") else "0")
         if [[ "${cli_msn}" == "1" || "${L2_MSN_BRIDGE:-0}" == "1" ]]; then
             use_msn=1
         fi
+        if [[ "${use_msn}" == "1" && "${has_active_l2}" != "0" ]]; then
+            # Dual-box: Wine 11.22's wineserver performs connect() and keeps the env of
+            # the FIRST instance, so a 2nd bridge/port would never be used and the 1st
+            # instance's cleanup would kill the bridge this client depends on.
+            log_warn "--msn ignorado: ya hay otra instancia L2 activa (wineserver compartido). Lanza --msn solo en la primera instancia."
+            use_msn=0
+            export L2_MSN_BRIDGE=0
+        fi
         if [[ "${use_msn}" == "1" ]]; then
             local msn_port="${L2_MSN_PORT:-18630}"
             if [[ -z "${L2_MSN_PORT:-}" ]] && command -v ss >/dev/null 2>&1; then
@@ -602,6 +610,21 @@ print("1" if srv.get("lsfg") else "0")
                 log_error "Falta shim de red para --msn: ${msn_shim_so}"
                 exit 1
             fi
+            # Fail closed on a stale shim (built before the MSN/Passport hooks): it would
+            # let nwindow.dll reach the real messenger/passport hosts.
+            local msn_shim_abi="L2_SHIM_ABI=2"
+            local -a msn_shim_files=("${msn_shim_so}")
+            if [[ -f "${msn_shim_32}" && -f "${msn_shim_64}" ]]; then
+                msn_shim_files=("${msn_shim_32}" "${msn_shim_64}")
+            fi
+            local msn_shim_f
+            for msn_shim_f in "${msn_shim_files[@]}"; do
+                if ! grep -aq "${msn_shim_abi}" "${msn_shim_f}" 2>/dev/null; then
+                    log_error "Shim desactualizado para --msn (falta ${msn_shim_abi}): ${msn_shim_f}"
+                    log_error "Recompila con ./quick_setup.sh --non-interactive. --msn abortado para no exponer Passport/MSN."
+                    exit 1
+                fi
+            done
             # Export MSN env + LD_PRELOAD BEFORE any Wine command (including `reg import`),
             # because Wine 11.22's wineserver itself executes connect() for async Winsock sockets.
             export L2_MSN_BRIDGE=1
@@ -623,14 +646,17 @@ print("1" if srv.get("lsfg") else "0")
                 WINEPREFIX="${prefix_path}" "${msn_ws}" -w >/dev/null 2>&1 || true
             fi
             local msn_ca_info msn_ca_cert msn_ca_key msn_ca_reg msn_ca_sha1
-            msn_ca_info=$(env -u LD_PRELOAD python3 "${SCRIPT_DIR}/l2_msn_bridge.py" --prepare-ca-dir "${prefix_path}/l2_msn_ca")
+            if ! msn_ca_info=$(env -u LD_PRELOAD python3 "${SCRIPT_DIR}/l2_msn_bridge.py" --prepare-ca-dir "${prefix_path}/l2_msn_ca"); then
+                log_error "No se pudo generar la CA local MSNP8 (¿falta openssl?). --msn abortado."
+                exit 1
+            fi
             {
                 read -r msn_ca_cert
                 read -r msn_ca_key
                 read -r msn_ca_reg
                 read -r msn_ca_sha1
             } <<< "${msn_ca_info}"
-            if [[ -f "${prefix_path}/system.reg" ]] && ! grep -qi "${msn_ca_sha1}" "${prefix_path}/system.reg" 2>/dev/null; then
+            if ! grep -qi "${msn_ca_sha1}" "${prefix_path}/system.reg" 2>/dev/null; then
                 log_info "Registrando CA local MSNP8 Passport solo en prefijo aislado (${prefix_path})..."
                 WINEPREFIX="${prefix_path}" WINEDEBUG=-all "${runner_bin}" reg import "${msn_ca_reg}" >/dev/null 2>&1 || true
                 local msn_ca_key_path="HKLM\\Software\\Microsoft\\SystemCertificates\\Root\\Certificates\\${msn_ca_sha1}"

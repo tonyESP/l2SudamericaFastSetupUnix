@@ -254,6 +254,7 @@ def build_root_cert_reg(der_bytes: bytes) -> tuple[str, str]:
 def ensure_passport_ca_and_reg(ca_dir: str) -> tuple[str, str, str, str]:
     """Create (or reuse) a prefix-isolated CA/server cert for nexus.passport.com."""
     os.makedirs(ca_dir, mode=0o700, exist_ok=True)
+    os.chmod(ca_dir, 0o700)  # makedirs(mode=) does not tighten a pre-existing dir
     cert_path = os.path.join(ca_dir, "passport.crt")
     key_path = os.path.join(ca_dir, "passport.key")
     reg_path = os.path.join(ca_dir, "passport_root.reg")

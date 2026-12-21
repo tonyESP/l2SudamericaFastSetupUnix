@@ -14,6 +14,7 @@ import ssl
 import subprocess
 import sys
 import tempfile
+import textwrap
 import threading
 import time
 import unittest
@@ -622,6 +623,133 @@ class TestMsnBridge(unittest.TestCase):
             stop_ev.set()
             listener.close()
             t.join(timeout=2.0)
+
+    def _build_fresh_shim(self, outdir: str) -> str:
+        import shutil
+        if shutil.which("gcc") is None:
+            self.skipTest("gcc not available")
+        so = os.path.join(outdir, "l2_auth_redir.so")
+        cc = subprocess.run(["gcc", "-shared", "-fPIC", "-O2", SHIM_C, "-o", so, "-ldl"],
+                            capture_output=True, text=True)
+        self.assertEqual(cc.returncode, 0, cc.stderr)
+        return so
+
+    def test_shim_msn_hosts_never_resolve_to_real_addresses(self):
+        """Regression (review): AF_INET6 / gethostbyname2(_r) lookups bypassed the
+        rewrite, so the Passport login (credentials) could reach the real host."""
+        probe = textwrap.dedent(
+            """
+            import ctypes, socket, sys
+            libc = ctypes.CDLL(None)
+            out = []
+            for host in ("nexus.passport.com", "messenger.hotmail.com"):
+                try:
+                    v6 = socket.getaddrinfo(host, 443, socket.AF_INET6, socket.SOCK_STREAM)
+                    out.append(f"{host} v6 LEAK {v6[0][4][0]}")
+                except socket.gaierror:
+                    out.append(f"{host} v6 blocked")
+                anyfam = {i[4][0] for i in socket.getaddrinfo(host, 443, 0, socket.SOCK_STREAM)}
+                out.append(f"{host} any {sorted(anyfam)}")
+
+            class HostEnt(ctypes.Structure):
+                _fields_ = [("h_name", ctypes.c_char_p), ("h_aliases", ctypes.c_void_p),
+                            ("h_addrtype", ctypes.c_int), ("h_length", ctypes.c_int),
+                            ("h_addr_list", ctypes.POINTER(ctypes.POINTER(ctypes.c_ubyte)))]
+            libc.gethostbyname2.restype = ctypes.POINTER(HostEnt)
+            libc.gethostbyname2.argtypes = [ctypes.c_char_p, ctypes.c_int]
+            def first_addr(he):
+                if not he:
+                    return None
+                h = he.contents
+                if not h.h_addr_list or not h.h_addr_list[0]:
+                    return None
+                return ".".join(str(h.h_addr_list[0][i]) for i in range(4)) if h.h_length == 4 else "v6"
+            for af, name in ((socket.AF_INET, "v4"), (socket.AF_INET6, "v6")):
+                out.append(f"ghbn2 {name} {first_addr(libc.gethostbyname2(b'nexus.passport.com', af))}")
+                ret = HostEnt(); buf = ctypes.create_string_buffer(4096)
+                res = ctypes.POINTER(HostEnt)(); herr = ctypes.c_int()
+                libc.gethostbyname2_r(b"nexus.passport.com", af, ctypes.byref(ret), buf,
+                                      ctypes.c_size_t(4096), ctypes.byref(res), ctypes.byref(herr))
+                out.append(f"ghbn2_r {name} {first_addr(res)}")
+            print("\\n".join(out))
+            """
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            so = self._build_fresh_shim(tmp)
+            env = os.environ.copy()
+            env.update(LD_PRELOAD=so, L2_MSN_BRIDGE="1", L2_MSN_PORT="18630",
+                       L2_MSN_TARGET_PORT="1863", L2_MSN_PASSPORT_PORT="18643")
+            res = subprocess.run([sys.executable, "-I", "-c", probe], env=env,
+                                 capture_output=True, text=True, timeout=30)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        lines = res.stdout.splitlines()
+        self.assertIn("nexus.passport.com v6 blocked", lines)
+        self.assertIn("messenger.hotmail.com v6 blocked", lines)
+        self.assertIn("nexus.passport.com any ['198.18.0.2']", lines)
+        self.assertIn("messenger.hotmail.com any ['198.18.0.1']", lines)
+        self.assertIn("ghbn2 v4 198.18.0.2", lines)
+        self.assertIn("ghbn2 v6 None", lines)
+        self.assertIn("ghbn2_r v4 198.18.0.2", lines)
+        self.assertIn("ghbn2_r v6 None", lines)
+
+    def test_shim_abi_marker_survives_hardened_build_and_is_enforced(self):
+        """Regression (review): a stale pre-MSN shim was accepted by --msn while the
+        launcher claimed the private bridge was active (fail open)."""
+        with open(SHIM_C, "r", encoding="utf-8") as f:
+            csrc = f.read()
+        m = re.search(r'"(L2_SHIM_ABI=\d+)"', csrc)
+        self.assertIsNotNone(m, "shim must embed an ABI marker string")
+        marker = m.group(1)
+        import shutil
+        if shutil.which("gcc") is None:
+            self.skipTest("gcc not available")
+        with tempfile.TemporaryDirectory() as tmp:
+            so = os.path.join(tmp, "s.so")
+            flags = ["-Wall", "-Wextra", "-Werror", "-fstack-protector-strong", "-D_FORTIFY_SOURCE=2",
+                     "-Wl,-z,relro,-z,now", "-Wl,--strip-all"]
+            cc = subprocess.run(["gcc", "-shared", "-fPIC", "-O2", *flags, SHIM_C, "-o", so, "-ldl"],
+                                capture_output=True, text=True)
+            self.assertEqual(cc.returncode, 0, cc.stderr)
+            with open(so, "rb") as fh:
+                self.assertIn(marker.encode("ascii"), fh.read(), "marker must survive --strip-all")
+        with open(L2_CTL, "r", encoding="utf-8") as f:
+            src = f.read()
+        block = src[src.index('if [[ "${use_msn}" == "1" ]]; then'):]
+        idx_marker = block.index(marker)
+        self.assertLess(idx_marker, block.index("export L2_MSN_BRIDGE=1"))
+        self.assertIn("grep -aq", block[idx_marker - 600: idx_marker + 600])
+
+    def test_l2_ctl_refuses_msn_in_dualbox_shared_wineserver(self):
+        """Regression (review): a 2nd instance shares the 1st wineserver (which does
+        connect()), so its own bridge/port is never used and gets killed by the 1st."""
+        with open(L2_CTL, "r", encoding="utf-8") as f:
+            src = f.read()
+        idx_block = src.index('if [[ "${use_msn}" == "1" ]]; then')
+        head = src[:idx_block]
+        guard = head.rindex('"${has_active_l2}" != "0"')
+        self.assertIn("use_msn=0", head[guard:])
+        self.assertIn("log_warn", head[guard:])
+
+    def test_l2_ctl_ca_import_does_not_require_existing_system_reg(self):
+        with open(L2_CTL, "r", encoding="utf-8") as f:
+            src = f.read()
+        block = src[src.index('if [[ "${use_msn}" == "1" ]]; then'):]
+        self.assertNotIn('-f "${prefix_path}/system.reg" ]] && ! grep -qi "${msn_ca_sha1}"', block)
+        self.assertIn('! grep -qi "${msn_ca_sha1}"', block)
+        self.assertIn("if ! msn_ca_info=$(", block, "CA preparation failure must be handled, not crash set -e")
+
+    def test_ensure_ca_dir_is_private_even_if_preexisting(self):
+        mod = self._import_bridge()
+        import shutil
+        if shutil.which("openssl") is None:
+            self.skipTest("openssl not available")
+        with tempfile.TemporaryDirectory() as tmp:
+            ca_dir = os.path.join(tmp, "ca")
+            os.makedirs(ca_dir, mode=0o755)
+            os.chmod(ca_dir, 0o755)
+            mod.ensure_passport_ca_and_reg(ca_dir)
+            self.assertEqual(os.stat(ca_dir).st_mode & 0o777, 0o700)
+            self.assertEqual(os.stat(os.path.join(ca_dir, "passport.key")).st_mode & 0o777, 0o600)
 
     def test_l2_ctl_msn_flag_opt_in_and_cleanup(self):
         chk = subprocess.run(["bash", "-n", L2_CTL], capture_output=True, text=True)

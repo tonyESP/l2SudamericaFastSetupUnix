@@ -35,6 +35,13 @@ static int (*g_orig_close)(int) = NULL;
 static int (*g_orig_getaddrinfo)(const char *, const char *, const struct addrinfo *, struct addrinfo **) = NULL;
 static int (*g_orig_gethostbyname_r)(const char *, struct hostent *, char *, size_t, struct hostent **, int *) = NULL;
 static struct hostent *(*g_orig_gethostbyname)(const char *) = NULL;
+static struct hostent *(*g_orig_gethostbyname2)(const char *, int) = NULL;
+static int (*g_orig_gethostbyname2_r)(const char *, int, struct hostent *, char *, size_t, struct hostent **, int *) = NULL;
+
+/* ABI marker checked by `l2_ctl.sh run --msn` (grep -a on the .so) so a stale
+ * pre-MSN shim fails closed instead of letting MSN/Passport reach the internet.
+ * Bump when the MSN redirection contract changes. Survives --strip-all (.rodata). */
+__attribute__((used)) static const char g_l2_shim_abi[] = "L2_SHIM_ABI=2";
 
 static int g_nodelay_enabled = 0;
 static int g_target_port = 2106;
@@ -73,6 +80,8 @@ static void l2_auth_redir_init(void) {
     g_orig_getaddrinfo = dlsym(RTLD_NEXT, "getaddrinfo");
     g_orig_gethostbyname_r = dlsym(RTLD_NEXT, "gethostbyname_r");
     g_orig_gethostbyname = dlsym(RTLD_NEXT, "gethostbyname");
+    g_orig_gethostbyname2 = dlsym(RTLD_NEXT, "gethostbyname2");
+    g_orig_gethostbyname2_r = dlsym(RTLD_NEXT, "gethostbyname2_r");
 
     const char *nodelay_env = getenv("L2_TCP_NODELAY");
     g_nodelay_enabled = (nodelay_env && nodelay_env[0] == '1' && nodelay_env[1] == '\0') ? 1 : 0;
@@ -160,6 +169,19 @@ static inline int is_msn_dispatch_host(const char *host) {
 static inline int is_msn_passport_host(const char *host) {
     return g_msn_bridge_enabled && g_msn_passport_port > 0 &&
            host && strcasecmp(host, "nexus.passport.com") == 0;
+}
+
+/* Local sinkhole IPv4 for an MSN host, or NULL if the host is not redirected.
+ * The connect() hook only rewrites these IPv4 addresses, so MSN hosts must
+ * NEVER resolve to anything else (real IPv4/IPv6 would leak the Passport login). */
+static inline const char *msn_sinkhole_ip(const char *host) {
+    if (is_msn_dispatch_host(host)) {
+        return "198.18.0.1";
+    }
+    if (is_msn_passport_host(host)) {
+        return "198.18.0.2";
+    }
+    return NULL;
 }
 
 static inline void rearm_quickack(int sockfd) {
@@ -337,13 +359,12 @@ int getaddrinfo(const char *node, const char *service,
             return EAI_SYSTEM;
         }
     }
-    if (is_msn_dispatch_host(node) &&
-        (!hints || hints->ai_family == AF_UNSPEC || hints->ai_family == AF_INET)) {
-        return g_orig_getaddrinfo("198.18.0.1", service, hints, res);
-    }
-    if (is_msn_passport_host(node) &&
-        (!hints || hints->ai_family == AF_UNSPEC || hints->ai_family == AF_INET)) {
-        return g_orig_getaddrinfo("198.18.0.2", service, hints, res);
+    const char *sinkhole = msn_sinkhole_ip(node);
+    if (sinkhole) {
+        if (hints && hints->ai_family != AF_UNSPEC && hints->ai_family != AF_INET) {
+            return EAI_NONAME; /* fail closed: no IPv6 route to the real host */
+        }
+        return g_orig_getaddrinfo(sinkhole, service, hints, res);
     }
     return g_orig_getaddrinfo(node, service, hints, res);
 }
@@ -369,6 +390,54 @@ int gethostbyname_r(const char *name, struct hostent *ret, char *buf,
         return g_orig_gethostbyname_r("198.18.0.2", ret, buf, buflen, result, h_errnop);
     }
     return g_orig_gethostbyname_r(name, ret, buf, buflen, result, h_errnop);
+}
+
+struct hostent *gethostbyname2(const char *name, int af) {
+    if (!g_orig_gethostbyname2) {
+        g_orig_gethostbyname2 = dlsym(RTLD_NEXT, "gethostbyname2");
+        if (!g_orig_gethostbyname2) {
+            return NULL;
+        }
+    }
+    const char *sinkhole = msn_sinkhole_ip(name);
+    if (sinkhole) {
+        if (af != AF_INET) {
+            h_errno = HOST_NOT_FOUND;
+            return NULL;
+        }
+        return g_orig_gethostbyname2(sinkhole, AF_INET);
+    }
+    return g_orig_gethostbyname2(name, af);
+}
+
+int gethostbyname2_r(const char *name, int af, struct hostent *ret, char *buf,
+                     size_t buflen, struct hostent **result, int *h_errnop) {
+    if (!g_orig_gethostbyname2_r) {
+        g_orig_gethostbyname2_r = dlsym(RTLD_NEXT, "gethostbyname2_r");
+        if (!g_orig_gethostbyname2_r) {
+            if (result) {
+                *result = NULL;
+            }
+            if (h_errnop) {
+                *h_errnop = NO_RECOVERY;
+            }
+            return ENOSYS;
+        }
+    }
+    const char *sinkhole = msn_sinkhole_ip(name);
+    if (sinkhole) {
+        if (af != AF_INET) {
+            if (result) {
+                *result = NULL;
+            }
+            if (h_errnop) {
+                *h_errnop = HOST_NOT_FOUND;
+            }
+            return 0;
+        }
+        return g_orig_gethostbyname2_r(sinkhole, AF_INET, ret, buf, buflen, result, h_errnop);
+    }
+    return g_orig_gethostbyname2_r(name, af, ret, buf, buflen, result, h_errnop);
 }
 
 struct hostent *gethostbyname(const char *name) {
