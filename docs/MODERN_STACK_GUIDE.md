@@ -215,3 +215,32 @@ python3 -m unittest discover -s tests -p "test_*.py" -v
   DISABLE_LSFG=1 XDG_DATA_DIRS="$PWD/tools/lsfg_vk/xdg:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}" \
     vulkaninfo --summary >/dev/null && echo "GUARD_OK"
   ```
+
+---
+
+## 5. Compartir Pantalla en Discord sin Crashes (Linux X11 + PRIME Intel/NVIDIA)
+
+### Causa raíz verificada (`coredumpctl`)
+En portátiles híbridos Intel iGPU + NVIDIA PRIME (4 GB VRAM) bajo X11, los coredumps de **Discord Flatpak** (`--ozone-platform=x11`) muestran un fallo idéntico al compartir pantalla:
+- **Por qué cae Discord**: `SIGTRAP` dentro de `/app/discord/modules/discord_voice/discord_voice.node` (aborto fatal de Chromium/Electron al intentar capturar/codificar por hardware con `OpenH264`/DMA-BUF un pixmap que reside en la otra GPU NVIDIA).
+- **Por qué a veces cae también `L2.exe`**: capturar la **ventana concreta** (`XComposite`) puede forzar recreaciones del swapchain Vulkan (`VK_ERROR_OUT_OF_DATE_KHR`, error `-1000001004`) y aumentar la presión sobre los **4 GB de VRAM** (especialmente con `--lsfg` v1.0.0 activo), pudiendo provocar un `SIGSEGV` en `L2.exe`.
+
+### Checklist antes de compartir pantalla
+1. **Ajustes dentro de Discord** *(evita la mayoría de los `SIGTRAP` en X11 + PRIME)*:
+   - **Ajustes → Avanzado → Aceleración de hardware**: **DESACTIVAR**.
+   - **Ajustes → Voz y vídeo → Códec de vídeo**: **DESACTIVAR** *Aceleración de hardware* y *Códec de vídeo H.264 / OpenH264* (para que la CPU codifique por software en VP8/VP9).
+2. **Capturar pantalla completa, NO la ventana de L2**:
+   - Elige siempre **"Pantallas → Pantalla 1"** (escritorio entero) en lugar de **"Aplicaciones → L2.exe"**.
+   - Así se lee el framebuffer ya compuesto por el escritorio sin tocar ni reiniciar el swapchain Vulkan de `L2.exe`.
+3. **Presupuesto de VRAM en GPUs de 4 GB (ej. T1200)**:
+   - Para streamear con máximo margen, lanza **sin `--lsfg`** (con `scx_lavd` ya sostiene 60 FPS nativos) o actualiza a **`lsfg-vk v2.0.0`** (~70% menos VRAM).
+4. **Si Discord oficial (Flatpak) sigue fallando**:
+   - Limpiar módulos de voz potencialmente corruptos:
+     ```bash
+     pkill -9 -f Discord || true
+     rm -rf ~/.var/app/com.discordapp.Discord/config/discord/modules/
+     ```
+   - Alternativa recomendada en Linux: **Vesktop** (no usa `discord_voice.node`, usa Electron/WebRTC moderno y comparte audio de pantalla en Linux):
+     ```bash
+     flatpak install flathub dev.vencord.Vesktop
+     ```
