@@ -1,6 +1,10 @@
 # CLAUDE.md — AI Agent Guide for Lineage 2 Sudamérica Linux Core
 
-See `AGENTS.md` for full engineering standards and architectural invariants.
+Shared source of truth for every agent (Claude Code, Antigravity, Cursor…):
+- Engineering standards & invariants: @AGENTS.md
+- Always-on rules: @.agents/rules/engineering_discipline.md
+- Skills live in `.agents/skills/` (Antigravity reads them natively; Claude Code via the `.claude/skills -> ../.agents/skills` symlink). Edit them only there.
+- Persistent memory: both agents share the Engram MCP server (`engram`, project `l2`). Search it (`mem_search`/`mem_context`) before re-investigating past work.
 
 ## Quick Setup Command
 ```bash

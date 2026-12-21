@@ -1,5 +1,6 @@
 ---
 description: Directiva Suprema de Ingeniería y estándares TDD para Lineage 2 Linux Core
+trigger: always_on
 globs: "**/*"
 ---
 
