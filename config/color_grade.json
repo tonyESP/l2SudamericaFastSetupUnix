@@ -17,5 +17,12 @@
     "Formula": 4,
     "Contrast": 0.32
   },
-  "lut_size": 64
+  "lut_size": 64,
+  "white_balance": {
+    "_comment": "Calidez aprobada in-game 2026-12-21: ganancias en luz lineal antes del tonemap, conserva luma; tonos con canal máx >= protect_hi (texto UI, nombres, blancos) intactos.",
+    "temp": 0.8,
+    "tint": 0.0,
+    "protect_lo": 0.55,
+    "protect_hi": 0.8
+  }
 }

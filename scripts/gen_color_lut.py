@@ -40,13 +40,21 @@ Params = Mapping[str, Any]
 GENERATOR_VERSION = "1"
 DIGEST_PREFIX = "# source-sha256: "
 GRADE_KEYS = frozenset({"tonemap", "vibrance", "curves", "lut_size"})
+# Optional operators (absent = no-op, so older grades stay valid).
+OPTIONAL_GRADE_KEYS = frozenset({"white_balance"})
+WHITE_BALANCE_KEYS = frozenset({"temp", "tint", "protect_lo", "protect_hi"})
 
 
 def validate_params(params: Params) -> None:
     """Reject grade keys this generator would silently ignore ("_"-prefixed keys are comments)."""
     if not isinstance(params, Mapping):
         raise ValueError("grade debe ser un objeto JSON")
-    unknown = sorted(k for k in params if not k.startswith("_") and k not in GRADE_KEYS)
+    unknown = sorted(k for k in params if not k.startswith("_") and k not in GRADE_KEYS | OPTIONAL_GRADE_KEYS)
+    wb = params.get("white_balance")
+    if wb is not None:
+        if not isinstance(wb, Mapping):
+            raise ValueError("white_balance debe ser un objeto JSON")
+        unknown += sorted(f"white_balance.{k}" for k in wb if not k.startswith("_") and k not in WHITE_BALANCE_KEYS)
     if unknown:
         raise ValueError(f"operadores de grade no soportados por gen_color_lut.py: {', '.join(unknown)}")
     missing = sorted(GRADE_KEYS - set(params))
@@ -113,8 +121,46 @@ def curves(c: Sequence[float], p: Params) -> RGB:
     return (x + c[0] - luma, x + c[1] - luma, x + c[2] - luma)
 
 
+_LUMA = (0.2126, 0.7152, 0.0722)
+
+
+def _srgb_to_lin(v: float) -> float:
+    return v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4
+
+
+def _lin_to_srgb(v: float) -> float:
+    v = max(v, 0.0)
+    return v * 12.92 if v <= 0.0031308 else 1.055 * v ** (1.0 / 2.4) - 0.055
+
+
+def white_balance(c: Sequence[float], p: Params) -> RGB:
+    """Warm/cool white balance as linear-light channel gains, luma-preserving.
+
+    Tones whose brightest channel is >= protect_hi are returned untouched (smoothstep blend from
+    protect_lo) so UI text, cyan nameplates and white cloth never shift hue. Approved in-game
+    2026-12-21 at temp 0.8 with protection 0.55..0.80 (0.85..1.0 turned grey sign text yellow)."""
+    t, g = float(p.get("temp", 0.0)), float(p.get("tint", 0.0))
+    lo, hi = float(p.get("protect_lo", 0.85)), float(p.get("protect_hi", 1.0))
+    lin = [_srgb_to_lin(v) for v in c]
+    gains = (1.0 + 0.10 * t, 1.0 - 0.06 * g, 1.0 - 0.10 * t)
+    out = [v * k for v, k in zip(lin, gains)]
+    y0 = sum(w * v for w, v in zip(_LUMA, lin))
+    y1 = sum(w * v for w, v in zip(_LUMA, out))
+    scale = y0 / max(y1, 1e-6)
+    warmed = [_lin_to_srgb(v * scale) for v in out]
+    keep = min(max((max(c) - lo) / max(hi - lo, 1e-3), 0.0), 1.0)
+    keep = keep * keep * (3.0 - 2.0 * keep)
+    return (
+        warmed[0] * (1.0 - keep) + c[0] * keep,
+        warmed[1] * (1.0 - keep) + c[1] * keep,
+        warmed[2] * (1.0 - keep) + c[2] * keep,
+    )
+
+
 def grade(c: Sequence[float], params: Params) -> RGB:
     col = _clamp3(c)
+    if "white_balance" in params:
+        col = _clamp3(white_balance(col, params["white_balance"]))
     col = _clamp3(tonemap(col, params["tonemap"]))
     col = _clamp3(vibrance(col, params["vibrance"]))
     return _clamp3(curves(col, params["curves"]))

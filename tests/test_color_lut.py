@@ -280,6 +280,51 @@ class TestEnsureCli(unittest.TestCase):
         self.assertTrue(os.path.isfile(self.lut))
 
 
+class TestWhiteBalance(unittest.TestCase):
+    """Warm white balance (approved in-game 2026-12-21, temp 0.8): linear-light channel gains,
+    luma-preserving, applied before the chain. Light tones (max channel >= protect_hi) are left
+    untouched so UI text, cyan nameplates and white cloth never shift colour."""
+
+    WB = {"temp": 0.8, "tint": 0.0, "protect_lo": 0.55, "protect_hi": 0.80}
+
+    def _with_wb(self, wb):
+        p = json.loads(json.dumps(NEUTRAL))
+        p["white_balance"] = wb
+        return p
+
+    def test_zero_temperature_is_identity(self):
+        p = self._with_wb({"temp": 0.0, "tint": 0.0})
+        for rgb in [(0.1, 0.1, 0.1), (0.45, 0.42, 0.38), (0.2, 0.5, 0.9)]:
+            for a, b in zip(g.grade(rgb, NEUTRAL), g.grade(rgb, p)):
+                self.assertAlmostEqual(a, b, places=9)
+
+    def test_warms_shadows_and_midtones(self):
+        p = self._with_wb(self.WB)
+        for v in (0.25, 0.45):
+            r, gg, b = g.grade((v, v, v), p)
+            self.assertGreater(r, gg)
+            self.assertGreater(gg, b)
+            self.assertGreater(r - b, 4 / 255, f"gray {v} must visibly warm")
+
+    def test_preserves_luma_in_linear_light(self):
+        p = self._with_wb({"temp": 0.8, "tint": 0.0, "protect_lo": 1.0, "protect_hi": 1.0})
+        lin = lambda c: c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+        for rgb in [(0.3, 0.3, 0.3), (0.5, 0.4, 0.3)]:
+            y0 = sum(w * lin(c) for w, c in zip((0.2126, 0.7152, 0.0722), rgb))
+            y1 = sum(w * lin(c) for w, c in zip((0.2126, 0.7152, 0.0722), g.grade(rgb, p)))
+            self.assertAlmostEqual(y0, y1, places=6)
+
+    def test_light_tones_are_untouched(self):
+        p = self._with_wb(self.WB)
+        for rgb in [(0.85, 0.85, 0.85), (0.4, 0.85, 0.9), (0.92, 0.9, 0.8), (1.0, 1.0, 1.0)]:
+            for a, b in zip(g.grade(rgb, NEUTRAL), g.grade(rgb, p)):
+                self.assertAlmostEqual(a, b, places=9)
+
+    def test_unknown_white_balance_key_fails_loudly(self):
+        with self.assertRaises(ValueError):
+            g.render_cube(self._with_wb({"temp": 0.8, "tempp": 1.0}) | {"lut_size": 2})
+
+
 class TestRepoGradeKeepsCurrentLook(unittest.TestCase):
     """The repo grade must equal the pre-LUT chain parameters (Phase A look)."""
 
@@ -295,6 +340,9 @@ class TestRepoGradeKeepsCurrentLook(unittest.TestCase):
         self.assertEqual((p["curves"]["Mode"], p["curves"]["Formula"]), (0, 4))
         self.assertGreaterEqual(p["lut_size"], 64, "33^3 measured 2.9/255 max error in deep shadows; 64^3 stays <= 1.5")
         self.assertTrue(math.isfinite(sum(g.grade((0.5, 0.5, 0.5), p))))
+        # Warm white balance approved in-game 2026-12-21 (temp 0.5 was indistinguishable from no WB).
+        wb = {k: v for k, v in p["white_balance"].items() if not k.startswith("_")}
+        self.assertEqual(wb, {"temp": 0.8, "tint": 0.0, "protect_lo": 0.55, "protect_hi": 0.8})
 
 
 if __name__ == "__main__":
