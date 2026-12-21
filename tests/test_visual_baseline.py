@@ -319,6 +319,17 @@ class TestDeclaredVisualBaseline(unittest.TestCase):
             self.assertGreaterEqual(float(active[key]), 1.0, key)
             self.assertLessEqual(float(active[key]), 1.2, key)
 
+    def test_vkbasalt_toggle_key_does_not_collide_with_game_bindings(self):
+        # Verified in-game 2026-12-21: Home (vkBasalt's default) also moves the L2 camera, so A/B
+        # toggling changed the view. F1-F12 are skill bars. The right arrow is unbound in this client.
+        active = _kv(_read(os.path.join(CONFIG_DIR, "vkBasalt.conf.template")))
+        self.assertEqual(active.get("toggleKey"), "Right")
+
+    def test_launcher_reports_configured_toggle_key(self):
+        ctl = _read(os.path.join(SCRIPTS_DIR, "l2_ctl.sh"))
+        self.assertNotIn("toggle: Home", ctl, "toggle key must be read from the active vkBasalt config")
+        self.assertIn("toggle: ${vkb_toggle}", ctl)
+
     def test_launcher_color_grade_override_cannot_clobber_default_lut(self):
         # L2_COLOR_GRADE=<json> selects another grade for an A/B session; it must never rewrite the
         # shared default LUT (dual-box sessions and the default chain would silently change colour).

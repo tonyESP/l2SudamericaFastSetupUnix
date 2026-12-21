@@ -970,6 +970,7 @@ os.replace(tmp, out)
     # A/B: L2_VKBASALT_CONF=<ruta> usa otra configuración vkBasalt solo para esta sesión
     local vkb_conf="${L2_VKBASALT_CONF:-${L2_TOOLS_DIR}/vkbasalt/vkBasalt.conf}"
     local vkb_chain=""
+    local vkb_toggle="Home"
     if [[ "${effective_vkbasalt}" == "1" ]]; then
         if [[ ! -f "${vkb_conf}" ]]; then
             log_warn "vkBasalt.conf no encontrado (${vkb_conf}); continuando sin vkBasalt (./scripts/apply_tuning.sh <id>)."
@@ -993,6 +994,8 @@ os.replace(tmp, out)
                 effective_vkbasalt=0
             fi
             vkb_chain=$(sed -n 's/^[[:space:]]*effects[[:space:]]*=[[:space:]]*//p' "${vkb_conf}" | head -n1)
+            vkb_toggle=$(sed -n 's/^[[:space:]]*toggleKey[[:space:]]*=[[:space:]]*//p' "${vkb_conf}" | head -n1)
+            vkb_toggle="${vkb_toggle:-Home}"  # default de vkBasalt si la config no lo declara
         fi
     fi
     if [[ "${effective_vkbasalt}" == "1" ]]; then
@@ -1003,7 +1006,7 @@ os.replace(tmp, out)
                 export ENABLE_VKBASALT=1
                 export VKBASALT_CONFIG_FILE="${vkb_conf}"
                 export XDG_DATA_DIRS="${L2_TOOLS_DIR}/vkbasalt/xdg64:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
-                log_info "vkBasalt 64-bit activo (WoW64, pre-LSFG: ${vkb_chain}, toggle: Home)."
+                log_info "vkBasalt 64-bit activo (WoW64, pre-LSFG: ${vkb_chain}, toggle: ${vkb_toggle})."
             else
                 log_warn "vkBasalt 64-bit no encontrado (ejecuta ./scripts/setup_vkbasalt.sh); continuando sin vkBasalt."
             fi
@@ -1011,13 +1014,13 @@ os.replace(tmp, out)
             export ENABLE_VKBASALT=1
             export VKBASALT_CONFIG_FILE="${vkb_conf}"
             export XDG_DATA_DIRS="${L2_TOOLS_DIR}/vkbasalt/xdg32:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
-            log_info "vkBasalt 32-bit activo (capa implícita: ${vkb_chain}, toggle: Home)."
+            log_info "vkBasalt 32-bit activo (capa implícita: ${vkb_chain}, toggle: ${vkb_toggle})."
         elif [[ -f "${L2_TOOLS_DIR}/vkbasalt/install/lib32/libvkbasalt.so" ]]; then
             export ENABLE_VKBASALT=1
             export VKBASALT_CONFIG_FILE="${vkb_conf}"
             export VK_ADD_LAYER_PATH="${L2_TOOLS_DIR}/vkbasalt/layer.d${VK_ADD_LAYER_PATH:+:${VK_ADD_LAYER_PATH}}"
             export VK_INSTANCE_LAYERS="VK_LAYER_VKBASALT_post_processing${VK_INSTANCE_LAYERS:+:${VK_INSTANCE_LAYERS}}"
-            log_info "vkBasalt 32-bit activo (${vkb_chain}, toggle: Home)."
+            log_info "vkBasalt 32-bit activo (${vkb_chain}, toggle: ${vkb_toggle})."
         fi
     elif [[ "${opt_vkbasalt}" == "1" ]]; then
         log_info "vkBasalt desactivado por usuario (--no-vkbasalt / L2_VKBASALT=0)."

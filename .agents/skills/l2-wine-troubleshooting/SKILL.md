@@ -85,7 +85,7 @@ Skill de referencia para diagnosticar y resolver bloqueos reales de clientes pri
    ```
    combinada con `UseTakeFocus=N` en `[Software\\Wine\\X11 Driver]` dentro de `prefixes/*/user.reg` y `dxvk.allowFse = False`.
 2. Esto evita falsas pérdidas de dispositivo D3D9 al usar Super/Alt-Tab en compositores X11 (Cinnamon/GNOME) con `StartupFullScreen=False`.
-3. Si alguna versión específica de driver/compositor presenta pantalla negra al minimizar/desminimizar en ventana, prueba `d3d9.deviceLossOnFocusLoss = True` de forma aislada en ese perfil (no en las plantillas globales sin re-validar Alt-Tab/Super en vivo) y pulsa `Home` si usas `vkBasalt` para forzar repintado del frame.
+3. Si alguna versión específica de driver/compositor presenta pantalla negra al minimizar/desminimizar en ventana, prueba `d3d9.deviceLossOnFocusLoss = True` de forma aislada en ese perfil (no en las plantillas globales sin re-validar Alt-Tab/Super en vivo) y pulsa la flecha derecha (`Right`) si usas `vkBasalt` para forzar repintado del frame.
 
 ## 8. Gestión de cuelgues y limpieza de recursos dual-box (`stop` / `kill`)
 

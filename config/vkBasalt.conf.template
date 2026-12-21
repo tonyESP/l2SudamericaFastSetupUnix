@@ -1,5 +1,5 @@
 # vkBasalt Remaster Profile for Lineage 2 Interlude (optimized / optimized-plus)
-# Toggle all effects on/off live in-game with Home key
+# Toggle all effects on/off live in-game with the Right arrow key (Home also moves the L2 camera)
 # Phase B chain: SMAA -> deband -> colour LUT -> DLS sharpen (single 8-bit colour quantisation)
 effects = smaa:deband:lut:dls
 
@@ -34,5 +34,5 @@ smaaMaxSearchSteps = 32
 smaaMaxSearchStepsDiag = 16
 smaaCornerRounding = 25
 
-toggleKey = Home
+toggleKey = Right
 enableOnLaunch = True

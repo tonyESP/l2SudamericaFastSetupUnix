@@ -67,7 +67,7 @@ export DXVK_STATE_CACHE_PATH=/mnt/disk4u/L2/tools/dxvk_cache
 
 1. **DirectX 9**: El ejecutable original `L2.exe` emite llamadas Direct3D 9.
 2. **DXVK `v3.2.1`**: Intercepta `d3d9.dll` y compila shaders y estados a Vulkan (`Graphics Pipeline Library`).
-3. **Capas implícitas (`XDG_DATA_DIRS`)**: el orden obligatorio es `vkbasalt/xdg64:lsfg_vk/xdg:mangohud/xdg:...` (`DXVK -> vkBasalt 64-bit -> lsfg-vk -> MangoHud v0.8.4 -> ICD`), anteponiendo `mangohud/xdg`, luego `lsfg_vk/xdg` y por último `vkbasalt/xdg64` (o `vkbasalt/xdg32` en 32-bit) en `scripts/l2_ctl.sh`. `vkBasalt` usa `tools/patches/vkbasalt-lsfg-compat.patch` para no romper el dispositivo compute-only de `lsfg-vk` (toggle en vivo con `Home` o `--no-vkbasalt`).
+3. **Capas implícitas (`XDG_DATA_DIRS`)**: el orden obligatorio es `vkbasalt/xdg64:lsfg_vk/xdg:mangohud/xdg:...` (`DXVK -> vkBasalt 64-bit -> lsfg-vk -> MangoHud v0.8.4 -> ICD`), anteponiendo `mangohud/xdg`, luego `lsfg_vk/xdg` y por último `vkbasalt/xdg64` (o `vkbasalt/xdg32` en 32-bit) en `scripts/l2_ctl.sh`. `vkBasalt` usa `tools/patches/vkbasalt-lsfg-compat.patch` para no romper el dispositivo compute-only de `lsfg-vk` (toggle en vivo con la flecha derecha `Right` o `--no-vkbasalt`).
 4. **Sincronización NT**: `l2_ctl.sh` usa `/dev/ntsync` nativo cuando está disponible (desactivando `WINEESYNC`/`WINEFSYNC`).
 
 ---
