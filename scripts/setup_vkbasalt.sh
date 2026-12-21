@@ -27,6 +27,12 @@ RESHADE_SHADERS_BRANCH="slim"
 SWEETFX_DIR="${VKBASALT_DIR}/sweetfx"
 SWEETFX_REPO="https://github.com/CeeJayDK/SweetFX.git"
 SWEETFX_BRANCH="master"
+# qUINT (MXAO) is "All rights reserved": downloaded here at a pinned commit, never committed to the repo.
+# scripts/build_l2fx.py derives tools/vkbasalt/l2fx/ (HUD-masked copy + L2 wrapper) on this machine.
+QUINT_REPO="https://github.com/martymcmodding/qUINT.git"
+QUINT_COMMIT="98fed77b26669202027f575a6d8f590426c21ebd"
+QUINT_DIR="${VKBASALT_DIR}/qUINT"
+L2FX_DIR="${VKBASALT_DIR}/l2fx"
 COMPAT_PATCH="${L2_TOOLS_DIR}/patches/vkbasalt-lsfg-compat.patch"
 
 MODE="install"
@@ -152,6 +158,19 @@ if [[ ! -d "${SWEETFX_DIR}/Shaders/SweetFX" ]]; then
     log_info "Descargando SweetFX (${SWEETFX_BRANCH})..."
     rm -rf "${SWEETFX_DIR}"
     git clone --depth 1 --branch "${SWEETFX_BRANCH}" "${SWEETFX_REPO}" "${SWEETFX_DIR}"
+fi
+
+if [[ "$(git -C "${QUINT_DIR}" rev-parse HEAD 2>/dev/null || true)" != "${QUINT_COMMIT}" ]]; then
+    log_info "Descargando qUINT (MXAO) @ ${QUINT_COMMIT:0:8}..."
+    rm -rf "${QUINT_DIR}"
+    git init -q "${QUINT_DIR}"
+    git -C "${QUINT_DIR}" fetch -q --depth 1 "${QUINT_REPO}" "${QUINT_COMMIT}"
+    git -C "${QUINT_DIR}" checkout -q FETCH_HEAD
+fi
+if l2fx_status=$(python3 "${SCRIPT_DIR}/build_l2fx.py" ensure --quint-dir "${QUINT_DIR}" --out "${L2FX_DIR}"); then
+    log_success "Efectos de profundidad L2 (MXAO con máscara de HUD): ${l2fx_status}"
+else
+    log_warn "No se pudo construir tools/vkbasalt/l2fx; el lanzador omitirá MXAO."
 fi
 
 # Apply compatibility patch idempotently

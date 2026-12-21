@@ -1,11 +1,22 @@
 # vkBasalt Remaster Profile for Lineage 2 Interlude (optimized / optimized-plus)
 # Toggle all effects on/off live in-game with the Right arrow key (Home also moves the L2 camera)
-# Phase B chain: SMAA -> deband -> colour LUT -> DLS sharpen (single 8-bit colour quantisation)
-effects = smaa:deband:lut:dls
+# Phase C2 chain: MXAO (ambient occlusion, needs depth) -> SMAA -> deband -> colour LUT -> DLS sharpen
+effects = mxao:smaa:deband:lut:dls
 
 reshadeTexturePath = "/mnt/disk4u/L2/tools/vkbasalt/reshade-shaders/Textures"
 reshadeIncludePath = "/mnt/disk4u/L2/tools/vkbasalt/reshade-shaders/Shaders"
-depthCapture = off
+depthCapture = on
+
+# qUINT MXAO (downloaded at a pinned commit by setup_vkbasalt.sh; built with the L2 HUD mask by
+# scripts/build_l2fx.py). A2c approved in-game 2026-12-21: ~2x the local darkening of A2b
+# (0.8/2.0/0.4), no halos on HUD/nameplates/flat floor, whole chain ~1.5 ms on the T1200.
+# Depth capture needs DXVK unified image layouts + memory defrag off: l2_ctl.sh adds it to DXVK_CONFIG.
+mxao = "/mnt/disk4u/L2/tools/vkbasalt/l2fx/l2_mxao.fx"
+MXAO_GLOBAL_SAMPLE_QUALITY_PRESET = 1
+MXAO_SAMPLE_RADIUS = 3.0
+MXAO_SSAO_AMOUNT = 1.2
+MXAO_FADE_DEPTH_START = 0.05
+MXAO_FADE_DEPTH_END = 0.6
 
 # Colour grade (former Tonemap Gamma 0.96/Exposure 0.04/Saturation 0.08 + Vibrance 0.34 + Curves 0.32)
 # baked into a 64^3 LUT by scripts/gen_color_lut.py from config/color_grade.json.

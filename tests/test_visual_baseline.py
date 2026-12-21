@@ -300,7 +300,8 @@ class TestDeclaredVisualBaseline(unittest.TestCase):
         # re-quantisations); CAS was replaced by luma-only DLS (less colour haloing on UI text).
         active = _kv(_read(os.path.join(CONFIG_DIR, "vkBasalt.conf.template")))
         chain = active["effects"].split(":")
-        self.assertEqual(chain, ["smaa", "deband", "lut", "dls"])
+        # Phase C2 (2026-12-21): MXAO first (it needs the untouched frame), then AA, deband, grade, sharpen.
+        self.assertEqual(chain, ["mxao", "smaa", "deband", "lut", "dls"])
         for legacy in ("tonemap", "vibrance", "curves"):
             self.assertNotIn(legacy, chain, "colour passes live in the LUT (config/color_grade.json)")
         self.assertTrue(active["lutFile"].strip('"').endswith("/tools/vkbasalt/luts/l2_remaster.cube"))
@@ -329,6 +330,37 @@ class TestDeclaredVisualBaseline(unittest.TestCase):
         ctl = _read(os.path.join(SCRIPTS_DIR, "l2_ctl.sh"))
         self.assertNotIn("toggle: Home", ctl, "toggle key must be read from the active vkBasalt config")
         self.assertIn("toggle: ${vkb_toggle}", ctl)
+
+    def test_vkbasalt_template_mxao_matches_approved_a2c(self):
+        # A2c approved in-game 2026-12-21 over A2b (0.8/2.0/0.4): ~2x local darkening, no halos on
+        # the HUD, nameplates or flat floor; whole chain ~1.5 ms at 1080p on the T1200.
+        active = _kv(_read(os.path.join(CONFIG_DIR, "vkBasalt.conf.template")))
+        self.assertEqual(active.get("depthCapture"), "on")
+        self.assertTrue(active["mxao"].strip('"').endswith("/tools/vkbasalt/l2fx/l2_mxao.fx"))
+        self.assertEqual(float(active["MXAO_SSAO_AMOUNT"]), 1.2)
+        self.assertEqual(float(active["MXAO_SAMPLE_RADIUS"]), 3.0)
+        self.assertEqual(float(active["MXAO_FADE_DEPTH_END"]), 0.6)
+        self.assertEqual(int(active["MXAO_GLOBAL_SAMPLE_QUALITY_PRESET"]), 1)
+
+    def test_launcher_builds_and_sanitizes_depth_effects(self):
+        ctl = _read(os.path.join(SCRIPTS_DIR, "l2_ctl.sh"))
+        self.assertIn('build_l2fx.py" ensure', ctl)
+        self.assertIn('build_l2fx.py" sanitize --vkbasalt-conf', ctl)
+        i_sanitize = ctl.index('build_l2fx.py" sanitize')
+        self.assertLess(i_sanitize, ctl.index('export VKBASALT_CONFIG_FILE="${vkb_conf}"'))
+
+    def test_launcher_disables_dxvk_layout_features_only_for_depth_capture(self):
+        # DXVK 3.2.1 unified image layouts keep depth in GENERAL while vkBasalt assumes
+        # DEPTH_STENCIL_ATTACHMENT_OPTIMAL; defrag could relocate the depth image under vkBasalt.
+        ctl = _read(os.path.join(SCRIPTS_DIR, "l2_ctl.sh"))
+        self.assertIn("dxvk.enableUnifiedImageLayouts=False;dxvk.enableMemoryDefrag=False", ctl)
+        self.assertIn('build_l2fx.py" uses-depth', ctl)
+
+    def test_setup_vkbasalt_fetches_pinned_quint_and_builds_l2fx(self):
+        setup = _read(os.path.join(SCRIPTS_DIR, "setup_vkbasalt.sh"))
+        self.assertIn("https://github.com/martymcmodding/qUINT.git", setup)
+        self.assertIn("98fed77b26669202027f575a6d8f590426c21ebd", setup)
+        self.assertIn('build_l2fx.py" ensure', setup)
 
     def test_launcher_color_grade_override_cannot_clobber_default_lut(self):
         # L2_COLOR_GRADE=<json> selects another grade for an A/B session; it must never rewrite the

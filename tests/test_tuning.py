@@ -67,7 +67,7 @@ class TestTuningTemplates(unittest.TestCase):
     def test_reproducible_profile_templates_exist(self):
         checks = {
             "vkBasalt.conf.template": [
-                "effects = smaa:deband:lut:dls",
+                "effects = mxao:smaa:deband:lut:dls",
                 "debandAvgdiff = 1.2",
                 "lutFile = ",
             ],

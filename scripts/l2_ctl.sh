@@ -993,6 +993,32 @@ os.replace(tmp, out)
                 log_error "LUT de color vkBasalt inválida (${lut_status}); continuando sin vkBasalt para evitar pantalla blanca."
                 effective_vkbasalt=0
             fi
+            # Efectos con profundidad (MXAO): qUINT se descarga en setup_vkbasalt.sh (licencia "All rights
+            # reserved", nunca en el repo) y build_l2fx.py genera tools/vkbasalt/l2fx con la máscara de HUD.
+            # vkBasalt aborta con un .fx ausente: sanitize quita esos efectos en una config de sesión.
+            local l2fx_status vkb_session_conf
+            if l2fx_status=$(python3 "${SCRIPT_DIR}/build_l2fx.py" ensure --quint-dir "${L2_TOOLS_DIR}/vkbasalt/qUINT" \
+                    --out "${L2_TOOLS_DIR}/vkbasalt/l2fx" 2>&1); then
+                log_info "Efectos de profundidad L2: ${l2fx_status}"
+            else
+                log_warn "Efectos de profundidad L2 no disponibles (${l2fx_status}); ejecuta ./scripts/setup_vkbasalt.sh."
+            fi
+            if vkb_session_conf=$(python3 "${SCRIPT_DIR}/build_l2fx.py" sanitize --vkbasalt-conf "${vkb_conf}" \
+                    --out "${L2_TOOLS_DIR}/vkbasalt/session-${s_id}.conf" 2>&1); then
+                if [[ "${vkb_session_conf}" != "${vkb_conf}" ]]; then
+                    log_warn "vkBasalt: efectos con .fx ausente omitidos en esta sesión (${vkb_session_conf})."
+                    vkb_conf="${vkb_session_conf}"
+                fi
+            else
+                log_error "Config vkBasalt ilegible (${vkb_session_conf}); continuando sin vkBasalt."
+                effective_vkbasalt=0
+            fi
+            # DXVK 3.2.1 deja el depth en VK_IMAGE_LAYOUT_GENERAL (unified layouts) y vkBasalt asume
+            # DEPTH_STENCIL_ATTACHMENT_OPTIMAL; el defrag podría reubicar la imagen de depth bajo vkBasalt.
+            if [[ "${effective_vkbasalt}" == "1" ]] && python3 "${SCRIPT_DIR}/build_l2fx.py" uses-depth --vkbasalt-conf "${vkb_conf}"; then
+                export DXVK_CONFIG="${DXVK_CONFIG:+${DXVK_CONFIG};}dxvk.enableUnifiedImageLayouts=False;dxvk.enableMemoryDefrag=False"
+                log_info "Captura de profundidad vkBasalt activa (DXVK sin unified image layouts ni defrag)."
+            fi
             vkb_chain=$(sed -n 's/^[[:space:]]*effects[[:space:]]*=[[:space:]]*//p' "${vkb_conf}" | head -n1)
             vkb_toggle=$(sed -n 's/^[[:space:]]*toggleKey[[:space:]]*=[[:space:]]*//p' "${vkb_conf}" | head -n1)
             vkb_toggle="${vkb_toggle:-Home}"  # default de vkBasalt si la config no lo declara
