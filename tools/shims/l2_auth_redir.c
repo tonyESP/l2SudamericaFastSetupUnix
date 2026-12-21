@@ -3,11 +3,13 @@
 #include <dlfcn.h>
 #include <errno.h>
 #include <limits.h>
+#include <netdb.h>
 #include <netinet/in.h>
 #include <netinet/ip.h>
 #include <netinet/tcp.h>
 #include <stdint.h>
 #include <stdlib.h>
+#include <strings.h>
 #include <sys/socket.h>
 #include <unistd.h>
 
@@ -30,12 +32,20 @@ static ssize_t (*g_orig_recv)(int, void *, size_t, int) = NULL;
 static ssize_t (*g_orig_recvfrom)(int, void *, size_t, int, struct sockaddr *, socklen_t *) = NULL;
 static ssize_t (*g_orig_recvmsg)(int, struct msghdr *, int) = NULL;
 static int (*g_orig_close)(int) = NULL;
+static int (*g_orig_getaddrinfo)(const char *, const char *, const struct addrinfo *, struct addrinfo **) = NULL;
+static int (*g_orig_gethostbyname_r)(const char *, struct hostent *, char *, size_t, struct hostent **, int *) = NULL;
+static struct hostent *(*g_orig_gethostbyname)(const char *) = NULL;
 
 static int g_nodelay_enabled = 0;
 static int g_target_port = 2106;
 static int g_proxy_port = 21060;
 static int g_has_target_ip = 0;
 static uint32_t g_target_ip_nbo = 0;
+static int g_msn_bridge_enabled = 0;
+static int g_msn_target_port = 1863;
+static int g_msn_proxy_port = 18630;
+static int g_msn_passport_port = 0;
+static uint32_t g_msn_passport_ip_nbo = 0;
 
 static int parse_port_env(const char *name, int fallback) {
     const char *val = getenv(name);
@@ -60,12 +70,25 @@ static void l2_auth_redir_init(void) {
     g_orig_recvfrom = dlsym(RTLD_NEXT, "recvfrom");
     g_orig_recvmsg = dlsym(RTLD_NEXT, "recvmsg");
     g_orig_close = dlsym(RTLD_NEXT, "close");
+    g_orig_getaddrinfo = dlsym(RTLD_NEXT, "getaddrinfo");
+    g_orig_gethostbyname_r = dlsym(RTLD_NEXT, "gethostbyname_r");
+    g_orig_gethostbyname = dlsym(RTLD_NEXT, "gethostbyname");
 
     const char *nodelay_env = getenv("L2_TCP_NODELAY");
     g_nodelay_enabled = (nodelay_env && nodelay_env[0] == '1' && nodelay_env[1] == '\0') ? 1 : 0;
 
     g_target_port = parse_port_env("L2_AUTH_TARGET_PORT", 2106);
     g_proxy_port = parse_port_env("L2_AUTH_PROXY_PORT", 21060);
+
+    const char *msn_env = getenv("L2_MSN_BRIDGE");
+    g_msn_bridge_enabled = (msn_env && msn_env[0] == '1' && msn_env[1] == '\0') ? 1 : 0;
+    g_msn_target_port = parse_port_env("L2_MSN_TARGET_PORT", 1863);
+    g_msn_proxy_port = parse_port_env("L2_MSN_PORT", 18630);
+    g_msn_passport_port = parse_port_env("L2_MSN_PASSPORT_PORT", 0);
+    struct in_addr pp_addr;
+    if (inet_pton(AF_INET, "198.18.0.2", &pp_addr) == 1) {
+        g_msn_passport_ip_nbo = pp_addr.s_addr;
+    }
 
     const char *target_ip_env = getenv("L2_AUTH_TARGET_IP");
     if (target_ip_env && target_ip_env[0] != '\0') {
@@ -130,6 +153,15 @@ static void apply_low_latency_opts(int sockfd) {
     }
 }
 
+static inline int is_msn_dispatch_host(const char *host) {
+    return g_msn_bridge_enabled && host && strcasecmp(host, "messenger.hotmail.com") == 0;
+}
+
+static inline int is_msn_passport_host(const char *host) {
+    return g_msn_bridge_enabled && g_msn_passport_port > 0 &&
+           host && strcasecmp(host, "nexus.passport.com") == 0;
+}
+
 static inline void rearm_quickack(int sockfd) {
 #ifdef TCP_QUICKACK
     if (g_nodelay_enabled && g_orig_setsockopt) {
@@ -175,6 +207,22 @@ int connect(int sockfd, const struct sockaddr *addr, socklen_t addrlen) {
             ntohs(in->sin_port) == (uint16_t)g_target_port) {
             struct sockaddr_in local = *in;
             local.sin_port = htons((uint16_t)g_proxy_port);
+            local.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+            rc = g_orig_connect(sockfd, (const struct sockaddr *)&local, sizeof(local));
+            target_handled = 1;
+        } else if (g_msn_bridge_enabled && g_msn_target_port > 0 && g_msn_proxy_port > 0 &&
+                   not_loopback && ntohs(in->sin_port) == (uint16_t)g_msn_target_port) {
+            struct sockaddr_in local = *in;
+            local.sin_port = htons((uint16_t)g_msn_proxy_port);
+            local.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+            rc = g_orig_connect(sockfd, (const struct sockaddr *)&local, sizeof(local));
+            target_handled = 1;
+        } else if (g_msn_bridge_enabled && g_msn_passport_port > 0 &&
+                   g_msn_passport_ip_nbo != 0 &&
+                   in->sin_addr.s_addr == g_msn_passport_ip_nbo &&
+                   ntohs(in->sin_port) == 443) {
+            struct sockaddr_in local = *in;
+            local.sin_port = htons((uint16_t)g_msn_passport_port);
             local.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
             rc = g_orig_connect(sockfd, (const struct sockaddr *)&local, sizeof(local));
             target_handled = 1;
@@ -279,4 +327,62 @@ int close(int fd) {
         untrack_tcp_fd(fd);
     }
     return rc;
+}
+
+int getaddrinfo(const char *node, const char *service,
+                const struct addrinfo *hints, struct addrinfo **res) {
+    if (!g_orig_getaddrinfo) {
+        g_orig_getaddrinfo = dlsym(RTLD_NEXT, "getaddrinfo");
+        if (!g_orig_getaddrinfo) {
+            return EAI_SYSTEM;
+        }
+    }
+    if (is_msn_dispatch_host(node) &&
+        (!hints || hints->ai_family == AF_UNSPEC || hints->ai_family == AF_INET)) {
+        return g_orig_getaddrinfo("198.18.0.1", service, hints, res);
+    }
+    if (is_msn_passport_host(node) &&
+        (!hints || hints->ai_family == AF_UNSPEC || hints->ai_family == AF_INET)) {
+        return g_orig_getaddrinfo("198.18.0.2", service, hints, res);
+    }
+    return g_orig_getaddrinfo(node, service, hints, res);
+}
+
+int gethostbyname_r(const char *name, struct hostent *ret, char *buf,
+                    size_t buflen, struct hostent **result, int *h_errnop) {
+    if (!g_orig_gethostbyname_r) {
+        g_orig_gethostbyname_r = dlsym(RTLD_NEXT, "gethostbyname_r");
+        if (!g_orig_gethostbyname_r) {
+            if (result) {
+                *result = NULL;
+            }
+            if (h_errnop) {
+                *h_errnop = NO_RECOVERY;
+            }
+            return -1;
+        }
+    }
+    if (is_msn_dispatch_host(name)) {
+        return g_orig_gethostbyname_r("198.18.0.1", ret, buf, buflen, result, h_errnop);
+    }
+    if (is_msn_passport_host(name)) {
+        return g_orig_gethostbyname_r("198.18.0.2", ret, buf, buflen, result, h_errnop);
+    }
+    return g_orig_gethostbyname_r(name, ret, buf, buflen, result, h_errnop);
+}
+
+struct hostent *gethostbyname(const char *name) {
+    if (!g_orig_gethostbyname) {
+        g_orig_gethostbyname = dlsym(RTLD_NEXT, "gethostbyname");
+        if (!g_orig_gethostbyname) {
+            return NULL;
+        }
+    }
+    if (is_msn_dispatch_host(name)) {
+        return g_orig_gethostbyname("198.18.0.1");
+    }
+    if (is_msn_passport_host(name)) {
+        return g_orig_gethostbyname("198.18.0.2");
+    }
+    return g_orig_gethostbyname(name);
 }

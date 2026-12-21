@@ -254,6 +254,7 @@ cmd_run() {
     local cli_lsfg_present=""
     local cli_no_vkbasalt=0
     local cli_reflex=0
+    local cli_msn=0
     while [[ $# -gt 0 ]]; do
         case "$1" in
             --no-vkbasalt)
@@ -261,6 +262,9 @@ cmd_run() {
                 ;;
             --reflex)
                 cli_reflex=1
+                ;;
+            --msn)
+                cli_msn=1
                 ;;
             --lsfg)
                 cli_lsfg=1
@@ -418,6 +422,7 @@ print("1" if srv.get("lsfg") else "0")
     _L2_RUN_CLIENT_DIR="${client_dir}"
     _L2_RUN_SYSTEM_DIR="${client_system_dir}"
     _L2_AUTH_PROXY_PID=""
+    _L2_MSN_BRIDGE_PID=""
     _L2_PREWARM_PID=""
     _L2_NETLOG_PID=""
     _L2_NETLOG_FILE="${L2_PROJECT_ROOT}/net_telemetry.log"
@@ -482,7 +487,7 @@ print("1" if srv.get("lsfg") else "0")
             return 0
         fi
         _L2_CLEANUP_DONE=1
-        for _pid in "${_L2_AUTH_PROXY_PID:-}" "${_L2_PREWARM_PID:-}" "${_L2_NETLOG_PID:-}"; do
+        for _pid in "${_L2_AUTH_PROXY_PID:-}" "${_L2_MSN_BRIDGE_PID:-}" "${_L2_PREWARM_PID:-}" "${_L2_NETLOG_PID:-}"; do
             if [[ -n "${_pid}" ]] && kill -0 "${_pid}" 2>/dev/null; then
                 kill "${_pid}" 2>/dev/null || true
                 wait "${_pid}" 2>/dev/null || true
@@ -571,6 +576,93 @@ print("1" if srv.get("lsfg") else "0")
                 export LD_PRELOAD="${shim_so}${LD_PRELOAD:+:${LD_PRELOAD}}"
             fi
             log_info "Auth relay activo en 127.0.0.1:${listen_port} -> ${proxy_host}:${proxy_port}"
+        fi
+
+        local use_msn=0
+        if [[ "${cli_msn}" == "1" || "${L2_MSN_BRIDGE:-0}" == "1" ]]; then
+            use_msn=1
+        fi
+        if [[ "${use_msn}" == "1" ]]; then
+            local msn_port="${L2_MSN_PORT:-18630}"
+            if [[ -z "${L2_MSN_PORT:-}" ]] && command -v ss >/dev/null 2>&1; then
+                while ss -tln 2>/dev/null | grep -qE ":${msn_port}[[:space:]]"; do
+                    msn_port=$((msn_port + 1))
+                done
+            fi
+            local msn_passport_port="${L2_MSN_PASSPORT_PORT:-18643}"
+            if [[ -z "${L2_MSN_PASSPORT_PORT:-}" ]] && command -v ss >/dev/null 2>&1; then
+                while [[ "${msn_passport_port}" == "${msn_port}" ]] || ss -tln 2>/dev/null | grep -qE ":${msn_passport_port}[[:space:]]"; do
+                    msn_passport_port=$((msn_passport_port + 1))
+                done
+            fi
+            local msn_shim_so="${L2_PROJECT_ROOT}/tools/shims/l2_auth_redir.so"
+            local msn_shim_32="${L2_PROJECT_ROOT}/tools/shims/lib/i386-linux-gnu/l2_auth_redir.so"
+            local msn_shim_64="${L2_PROJECT_ROOT}/tools/shims/lib/x86_64-linux-gnu/l2_auth_redir.so"
+            if [[ ! -f "${msn_shim_so}" && ! ( -f "${msn_shim_32}" && -f "${msn_shim_64}" ) ]]; then
+                log_error "Falta shim de red para --msn: ${msn_shim_so}"
+                exit 1
+            fi
+            # Export MSN env + LD_PRELOAD BEFORE any Wine command (including `reg import`),
+            # because Wine 11.22's wineserver itself executes connect() for async Winsock sockets.
+            export L2_MSN_BRIDGE=1
+            export L2_MSN_PORT="${msn_port}"
+            export L2_MSN_TARGET_PORT=1863
+            export L2_MSN_PASSPORT_PORT="${msn_passport_port}"
+            if [[ "${LD_PRELOAD:-}" != *"l2_auth_redir.so"* ]]; then
+                if [[ -f "${msn_shim_32}" && -f "${msn_shim_64}" ]]; then
+                    export LD_PRELOAD="${L2_PROJECT_ROOT}/tools/shims/\$LIB/l2_auth_redir.so${LD_PRELOAD:+:${LD_PRELOAD}}"
+                else
+                    export LD_PRELOAD="${msn_shim_so}${LD_PRELOAD:+:${LD_PRELOAD}}"
+                fi
+            fi
+            local msn_ws="${runner_bin%/*}/wineserver"
+            if [[ "${has_active_l2}" == "0" && -x "${msn_ws}" && -f "${prefix_path}/system.reg" ]]; then
+                WINEPREFIX="${prefix_path}" "${msn_ws}" -k >/dev/null 2>&1 || true
+            fi
+            local msn_ca_info msn_ca_cert msn_ca_key msn_ca_reg msn_ca_sha1
+            msn_ca_info=$(env -u LD_PRELOAD python3 "${SCRIPT_DIR}/l2_msn_bridge.py" --prepare-ca-dir "${prefix_path}/l2_msn_ca")
+            {
+                read -r msn_ca_cert
+                read -r msn_ca_key
+                read -r msn_ca_reg
+                read -r msn_ca_sha1
+            } <<< "${msn_ca_info}"
+            if [[ -f "${prefix_path}/system.reg" ]] && ! grep -qi "${msn_ca_sha1}" "${prefix_path}/system.reg" 2>/dev/null; then
+                log_info "Registrando CA local MSNP8 Passport solo en prefijo aislado (${prefix_path})..."
+                WINEPREFIX="${prefix_path}" WINEDEBUG=-all "${runner_bin}" reg import "${msn_ca_reg}" >/dev/null 2>&1 || true
+            fi
+            local msn_log="${L2_LOGS_DIR}/msn_bridge_${s_id}.log"
+            env -u LD_PRELOAD python3 "${SCRIPT_DIR}/l2_msn_bridge.py" \
+                --listen-host 127.0.0.1 \
+                --listen-port "${msn_port}" \
+                --passport-port "${msn_passport_port}" \
+                --tls-cert "${msn_ca_cert}" \
+                --tls-key "${msn_ca_key}" \
+                --project-root "${L2_PROJECT_ROOT}" \
+                --log-file "${msn_log}" &
+            _L2_MSN_BRIDGE_PID=$!
+            if command -v ss >/dev/null 2>&1; then
+                local _mw=0
+                while (( _mw < 40 )); do
+                    if ! kill -0 "${_L2_MSN_BRIDGE_PID}" 2>/dev/null; then
+                        log_error "l2_msn_bridge.py terminó prematuramente (puertos ${msn_port}/${msn_passport_port} ocupados o error)."
+                        exit 1
+                    fi
+                    if ss -tln 2>/dev/null | grep -qE ":${msn_port}[[:space:]]" && \
+                       ss -tln 2>/dev/null | grep -qE ":${msn_passport_port}[[:space:]]"; then
+                        break
+                    fi
+                    sleep 0.05
+                    _mw=$((_mw + 1))
+                done
+                if ! kill -0 "${_L2_MSN_BRIDGE_PID}" 2>/dev/null; then
+                    log_error "l2_msn_bridge.py no pudo iniciar en 127.0.0.1:${msn_port} (Passport TLS :${msn_passport_port})."
+                    exit 1
+                fi
+            fi
+            log_info "MSNP8 Bridge activo en 127.0.0.1:${msn_port} + Passport TLS 127.0.0.1:${msn_passport_port} (opt-in --msn, log: logs/msn_bridge_${s_id}.log)"
+        else
+            unset L2_MSN_BRIDGE L2_MSN_PORT L2_MSN_TARGET_PORT L2_MSN_PASSPORT_PORT
         fi
     } 9>"${_dualbox_dir}/launch.lock"
 
@@ -1046,7 +1138,7 @@ with open(sys.argv[1], "r", encoding="utf-8") as f:
 }
 
 usage() {
-    echo "Uso: $0 {list|doctor|prewarm [server_id]|download <args>|update [id|all] [--check]|setup <server_id>|run <server_id> [--lsfg] [--no-vkbasalt] [--reflex]|stop [server_id|all]}"
+    echo "Uso: $0 {list|doctor|prewarm [server_id]|download <args>|update [id|all] [--check]|setup <server_id>|run <server_id> [--lsfg] [--no-vkbasalt] [--reflex] [--msn]|stop [server_id|all]}"
     echo ""
     echo "Comandos:"
     echo "  list                     Lista los servidores y el estado de clientes y prefijos"
@@ -1055,7 +1147,7 @@ usage() {
     echo "  download <args>          Gestiona la descarga y extracción de clientes (download_clients.sh)"
     echo "  update [id|all] [--check] Sincroniza parches oficiales, espeja perfiles preservando QoL y re-parchea D3DDrv.dll"
     echo "  setup <server_id>        Aprovisiona de forma desatendida el prefijo Wine y aplica el fine-tuning"
-    echo "  run <server_id> [--lsfg] Lanza el juego con aceleración NVIDIA y DXVK (opcional: --lsfg [--lsfg-mult N] [--no-vkbasalt] [--reflex])"
+    echo "  run <server_id> [--lsfg] Lanza el juego con aceleración NVIDIA y DXVK (opcional: --lsfg [--lsfg-mult N] [--no-vkbasalt] [--reflex] [--msn])"
     echo "  stop [server_id|all]     Detiene limpiamente las instancias de L2 y libera bloqueos dual-box"
     echo ""
 }
