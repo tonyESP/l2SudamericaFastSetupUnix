@@ -11,6 +11,12 @@ PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 L2_CTL = os.path.join(PROJECT_ROOT, "scripts", "l2_ctl.sh")
 
 
+def _live_l2_client_running() -> bool:
+    """True if a real Lineage 2 client is running (tests must never stop a live game session)."""
+    res = subprocess.run(["pgrep", "-f", "-i", r"l2\.exe"], capture_output=True, text=True)
+    return res.returncode == 0
+
+
 class TestL2CtlOrchestrator(unittest.TestCase):
     def test_l2_ctl_executable(self):
         self.assertTrue(os.path.isfile(L2_CTL))
@@ -44,6 +50,8 @@ class TestL2CtlOrchestrator(unittest.TestCase):
         res = subprocess.run([L2_CTL], capture_output=True, text=True)
         self.assertIn("stop [server_id|all]", res.stdout)
 
+    @unittest.skipIf(_live_l2_client_running(),
+                     "a live L2 client is running: 'l2_ctl.sh stop' would kill the player's session")
     def test_stop_command_safe_when_no_game_running(self):
         res = subprocess.run([L2_CTL, "stop"], capture_output=True, text=True)
         self.assertEqual(res.returncode, 0, f"Stop failed: {res.stderr}")
