@@ -1,0 +1,359 @@
+#!/usr/bin/env python3
+"""
+Visual regression guard for Lineage 2 Linux Core.
+
+Locks the declared visual baseline (DXVK, vkBasalt, Option.ini [ClippingRange]) so that
+any future change that silently lowers image quality fails CI, and verifies the
+per-launch enforcement path that undoes the client's own Option.ini rewrites.
+
+Root cause covered (2026-12-21): the client rewrites Option.ini in-world (Options window
+sliders cannot represent extended ranges), silently dropping [ClippingRange] from
+10/8/8/8 to 8/6/4/6. Templates were only applied on first install or --force.
+"""
+
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+
+PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+SCRIPTS_DIR = os.path.join(PROJECT_ROOT, "scripts")
+CONFIG_DIR = os.path.join(PROJECT_ROOT, "config")
+SERVERS_JSON = os.path.join(CONFIG_DIR, "servers.json")
+PATCHER = os.path.join(SCRIPTS_DIR, "patch_option_ini.py")
+GUARD = os.path.join(SCRIPTS_DIR, "visual_guard.py")
+
+sys.path.insert(0, SCRIPTS_DIR)
+
+# Minimum acceptable visual quality. Raising is free; lowering must be a deliberate edit here.
+# Terrain=8 is the engine maximum: Terrain=10 made the client discard the whole section in-world
+# and fall back to 8/6/4/6 (verified 2026-12-21). Do not raise Terrain above 8.
+CLIPPING_FLOORS = {
+    "Terrain": 8.0,
+    "Actor": 8.0,
+    "StaticMesh": 8.0,
+    "StaticMeshLod": 8.0,
+}
+VISUAL_PROFILES = ("l2suda-optimizado", "l2suda-optimizado-plus")
+
+
+def _kv(content: str) -> dict:
+    out = {}
+    for raw in content.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        k, v = line.split("=", 1)
+        out[k.strip()] = v.strip()
+    return out
+
+
+def _read(path: str) -> str:
+    with open(path, "r", encoding="utf-8", errors="surrogateescape") as f:
+        return f.read()
+
+
+class TestOptionOverridesPatcher(unittest.TestCase):
+    def setUp(self):
+        import patch_option_ini  # noqa: E402
+
+        self.mod = patch_option_ini
+        self.tmp = tempfile.TemporaryDirectory()
+        self.ini = os.path.join(self.tmp.name, "Option.ini")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def _write(self, data: bytes) -> None:
+        with open(self.ini, "wb") as f:
+            f.write(data)
+
+    def _raw(self) -> bytes:
+        with open(self.ini, "rb") as f:
+            return f.read()
+
+    def test_overrides_replace_existing_keys_preserving_crlf(self):
+        self._write(
+            b"[Video]\r\nUseAGP=False\r\nGPUAnimation=False\r\nPostProc=0\r\nStartupFullScreen=False\r\n"
+            b"[ClippingRange]\r\nTerrain=8.000000\r\nStaticMesh=4.000000\r\nPawn=3.000000\r\n[Audio]\r\nX=1\r\n"
+        )
+        changed = self.mod.patch_option_ini(
+            self.ini, {"ClippingRange": {"Terrain": "10.000000", "StaticMesh": "8.000000"}}
+        )
+        self.assertTrue(changed)
+        raw = self._raw()
+        self.assertNotIn(b"\n", raw.replace(b"\r\n", b""))
+        self.assertIn(b"Terrain=10.000000\r\n", raw)
+        self.assertIn(b"StaticMesh=8.000000\r\n", raw)
+        self.assertIn(b"Pawn=3.000000\r\n", raw, "keys not overridden must be left untouched")
+        self.assertIn(b"[Audio]\r\nX=1\r\n", raw)
+
+    def test_overrides_insert_missing_key_inside_its_section(self):
+        self._write(b"[ClippingRange]\nTerrain=8.000000\n[Audio]\nX=1\n")
+        self.mod.patch_option_ini(self.ini, {"ClippingRange": {"StaticMeshLod": "8.000000"}})
+        txt = self._raw().decode()
+        sec = txt.split("[ClippingRange]", 1)[1].split("[Audio]", 1)[0]
+        self.assertIn("StaticMeshLod=8.000000", sec)
+
+    def test_overrides_create_missing_section(self):
+        self._write(b"[Video]\nUseAGP=False\n")
+        self.mod.patch_option_ini(self.ini, {"ClippingRange": {"Terrain": "10.000000"}})
+        txt = self._raw().decode()
+        self.assertIn("[ClippingRange]\nTerrain=10.000000", txt)
+
+    def test_section_and_key_match_is_case_insensitive(self):
+        self._write(b"[clippingrange]\nterrain=8.000000\n")
+        self.mod.patch_option_ini(self.ini, {"ClippingRange": {"Terrain": "10.000000"}})
+        txt = self._raw().decode()
+        self.assertIn("Terrain=10.000000", txt)
+        self.assertNotIn("terrain=8", txt)
+        self.assertEqual(txt.lower().count("[clippingrange]"), 1)
+
+    def test_overrides_are_idempotent(self):
+        self._write(b"[ClippingRange]\r\nTerrain=8.000000\r\n")
+        ov = {"ClippingRange": {"Terrain": "10.000000"}}
+        self.mod.patch_option_ini(self.ini, ov)
+        first = self._raw()
+        self.assertFalse(self.mod.patch_option_ini(self.ini, ov))
+        self.assertEqual(self._raw(), first)
+
+    def test_overrides_cannot_weaken_crash_guards(self):
+        self._write(b"[Video]\nUseAGP=False\n")
+        for key in ("UseAGP", "GPUAnimation", "PostProc", "StartupFullScreen", "useagp"):
+            with self.assertRaises(ValueError):
+                self.mod.patch_option_ini(self.ini, {"Video": {key: "True"}})
+        self.assertIn(b"UseAGP=False", self._raw())
+
+    def test_cli_applies_server_overrides_from_servers_json(self):
+        servers = {
+            "servers": {
+                "srv-a": {"option_overrides": {"ClippingRange": {"Terrain": "10.000000"}}},
+                "srv-b": {},
+            }
+        }
+        sj = os.path.join(self.tmp.name, "servers.json")
+        with open(sj, "w", encoding="utf-8") as f:
+            json.dump(servers, f)
+
+        self._write(b"[ClippingRange]\nTerrain=8.000000\n")
+        res = subprocess.run(
+            [sys.executable, PATCHER, self.ini, "--servers-json", sj, "--server", "srv-a"],
+            capture_output=True, text=True,
+        )
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertIn(b"Terrain=10.000000", self._raw())
+
+        self._write(b"[ClippingRange]\nTerrain=8.000000\n")
+        res = subprocess.run(
+            [sys.executable, PATCHER, self.ini, "--servers-json", sj, "--server", "srv-b"],
+            capture_output=True, text=True,
+        )
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertIn(b"Terrain=8.000000", self._raw())
+        self.assertIn(b"UseAGP=False", self._raw(), "crash guards always applied")
+
+        res = subprocess.run(
+            [sys.executable, PATCHER, self.ini, "--servers-json", sj, "--server", "nope"],
+            capture_output=True, text=True,
+        )
+        self.assertNotEqual(res.returncode, 0)
+
+
+class TestDeclaredVisualBaseline(unittest.TestCase):
+    def setUp(self):
+        with open(SERVERS_JSON, "r", encoding="utf-8") as f:
+            self.servers = json.load(f)["servers"]
+
+    def test_visual_profiles_enforce_clipping_floors(self):
+        for sid in VISUAL_PROFILES:
+            ov = self.servers[sid].get("option_overrides", {}).get("ClippingRange", {})
+            for key, floor in CLIPPING_FLOORS.items():
+                self.assertIn(key, ov, f"{sid}: [ClippingRange] {key} not enforced at launch")
+                self.assertGreaterEqual(float(ov[key]), floor, f"{sid}: {key} below visual floor")
+
+    def test_terrain_does_not_exceed_engine_maximum(self):
+        for sid, srv in self.servers.items():
+            terrain = srv.get("option_overrides", {}).get("ClippingRange", {}).get("Terrain")
+            if terrain is not None:
+                self.assertLessEqual(float(terrain), 8.0, f"{sid}: Terrain>8 triggers in-world reset")
+
+    def test_overrides_are_well_formed_floats(self):
+        for sid, srv in self.servers.items():
+            for section, keys in srv.get("option_overrides", {}).items():
+                self.assertIsInstance(keys, dict, f"{sid}:{section}")
+                for k, v in keys.items():
+                    self.assertIsInstance(v, str, f"{sid}:{section}.{k} must be a string")
+                    if section == "ClippingRange":
+                        self.assertRegex(v, r"^\d+\.\d{6}$", f"{sid}:{section}.{k}")
+
+    def test_optimized_template_agrees_with_enforced_overrides(self):
+        tmpl = _read(os.path.join(CONFIG_DIR, "Option.optimized.ini.template"))
+        sec = _kv(tmpl.split("[ClippingRange]", 1)[1].split("[", 1)[0])
+        for sid in VISUAL_PROFILES:
+            ov = self.servers[sid]["option_overrides"]["ClippingRange"]
+            for k, v in ov.items():
+                self.assertEqual(float(sec[k]), float(v), f"template vs {sid} drift on {k}")
+
+    def test_dxvk_template_image_quality_floor(self):
+        active = _kv(_read(os.path.join(CONFIG_DIR, "dxvk.conf.template")))
+        self.assertEqual(active.get("d3d9.samplerAnisotropy"), "16")
+        self.assertLessEqual(float(active.get("d3d9.samplerLodBias", "0")), -0.25)
+        self.assertEqual(active.get("d3d9.clampNegativeLodBias"), "False")
+
+    def test_vkbasalt_template_effect_chain_and_strengths(self):
+        active = _kv(_read(os.path.join(CONFIG_DIR, "vkBasalt.conf.template")))
+        chain = active["effects"].split(":")
+        for fx in ("smaa", "deband", "cas"):
+            self.assertIn(fx, chain)
+        self.assertLess(chain.index("deband"), chain.index("cas"), "deband must run before sharpening")
+        self.assertEqual(chain[-1], "cas", "CAS must be the last pass")
+        self.assertGreaterEqual(float(active["casSharpness"]), 0.3)
+        self.assertEqual(active.get("enableOnLaunch"), "True")
+
+    def test_visual_profiles_keep_vkbasalt_and_dxvk_enabled(self):
+        for sid in VISUAL_PROFILES:
+            self.assertTrue(self.servers[sid].get("dxvk"), sid)
+            self.assertTrue(self.servers[sid].get("vkbasalt"), sid)
+            self.assertTrue(self.servers[sid].get("nvidia_af_16x"), sid)
+
+
+class TestEnforcementWiring(unittest.TestCase):
+    def test_launch_enforces_overrides_with_opt_out(self):
+        ctl = _read(os.path.join(SCRIPTS_DIR, "l2_ctl.sh"))
+        self.assertIn('--servers-json "${L2_CONFIG_DIR}/servers.json" --server "${s_id}"', ctl)
+        self.assertIn("L2_OPTION_OVERRIDES", ctl)
+
+    def test_apply_tuning_enforces_overrides(self):
+        apply = _read(os.path.join(SCRIPTS_DIR, "apply_tuning.sh"))
+        self.assertIn('--servers-json "${L2_CONFIG_DIR}/servers.json" --server "${SERVER_ID}"', apply)
+
+    def test_apply_tuning_rejects_unknown_profile_before_writing(self):
+        # review finding #2: unknown id must fail before any file is written
+        import shutil
+        with tempfile.TemporaryDirectory() as tmp:
+            for d in ("scripts", "config"):
+                shutil.copytree(os.path.join(PROJECT_ROOT, d), os.path.join(tmp, d),
+                                ignore=shutil.ignore_patterns("__pycache__", "relay", "credentials*"))
+            sysdir = os.path.join(tmp, "clients", "typo-id", "system")
+            os.makedirs(sysdir)
+            env = dict(os.environ, L2_PROJECT_ROOT=tmp)
+            res = subprocess.run(["bash", os.path.join(tmp, "scripts", "apply_tuning.sh"), "typo-id"],
+                                 capture_output=True, text=True, env=env)
+            self.assertNotEqual(res.returncode, 0)
+            self.assertEqual(os.listdir(sysdir), [], "nothing may be written for an unknown profile")
+
+    def test_mangohud_csv_logs_every_frame(self):
+        # log_interval=100 sampled ~1 of 6 frames at 60 FPS and hid stutter spikes from A/B measurements
+        ctl = _read(os.path.join(SCRIPTS_DIR, "l2_ctl.sh"))
+        self.assertIn("toggle_logging=Shift_L+F2,log_interval=0", ctl)
+        self.assertNotIn("log_interval=100", ctl)
+
+    def test_doctor_runs_visual_guard(self):
+        ctl = _read(os.path.join(SCRIPTS_DIR, "l2_ctl.sh"))
+        self.assertIn("visual_guard.py", ctl)
+
+
+class TestVisualGuardAudit(unittest.TestCase):
+    """visual_guard.py detects drift between declared baseline and deployed client files."""
+
+    def setUp(self):
+        import visual_guard  # noqa: E402
+
+        self.vg = visual_guard
+        self.tmp = tempfile.TemporaryDirectory()
+        root = self.tmp.name
+        self.root = root
+        os.makedirs(os.path.join(root, "config"))
+        os.makedirs(os.path.join(root, "tools", "vkbasalt"))
+        os.makedirs(os.path.join(root, "clients", "p1", "system"))
+        self._w("config/dxvk.conf.template", "d3d9.samplerAnisotropy = 16\n")
+        self._w("config/dxvk.siege.conf.template", "d3d9.samplerAnisotropy = 4\n")
+        self._w("config/vkBasalt.conf.template", "effects = cas\nx = /mnt/disk4u/L2/tools\n")
+        self._w("tools/vkbasalt/vkBasalt.conf", f"effects = cas\nx = {root}/tools\n")
+        self._w("clients/p1/system/dxvk.conf", "d3d9.samplerAnisotropy = 16\n")
+        self._w("clients/p1/system/Option.ini", "[ClippingRange]\r\nTerrain=10.000000\r\n")
+        self.servers = {
+            "servers": {
+                "p1": {"dxvk": True, "vkbasalt": True,
+                       "option_overrides": {"ClippingRange": {"Terrain": "10.000000"}}},
+                "missing-client": {"dxvk": True},
+            }
+        }
+        self._w("config/servers.json", json.dumps(self.servers))
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def _w(self, rel: str, text: str) -> None:
+        with open(os.path.join(self.root, rel), "w", encoding="utf-8", newline="") as f:
+            f.write(text)
+
+    def test_clean_tree_has_no_findings(self):
+        self.assertEqual(self.vg.audit(self.root), [])
+
+    def test_detects_dxvk_drift(self):
+        self._w("clients/p1/system/dxvk.conf", "d3d9.samplerAnisotropy = 4\n")
+        findings = self.vg.audit(self.root)
+        self.assertTrue(any(f["kind"] == "dxvk" and f["server"] == "p1" for f in findings), findings)
+
+    def test_detects_vkbasalt_drift(self):
+        self._w("tools/vkbasalt/vkBasalt.conf", "effects = smaa\n")
+        findings = self.vg.audit(self.root)
+        self.assertTrue(any(f["kind"] == "vkbasalt" for f in findings), findings)
+
+    def test_detects_option_ini_drift(self):
+        self._w("clients/p1/system/Option.ini", "[ClippingRange]\r\nTerrain=8.000000\r\n")
+        findings = self.vg.audit(self.root)
+        hit = [f for f in findings if f["kind"] == "option_ini"]
+        self.assertEqual(len(hit), 1, findings)
+        self.assertIn("Terrain", hit[0]["detail"])
+
+    def test_siege_profile_uses_declared_dxvk_template(self):
+        self.servers["servers"]["p1"]["dxvk_template"] = "dxvk.siege.conf.template"
+        self._w("config/servers.json", json.dumps(self.servers))
+        self._w("clients/p1/system/dxvk.conf", "d3d9.samplerAnisotropy = 4\n")
+        self.assertEqual([f for f in self.vg.audit(self.root) if f["kind"] == "dxvk"], [])
+
+    def test_display_owned_framerate_is_not_drift(self):
+        # adapt_display.py legitimately rewrites d3d9.maxFrameRate to the panel Hz (review finding #1)
+        self._w("config/dxvk.conf.template", "d3d9.maxFrameRate = 60\nd3d9.samplerAnisotropy = 16\n")
+        self._w("clients/p1/system/dxvk.conf", "d3d9.maxFrameRate = 144\nd3d9.samplerAnisotropy = 16\n")
+        self.assertEqual(self.vg.audit(self.root), [])
+        self._w("clients/p1/system/dxvk.conf", "d3d9.maxFrameRate = 144\nd3d9.samplerAnisotropy = 4\n")
+        self.assertTrue(any(f["kind"] == "dxvk" for f in self.vg.audit(self.root)))
+
+    def test_missing_or_unsafe_declared_template_is_reported(self):
+        for bad in ("dxvk.seige.conf.template", "../etc/passwd"):
+            self.servers["servers"]["p1"]["dxvk_template"] = bad
+            self._w("config/servers.json", json.dumps(self.servers))
+            findings = self.vg.audit(self.root)
+            self.assertTrue(any(f["kind"] == "config" and f["server"] == "p1" for f in findings), (bad, findings))
+
+    def test_missing_live_vkbasalt_conf_is_reported(self):
+        os.unlink(os.path.join(self.root, "tools", "vkbasalt", "vkBasalt.conf"))
+        self.assertTrue(any(f["kind"] == "vkbasalt" for f in self.vg.audit(self.root)))
+
+    def test_cli_exit_code_and_json(self):
+        res = subprocess.run([sys.executable, GUARD, "--root", self.root, "--json"],
+                             capture_output=True, text=True)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertEqual(json.loads(res.stdout), [])
+        self._w("clients/p1/system/dxvk.conf", "x\n")
+        res = subprocess.run([sys.executable, GUARD, "--root", self.root],
+                             capture_output=True, text=True)
+        self.assertEqual(res.returncode, 1)
+
+
+class TestRepoServersDeclareSiegeTemplate(unittest.TestCase):
+    def test_asedio_declares_siege_dxvk_template(self):
+        with open(SERVERS_JSON, "r", encoding="utf-8") as f:
+            servers = json.load(f)["servers"]
+        self.assertEqual(servers["l2suda-asedio"].get("dxvk_template"), "dxvk.siege.conf.template")
+        apply = _read(os.path.join(SCRIPTS_DIR, "apply_tuning.sh"))
+        self.assertIn("dxvk_template", apply, "apply_tuning must read the declarative template")
+
+
+if __name__ == "__main__":
+    unittest.main()

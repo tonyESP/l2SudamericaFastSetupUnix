@@ -1,0 +1,162 @@
+#!/usr/bin/env python3
+"""Visual regression guard: detect drift between the declared visual baseline and deployed files.
+
+Checks, per installed client declared in config/servers.json:
+  * dxvk      -> clients/<id>/system/dxvk.conf == config/<dxvk_template> (default dxvk.conf.template)
+  * option_ini-> clients/<id>/system/Option.ini satisfies option_overrides (restored on next launch)
+and globally:
+  * vkbasalt  -> tools/vkbasalt/vkBasalt.conf == config/vkBasalt.conf.template (root-relocated)
+
+Exit code: 0 = no drift, 1 = drift found. Read-only: never modifies any file.
+"""
+
+import argparse
+import json
+import os
+import re
+import sys
+from typing import Dict, List, Optional
+
+TEMPLATE_ROOT = "/mnt/disk4u/L2"
+DEFAULT_DXVK_TEMPLATE = "dxvk.conf.template"
+Finding = Dict[str, str]
+
+_SECTION_RE = re.compile(r"^\s*\[([^\]]+)\]\s*$")
+_KEY_RE = re.compile(r"^\s*([A-Za-z0-9_]+)\s*=\s*(.*?)\s*$")
+
+
+def _read(path: str) -> Optional[str]:
+    try:
+        with open(path, "r", encoding="utf-8", errors="surrogateescape") as f:
+            return f.read()
+    except FileNotFoundError:
+        return None
+
+
+# Keys legitimately rewritten per-machine by scripts/adapt_display.py (panel Hz); not visual drift.
+DISPLAY_OWNED_DXVK_KEYS = frozenset({"d3d9.maxframerate"})
+
+
+def _norm(text: str) -> str:
+    return "\n".join(line.rstrip() for line in text.replace("\r\n", "\n").strip().split("\n"))
+
+
+def _dxvk_active(text: str) -> Dict[str, str]:
+    """Active (non-comment) dxvk.conf directives, minus display-owned keys."""
+    active: Dict[str, str] = {}
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        k, v = line.split("=", 1)
+        k = k.strip()
+        if k.lower() not in DISPLAY_OWNED_DXVK_KEYS:
+            active[k] = v.strip()
+    return active
+
+
+def _parse_ini(text: str) -> Dict[str, Dict[str, str]]:
+    data: Dict[str, Dict[str, str]] = {}
+    current = ""
+    for line in text.splitlines():
+        sec = _SECTION_RE.match(line)
+        if sec:
+            current = sec.group(1).strip().lower()
+            data.setdefault(current, {})
+            continue
+        kv = _KEY_RE.match(line)
+        if kv:
+            data.setdefault(current, {})[kv.group(1).lower()] = kv.group(2)
+    return data
+
+
+def _values_equal(a: str, b: str) -> bool:
+    try:
+        return float(a) == float(b)
+    except ValueError:
+        return a.strip().lower() == b.strip().lower()
+
+
+def audit(root: str) -> List[Finding]:
+    findings: List[Finding] = []
+    cfg = os.path.join(root, "config")
+    servers_text = _read(os.path.join(cfg, "servers.json"))
+    if servers_text is None:
+        return [{"server": "-", "kind": "config", "detail": "config/servers.json no encontrado"}]
+    servers = json.loads(servers_text).get("servers", {})
+
+    for sid, srv in servers.items():
+        sysdir = os.path.join(root, "clients", sid, "system")
+        if not os.path.isdir(sysdir):
+            continue
+
+        if srv.get("dxvk"):
+            tmpl_name = str(srv.get("dxvk_template", DEFAULT_DXVK_TEMPLATE))
+            tmpl = None if ("/" in tmpl_name or "\\" in tmpl_name) else _read(os.path.join(cfg, tmpl_name))
+            if tmpl is None:
+                findings.append({
+                    "server": sid, "kind": "config",
+                    "detail": f"dxvk_template inválido o inexistente: {tmpl_name}",
+                })
+            live = _read(os.path.join(sysdir, "dxvk.conf"))
+            if tmpl is not None and (live is None or _dxvk_active(live) != _dxvk_active(tmpl)):
+                findings.append({
+                    "server": sid, "kind": "dxvk",
+                    "detail": f"dxvk.conf difiere de {tmpl_name} (./scripts/apply_tuning.sh {sid})",
+                })
+
+        overrides = srv.get("option_overrides") or {}
+        opt = _read(os.path.join(sysdir, "Option.ini"))
+        if overrides and opt is not None:
+            ini = _parse_ini(opt)
+            drift = []
+            for sec, keys in overrides.items():
+                for k, want in keys.items():
+                    have = ini.get(sec.lower(), {}).get(k.lower())
+                    if have is None or not _values_equal(have, str(want)):
+                        drift.append(f"[{sec}] {k}={have} (esperado {want})")
+            if drift:
+                findings.append({
+                    "server": sid, "kind": "option_ini",
+                    "detail": "; ".join(drift) + " — se restaura en el próximo 'l2_ctl.sh run'",
+                })
+
+    vk_dir = os.path.join(root, "tools", "vkbasalt")
+    if any(s.get("vkbasalt") for s in servers.values()) and os.path.isdir(vk_dir):
+        tmpl = _read(os.path.join(cfg, "vkBasalt.conf.template"))
+        live = _read(os.path.join(vk_dir, "vkBasalt.conf"))
+        if tmpl is not None and live is None:
+            findings.append({
+                "server": "*", "kind": "vkbasalt",
+                "detail": "tools/vkbasalt/vkBasalt.conf no existe (SMAA/Deband/CAS inactivos; ./scripts/apply_tuning.sh <id>)",
+            })
+        elif tmpl is not None and live is not None:
+            expected = tmpl.replace(TEMPLATE_ROOT, os.path.abspath(root))
+            if _norm(live) != _norm(expected):
+                findings.append({
+                    "server": "*", "kind": "vkbasalt",
+                    "detail": "tools/vkbasalt/vkBasalt.conf difiere de config/vkBasalt.conf.template",
+                })
+    return findings
+
+
+def main(argv: List[str]) -> int:
+    default_root = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+    parser = argparse.ArgumentParser(description="Detecta regresiones visuales (deriva de configuración).")
+    parser.add_argument("--root", default=default_root)
+    parser.add_argument("--json", action="store_true", help="salida JSON")
+    args = parser.parse_args(argv[1:])
+
+    findings = audit(args.root)
+    if args.json:
+        print(json.dumps(findings, ensure_ascii=False))
+    elif not findings:
+        print("OK: baseline visual intacto (dxvk.conf, vkBasalt.conf, Option.ini overrides).")
+    else:
+        for f in findings:
+            print(f"DRIFT [{f['kind']}] {f['server']}: {f['detail']}")
+    return 1 if findings else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

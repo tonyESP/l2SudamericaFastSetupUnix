@@ -65,7 +65,7 @@ EffectType=2
 IsUseEffect=True
 
 [ClippingRange]
-Terrain=10.000000
+Terrain=8.000000
 Actor=8.000000
 StaticMesh=8.000000
 StaticMeshLod=8.000000

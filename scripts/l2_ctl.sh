@@ -199,6 +199,16 @@ cmd_doctor() {
         echo -e "${C_YELLOW}No instalado (ejecuta ./scripts/setup_vkbasalt.sh)${C_RESET}"
     fi
 
+    # Baseline visual (guard anti-regresión: dxvk.conf / vkBasalt.conf / Option.ini overrides)
+    echo -n "Baseline visual: "
+    local vg_out
+    if vg_out=$(python3 "${SCRIPT_DIR}/visual_guard.py" --root "${L2_PROJECT_ROOT}" 2>&1); then
+        echo -e "${C_GREEN}Intacto${C_RESET}"
+    else
+        echo -e "${C_YELLOW}Deriva detectada${C_RESET}"
+        sed 's/^/    /' <<< "${vg_out}"
+    fi
+
     # MangoHud
     echo -n "MangoHud: "
     if [[ -f "${L2_TOOLS_DIR}/mangohud/pkg/usr/lib/mangohud/lib64/libMangoHud.so" && -f "${L2_TOOLS_DIR}/mangohud/xdg/vulkan/implicit_layer.d/MangoHud.x86_64.json" ]]; then
@@ -759,7 +769,16 @@ print("1" if srv.get("lsfg") else "0")
     _break_runtime_hardlinks "${client_system_dir}"
 
     if [[ -f "${client_system_dir}/Option.ini" ]]; then
-        python3 "${SCRIPT_DIR}/patch_option_ini.py" "${client_system_dir}/Option.ini"
+        # Crash-guards siempre. Además, re-impone el baseline visual declarado (option_overrides en
+        # servers.json): el cliente reescribe Option.ini in-world (sliders de Opciones) y degradaba
+        # [ClippingRange] en silencio. Opt-out: L2_OPTION_OVERRIDES=0.
+        if [[ "${L2_OPTION_OVERRIDES:-1}" == "0" ]]; then
+            python3 "${SCRIPT_DIR}/patch_option_ini.py" "${client_system_dir}/Option.ini"
+            log_warn "L2_OPTION_OVERRIDES=0: baseline visual de Option.ini NO re-impuesto."
+        else
+            python3 "${SCRIPT_DIR}/patch_option_ini.py" "${client_system_dir}/Option.ini" \
+                --servers-json "${L2_CONFIG_DIR}/servers.json" --server "${s_id}"
+        fi
     fi
 
     sync_ui_state
@@ -870,7 +889,7 @@ print("1" if srv.get("lsfg") else "0")
     # Final XDG_DATA_DIRS: vkbasalt/xdg64:lsfg_vk/xdg:mangohud/xdg:...
     # Runtime chain: DXVK -> vkBasalt 64-bit -> lsfg-vk -> MangoHud v0.8.4 -> ICD
     if [[ "${opt_mangohud}" == "1" ]]; then
-        local default_mh_cfg="position=top-right,fps,fps_metrics=0.01,frametime,frame_timing=1,cpu_stats,gpu_stats,font_size=18,background_alpha=0.45,toggle_hud=Shift_R+F12,output_folder=${L2_LOGS_DIR},toggle_logging=Shift_L+F2,log_interval=100"
+        local default_mh_cfg="position=top-right,fps,fps_metrics=0.01,frametime,frame_timing=1,cpu_stats,gpu_stats,font_size=18,background_alpha=0.45,toggle_hud=Shift_R+F12,output_folder=${L2_LOGS_DIR},toggle_logging=Shift_L+F2,log_interval=0"
         if [[ "${opt_dxvk}" == "1" && -d "${L2_TOOLS_DIR}/mangohud/xdg/vulkan/implicit_layer.d" ]]; then
             export XDG_DATA_DIRS="${L2_TOOLS_DIR}/mangohud/xdg:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
             export MANGOHUD=1

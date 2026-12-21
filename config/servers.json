@@ -69,7 +69,15 @@
         "mirror_with_primary": false,
         "preserve_files": []
       },
-      "winetricks": ["corefonts", "tahoma", "d3dx9", "vcrun2008", "msxml4"]
+      "winetricks": ["corefonts", "tahoma", "d3dx9", "vcrun2008", "msxml4"],
+      "option_overrides": {
+        "ClippingRange": {
+          "Terrain": "8.000000",
+          "Actor": "8.000000",
+          "StaticMesh": "8.000000",
+          "StaticMeshLod": "8.000000"
+        }
+      }
     },
     "l2suda-optimizado-plus": {
       "id": "l2suda-optimizado-plus",
@@ -114,7 +122,15 @@
           "system\\l2ui.u"
         ]
       },
-      "winetricks": ["corefonts", "tahoma", "d3dx9", "vcrun2008", "msxml4"]
+      "winetricks": ["corefonts", "tahoma", "d3dx9", "vcrun2008", "msxml4"],
+      "option_overrides": {
+        "ClippingRange": {
+          "Terrain": "8.000000",
+          "Actor": "8.000000",
+          "StaticMesh": "8.000000",
+          "StaticMeshLod": "8.000000"
+        }
+      }
     },
     "l2suda-asedio": {
       "id": "l2suda-asedio",
@@ -153,7 +169,8 @@
         "mirror_with_primary": true,
         "preserve_files": []
       },
-      "winetricks": ["corefonts", "tahoma", "d3dx9", "vcrun2008", "msxml4"]
+      "winetricks": ["corefonts", "tahoma", "d3dx9", "vcrun2008", "msxml4"],
+      "dxvk_template": "dxvk.siege.conf.template"
     },
     "l2suda-clan-mod": {
       "id": "l2suda-clan-mod",

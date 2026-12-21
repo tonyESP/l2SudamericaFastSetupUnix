@@ -20,6 +20,15 @@ if [[ -z "${SERVER_ID}" ]]; then
     exit 1
 fi
 
+# Validar el perfil ANTES de cualquier escritura (option_overrides/dxvk_template son declarativos por perfil)
+if ! python3 -c '
+import json, sys
+sys.exit(0 if sys.argv[2] in json.load(open(sys.argv[1], encoding="utf-8")).get("servers", {}) else 1)
+' "${L2_CONFIG_DIR}/servers.json" "${SERVER_ID}"; then
+    log_error "Perfil desconocido en config/servers.json: ${SERVER_ID}"
+    exit 1
+fi
+
 CLIENT_SYSTEM_DIR="${L2_CLIENTS_DIR}/${SERVER_ID}/system"
 
 if [[ ! -d "${CLIENT_SYSTEM_DIR}" ]]; then
@@ -32,9 +41,19 @@ log_info "Aplicando fine-tuning a: ${SERVER_ID}..."
 
 DXVK_TEMPLATE="${L2_CONFIG_DIR}/dxvk.conf.template"
 OPT_TEMPLATE="${L2_CONFIG_DIR}/Option.ini.template"
+# Plantilla DXVK declarativa por perfil (servers.json: dxvk_template); la misma fuente la audita visual_guard.py
+DXVK_TEMPLATE_NAME=$(python3 -c '
+import json, sys
+srv = json.load(open(sys.argv[1], encoding="utf-8")).get("servers", {}).get(sys.argv[2], {})
+print(srv.get("dxvk_template", "dxvk.conf.template"))
+' "${L2_CONFIG_DIR}/servers.json" "${SERVER_ID}")
+if [[ "${DXVK_TEMPLATE_NAME}" == */* || ! -f "${L2_CONFIG_DIR}/${DXVK_TEMPLATE_NAME}" ]]; then
+    log_error "dxvk_template inválido para ${SERVER_ID}: ${DXVK_TEMPLATE_NAME}"
+    exit 1
+fi
+DXVK_TEMPLATE="${L2_CONFIG_DIR}/${DXVK_TEMPLATE_NAME}"
 case "${SERVER_ID}" in
     l2suda-asedio)
-        [[ -f "${L2_CONFIG_DIR}/dxvk.siege.conf.template" ]] && DXVK_TEMPLATE="${L2_CONFIG_DIR}/dxvk.siege.conf.template"
         [[ -f "${L2_CONFIG_DIR}/Option.siege.ini.template" ]] && OPT_TEMPLATE="${L2_CONFIG_DIR}/Option.siege.ini.template"
         ;;
     l2suda-optimizado|l2suda-optimizado-plus|l2suda-clan-mod)
@@ -59,8 +78,9 @@ else
     log_info "Option.ini existente detectado; se mantiene para no sobrescribir keybindings (usa --force para reemplazar)."
 fi
 
-python3 "${SCRIPT_DIR}/patch_option_ini.py" "${CLIENT_SYSTEM_DIR}/Option.ini"
-log_success "Crash-guards UE2.5 (UseAGP, GPUAnimation, PostProc, StartupFullScreen) verificados en Option.ini."
+python3 "${SCRIPT_DIR}/patch_option_ini.py" "${CLIENT_SYSTEM_DIR}/Option.ini" \
+    --servers-json "${L2_CONFIG_DIR}/servers.json" --server "${SERVER_ID}"
+log_success "Crash-guards UE2.5 + option_overrides del perfil verificados en Option.ini."
 
 # 3. Inyectar vkBasalt.conf adaptado al directorio actual (sin depender de /mnt/disk4u/L2)
 if [[ -f "${L2_CONFIG_DIR}/vkBasalt.conf.template" && -d "${L2_TOOLS_DIR}/vkbasalt" ]]; then

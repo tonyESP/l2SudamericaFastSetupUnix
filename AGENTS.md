@@ -100,12 +100,19 @@ Si eres un modelo de IA (Antigravity, Cursor, Claude Code, Windsurf, Copilot, et
 4. **Higiene Git y Secretos**:
    - **NUNCA** commitear carpetas `clients/*`, `prefixes/*`, `downloads/*`, `tools/lsfg_vk/`, `.env`, ni archivos `.zip`, `.rar`, `.7z`, `.iso`, `.log`.
    - Toda credencial sensible vive exclusivamente en `.env` (ignorado por Git).
+5. **Anti-Regresión Visual (Baseline Declarativo)**:
+   - El cliente reescribe `Option.ini` in-world (los sliders de Opciones no representan rangos extendidos) y degradaba `[ClippingRange]` en silencio (10/8/8/8 → 8/6/4/6). Por eso `l2_ctl.sh run` y `apply_tuning.sh` re-imponen en **cada arranque** los `option_overrides` del perfil en `config/servers.json` (opt-out: `L2_OPTION_OVERRIDES=0`). Los crash-guards no son sobreescribibles.
+   - Verificado 2026-12-21 en partida real: con `Terrain=10` el cliente descarta toda la sección in-world y vuelve a 8/6/4/6 (aunque no se abra Opciones); valores dentro de rango (p.ej. asedio `StaticMesh=6`, `Actor=3.5`) sobreviven. `Terrain` no debe superar 8. Pendiente confirmar que `Actor/StaticMesh/StaticMeshLod=8` sobreviven.
+   - `Pawn` (distancia de personajes) **no** se fuerza: es CPU-bound en Giran/asedios y queda al slider in-game.
+   - `tests/test_visual_baseline.py` fija pisos de calidad (AF 16x, LOD ≤ -0.25, cadena vkBasalt, `[ClippingRange]`); bajar un valor exige editar el test a propósito. `scripts/visual_guard.py` (también en `doctor`) detecta deriva entre plantillas y archivos desplegados.
+   - Plantilla DXVK por perfil declarativa vía `dxvk_template` en `servers.json` (asedio: `dxvk.siege.conf.template`).
+   - Verificado 2026-12-21: `AntiAliasing=2` en `Option.ini` es un no-op bajo DXVK (sin MSAA, sin crash); el AA real es SMAA de vkBasalt.
 
 ---
 
 ## 4. MATRIZ DE SERVIDORES Y PERFILES (`config/servers.json`)
 
-- `l2suda-optimizado`: Perfil diario con DXVK (`d3d9.maxFrameRate=60`, `AF 16x`, `LOD -0.25`), vkBasalt (`SMAA+Deband+Tonemap+Vibrance+Curves+CAS`), y rango de visión expandido (`Pawn=6.0`, `StaticMesh=8.0`). Primario de actualización (`updater.primary: true`).
+- `l2suda-optimizado`: Perfil diario con DXVK (`d3d9.maxFrameRate=60`, `AF 16x`, `LOD -0.25`), vkBasalt (`SMAA+Deband+Tonemap+Vibrance+Curves+CAS`), y rango de visión expandido re-impuesto en cada arranque (`option_overrides`: `Terrain=8` (máximo del motor), `Actor/StaticMesh/StaticMeshLod=8`). Primario de actualización (`updater.primary: true`).
 - `l2suda-optimizado-plus`: Perfil diario con QoL ético (mapas de Catacumbas/Necrópolis en `L2Font-e.utx` y mejoras de visibilidad) + `vkBasalt` 32/64-bit (pre-LSFG en `--lsfg`). Se espeja automáticamente en `update` preservando `preserve_files`.
 - `l2suda-asedio`: Perfil Ultra-FPS para Mass PvP sin vkBasalt, sombras ni post-procesado (`Pawn=3.0`, `SkipAnim=1`, `ModelDetail=1`). Espejado automáticamente en `update`.
 - `l2sudamerica-interlude`: Perfil fallback bajo WineD3D clásico sin Vulkan. Espejado automáticamente en `update`.
