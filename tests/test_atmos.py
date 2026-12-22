@@ -19,7 +19,7 @@ Invariants locked here:
   * One technique, compiles with vkBasalt's reshadefx; L2A_ prefix on every config key (vkBasalt maps config
     keys to spec constants by bare name across all effects); time sources have no initializer (an initializer
     turns a uniform into a spec constant and freezes it).
-  * A/B: Down (effects2) == production chain with l2atmos inserted right after smaa, nothing else changed.
+  * Lost the in-game A/B (2026-12-22): declared in the A/B config as a tool, in no chain.
 """
 
 import math
@@ -237,12 +237,14 @@ class TestShaderAgreesWithModel(unittest.TestCase):
 
 
 class TestAbConfig(unittest.TestCase):
-    def test_down_is_atmos_after_smaa(self):
-        prod = _kv(_read(PROD_TMPL))["effects"].split(":")
+    def test_declared_as_tool_not_in_any_chain(self):
+        # Lost the in-game A/B on 2026-12-22 (player preferred production; it doubled native fog and washed
+        # landmarks drawn up to the terrain limit). Kept declared so it can be swapped back into a variant.
         ab = _kv(_read(AB_TMPL))
-        i = prod.index("smaa") + 1
-        self.assertEqual(ab["effects2"].split(":"), prod[:i] + ["l2atmos"] + prod[i:])
         self.assertEqual(ab["l2atmos"], "/mnt/disk4u/L2/config/l2fx/l2_atmos.fx")
+        for k in ("effects", "effects2", "effects3"):
+            self.assertNotIn("l2atmos", ab[k].split(":"))
+        self.assertNotIn("l2atmos", _kv(_read(PROD_TMPL))["effects"].split(":"))
 
     def test_config_values_match_model(self):
         ab = _kv(_read(AB_TMPL))

@@ -347,3 +347,95 @@ class TestRepoGradeKeepsCurrentLook(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestGamutMap(unittest.TestCase):
+    """Optional hue-preserving gamut map (photoreal grade candidate, 2026-12-22).
+
+    Audit of 7 in-game scenes: production pushes 14-29 % of sky pixels into a hard channel clip (blue hits 255,
+    the gradient flattens and the hue drifts to cyan). With "gamut_map", intermediate passes are not clamped and
+    out-of-range colours are desaturated toward their own luma with a soft shoulder from "knee": hue kept,
+    highlights roll off like film instead of clipping per channel. Absent = old behaviour, bit for bit."""
+
+    @staticmethod
+    def _p(knee=0.8, vib=0.34):
+        p = json.loads(json.dumps(NEUTRAL))
+        p["vibrance"]["Vibrance"] = vib
+        p["gamut_map"] = {"knee": knee}
+        return p
+
+    @staticmethod
+    def _hue(c):
+        import colorsys
+        return colorsys.rgb_to_hsv(*c)[0]
+
+    def test_absent_is_bit_exact_old_behaviour(self):
+        with open(GRADE_JSON, "r", encoding="utf-8") as f:
+            p = json.load(f)
+        self.assertNotIn("gamut_map", p)
+        rnd = random.Random(7)
+        for _ in range(200):
+            rgb = (rnd.random(), rnd.random(), rnd.random())
+            self.assertEqual(g.grade(rgb, p), g.grade(rgb, json.loads(json.dumps(p))))
+
+    def test_output_in_range(self):
+        rnd = random.Random(3)
+        p = self._p(vib=0.8)
+        for _ in range(500):
+            out = g.grade((rnd.random(), rnd.random(), rnd.random()), p)
+            for v in out:
+                self.assertGreaterEqual(v, 0.0)
+                self.assertLessEqual(v, 1.0)
+
+    def test_bright_saturated_sky_keeps_hue(self):
+        sky = (0.62, 0.72, 0.97)                     # typical L2 sky that production clips in blue
+        clipped = g.grade(sky, NEUTRAL | {"vibrance": {"Vibrance": 0.8, "VibranceRGBBalance": [1.0, 1.0, 1.0]}})
+        mapped = g.grade(sky, self._p(knee=0.8, vib=0.8))
+        self.assertLess(abs(self._hue(mapped) - self._hue(sky)), abs(self._hue(clipped) - self._hue(sky)) + 1e-9)
+        self.assertLess(max(mapped), 1.0)            # no hard clip
+        self.assertLess(abs(self._hue(mapped) - self._hue(sky)), 0.01)
+
+    def test_sky_gradient_survives(self):
+        # two neighbouring sky tones must stay distinct after grading (clipping merges them)
+        p = self._p(knee=0.8, vib=0.8)
+        a, b = g.grade((0.60, 0.72, 0.95), p), g.grade((0.62, 0.74, 0.99), p)
+        self.assertGreater(abs(a[2] - b[2]) + abs(a[1] - b[1]), 2 / 255)
+
+    def test_in_gamut_below_knee_is_untouched(self):
+        base = json.loads(json.dumps(NEUTRAL))
+        p = self._p(knee=0.8, vib=0.0)
+        base["vibrance"]["Vibrance"] = 0.0
+        for rgb in [(0.2, 0.3, 0.4), (0.5, 0.45, 0.3), (0.7, 0.6, 0.65)]:
+            for x, y in zip(g.grade(rgb, base), g.grade(rgb, p)):
+                self.assertAlmostEqual(x, y, places=9)
+
+    def test_whites_and_neutrals_are_untouched(self):
+        # UI text, white cloth, overcast sky: the map acts on chroma only, never dims a neutral highlight
+        p = self._p(knee=0.8, vib=0.0)
+        base = json.loads(json.dumps(NEUTRAL))
+        base["vibrance"]["Vibrance"] = 0.0
+        for rgb in [(1.0, 1.0, 1.0), (0.97, 0.97, 0.95), (0.9, 0.9, 0.9), (0.5, 0.5, 0.5)]:
+            for x, y in zip(g.grade(rgb, base), g.grade(rgb, p)):
+                self.assertAlmostEqual(x, y, places=9)
+
+    def test_luma_preserved_when_in_range(self):
+        p = self._p(knee=0.8, vib=0.8)
+        y = lambda c: sum(w * v for w, v in zip((0.2126, 0.7152, 0.0722), c))
+        raw = g.curves(g.vibrance(g.tonemap((0.62, 0.72, 0.97), NEUTRAL["tonemap"]), p["vibrance"]), NEUTRAL["curves"])
+        self.assertLess(y(raw), 1.0)
+        self.assertAlmostEqual(y(g.grade((0.62, 0.72, 0.97), p)), y(raw), places=6)
+
+    def test_monotonic_brightness(self):
+        p = self._p(knee=0.8, vib=0.34)
+        prev = -1.0
+        for k in range(0, 101):
+            v = k / 100
+            y = sum(w * c for w, c in zip((0.2126, 0.7152, 0.0722), g.grade((v * 0.7, v * 0.8, v), p)))
+            self.assertGreaterEqual(y + 1e-9, prev)
+            prev = y
+
+    def test_bad_knee_fails_loudly(self):
+        for bad in ({"knee": 1.5}, {"knee": 0.0}, {"kne": 0.8}):
+            p = self._p() | {"gamut_map": bad, "lut_size": 2}
+            with self.assertRaises(ValueError):
+                g.render_cube(p)

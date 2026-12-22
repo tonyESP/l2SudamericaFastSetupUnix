@@ -1,0 +1,40 @@
+{
+  "_comment": "A/B candidate (2026-12-22): gamut + less saturation (vibrance 0.34 -> 0.22, saturation 0.08 -> 0.04): foliage HSV S 0.71 -> 0.66, neon pixels 0.59 % -> 0.13 % (OFF 0.51 / 0.06 %). 0.15/0.0 flattened the sunset sky. In-game: --ab, Down.",
+  "tonemap": {
+    "Gamma": 0.96,
+    "Exposure": 0.04,
+    "Saturation": 0.04,
+    "Bleach": 0.0,
+    "Defog": 0.0,
+    "FogColor": [
+      0.0,
+      0.0,
+      1.0
+    ]
+  },
+  "vibrance": {
+    "Vibrance": 0.22,
+    "VibranceRGBBalance": [
+      1.0,
+      1.0,
+      1.0
+    ]
+  },
+  "curves": {
+    "Mode": 0,
+    "Formula": 4,
+    "Contrast": 0.32
+  },
+  "lut_size": 64,
+  "white_balance": {
+    "_comment": "Calidez aprobada in-game 2026-12-21: ganancias en luz lineal antes del tonemap, conserva luma; tonos con canal máx >= protect_hi (texto UI, nombres, blancos) intactos.",
+    "temp": 0.8,
+    "tint": 0.0,
+    "protect_lo": 0.55,
+    "protect_hi": 0.8
+  },
+  "gamut_map": {
+    "_comment": "Chroma-only soft shoulder from knee: whites/greys untouched.",
+    "knee": 0.8
+  }
+}

@@ -29,6 +29,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import os
 import sys
 import tempfile
@@ -41,7 +42,8 @@ GENERATOR_VERSION = "1"
 DIGEST_PREFIX = "# source-sha256: "
 GRADE_KEYS = frozenset({"tonemap", "vibrance", "curves", "lut_size"})
 # Optional operators (absent = no-op, so older grades stay valid).
-OPTIONAL_GRADE_KEYS = frozenset({"white_balance"})
+OPTIONAL_GRADE_KEYS = frozenset({"white_balance", "gamut_map"})
+GAMUT_MAP_KEYS = frozenset({"knee"})
 WHITE_BALANCE_KEYS = frozenset({"temp", "tint", "protect_lo", "protect_hi"})
 
 
@@ -55,6 +57,14 @@ def validate_params(params: Params) -> None:
         if not isinstance(wb, Mapping):
             raise ValueError("white_balance debe ser un objeto JSON")
         unknown += sorted(f"white_balance.{k}" for k in wb if not k.startswith("_") and k not in WHITE_BALANCE_KEYS)
+    gm = params.get("gamut_map")
+    if gm is not None:
+        if not isinstance(gm, Mapping):
+            raise ValueError("gamut_map debe ser un objeto JSON")
+        unknown += sorted(f"gamut_map.{k}" for k in gm if not k.startswith("_") and k not in GAMUT_MAP_KEYS)
+        knee = gm.get("knee")
+        if not isinstance(knee, (int, float)) or not 0.0 < float(knee) <= 1.0:
+            raise ValueError(f"gamut_map.knee debe estar en (0, 1], no {knee!r}")
     if unknown:
         raise ValueError(f"operadores de grade no soportados por gen_color_lut.py: {', '.join(unknown)}")
     missing = sorted(GRADE_KEYS - set(params))
@@ -157,7 +167,47 @@ def white_balance(c: Sequence[float], p: Params) -> RGB:
     )
 
 
+def gamut_map(c: Sequence[float], p: Params) -> RGB:
+    """Hue- and luma-preserving chroma compression with a film-like shoulder (photoreal candidate, 2026-12-22).
+
+    Production clipped 14-29 % of sky pixels in blue (flat gradient, cyan drift) because each pass clamps its
+    channels. Here a colour is written c = L + (c - L) and only its chroma (c - L) is scaled. ``s`` = how far the
+    colour reaches toward the [0,1] gamut boundary along that line (1 = on it, > 1 = outside). Colours with
+    s <= ``knee`` are untouched (whites, greys, UI text, every moderate colour); above it s is soft-compressed,
+    f(s) = knee + (1 - knee) (1 - exp(-(s - knee) / (1 - knee))) < 1, so gradients survive and nothing clips.
+    A first version compressed the max channel instead and dimmed pure white (255 -> 236): rejected."""
+    knee = float(p["knee"])
+    col = list(c)
+    lum = _LUMA[0] * col[0] + _LUMA[1] * col[1] + _LUMA[2] * col[2]
+    if lum <= 0.0:
+        return (0.0, 0.0, 0.0)
+    if lum >= 1.0:                                 # brighter than white: nothing to keep but white
+        return (1.0, 1.0, 1.0)
+    reach = 0.0                                    # s = max over channels of (distance to bound) used by chroma
+    for v in col:
+        d = v - lum
+        if d > 0.0:
+            reach = max(reach, d / (1.0 - lum))
+        elif d < 0.0:
+            reach = max(reach, -d / lum)
+    if reach <= knee or knee >= 1.0:
+        return _clamp3(col)
+    target = knee + (1.0 - knee) * (1.0 - math.exp(-(reach - knee) / (1.0 - knee)))
+    k = target / reach
+    return _clamp3([lum + (v - lum) * k for v in col])
+
+
 def grade(c: Sequence[float], params: Params) -> RGB:
+    if params.get("gamut_map") is not None:
+        # No per-pass clamps: the baked LUT is the whole chain, so intermediate values may leave [0,1]
+        # and the gamut map brings them back without hue shifts.
+        col: Sequence[float] = _clamp3(c)
+        if "white_balance" in params:
+            col = white_balance(col, params["white_balance"])
+        col = tonemap([max(v, 0.0) for v in col], params["tonemap"])
+        col = vibrance(col, params["vibrance"])
+        col = curves(col, params["curves"])
+        return gamut_map(col, params["gamut_map"])
     col = _clamp3(c)
     if "white_balance" in params:
         col = _clamp3(white_balance(col, params["white_balance"]))
@@ -277,6 +327,49 @@ def ensure(vkbasalt_conf: str, grade_json: str, forbid_lut: Optional[str] = None
     return f"generado: {lut}"
 
 
+def render_png(params: Params):
+    """The grade as a PNG strip for config/l2fx/l2_lut.fxh: lut_size slices (blue) of lut_size^2 texels side by side,
+    x = red, y = green. Used for in-game A/B of grade candidates: vkBasalt's built-in "lut" takes one lutFile
+    for every variant. Values are rounded (the shader samples UNORM texels exactly; no .cube truncation quirk)."""
+    from PIL import Image  # local import: the .cube path must not need PIL
+    validate_params(params)
+    n = int(params["lut_size"])
+    if not 2 <= n <= 128:
+        raise ValueError(f"lut_size {n} fuera de rango para PNG [2,128]")
+    img = Image.new("RGB", (n * n, n))
+    px = img.load()
+    inv = 1.0 / (n - 1)
+    for b in range(n):
+        for gg in range(n):
+            for r in range(n):
+                out = grade((r * inv, gg * inv, b * inv), params)
+                px[b * n + r, gg] = tuple(int(round(_sat(v) * 255.0)) for v in out)
+    return img
+
+
+def ensure_png(grade_json: str, out: str) -> str:
+    """Write the PNG strip unless ``out`` was already generated from this exact grade (digest in <out>.sha256).
+    vkBasalt crashes on a missing texture file, so the launcher calls this before every --ab session."""
+    with open(grade_json, "r", encoding="utf-8") as f:
+        params = json.load(f)
+    digest = source_digest(params)
+    stamp = out + ".sha256"
+    try:
+        with open(stamp, "r", encoding="utf-8") as f:
+            if f.read().strip() == digest and os.path.isfile(out):
+                return "al día"
+    except OSError:
+        pass
+    img = render_png(params)
+    os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
+    tmp = f"{out}.tmp.{os.getpid()}.png"
+    img.save(tmp)
+    os.replace(tmp, out)
+    with open(stamp, "w", encoding="utf-8") as f:
+        f.write(digest + "\n")
+    return "generado"
+
+
 def main(argv: List[str]) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -287,12 +380,17 @@ def main(argv: List[str]) -> int:
     e.add_argument("--vkbasalt-conf", required=True)
     e.add_argument("--grade", required=True)
     e.add_argument("--forbid-lut", help="LUT path that must never be rewritten (A/B sessions)")
+    pn = sub.add_parser("png")
+    pn.add_argument("--grade", required=True)
+    pn.add_argument("--out", required=True)
     a = ap.parse_args(argv)
     try:
         if a.cmd == "write":
             with open(a.grade, "r", encoding="utf-8") as f:
                 write_cube(a.out, json.load(f))
             print(f"generado: {a.out}")
+        elif a.cmd == "png":
+            print(f"{ensure_png(a.grade, a.out)}: {a.out}")
         else:
             print(ensure(a.vkbasalt_conf, a.grade, a.forbid_lut))
     except (OSError, ValueError, KeyError) as exc:  # JSONDecodeError is a ValueError

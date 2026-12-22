@@ -973,9 +973,22 @@ os.replace(tmp, out)
     fi
     # A/B: L2_VKBASALT_CONF=<ruta> usa otra configuración vkBasalt solo para esta sesión
     local vkb_conf="${L2_VKBASALT_CONF:-${L2_TOOLS_DIR}/vkbasalt/vkBasalt.conf}"
-    # --ab: variantes en caliente con flechas (Up=producción, Down=l2atmos, Left=sonda de profundidad l2dp, Right=off)
+    # --ab: variantes en caliente con flechas (Up=producción, Down=grade "photo", Left=grade "gamut", Right=off)
     if [[ "${cli_ab}" == "1" ]]; then
         vkb_conf="${L2_TOOLS_DIR}/vkbasalt/vkBasalt.ab.conf"
+        # Las LUT candidatas se leen de PNG (config/l2fx/l2_lut.fxh): vkBasalt revienta si falta la textura,
+        # así que se generan antes; si alguna falla, la sesión arranca con la config de producción.
+        local ab_grade ab_status
+        for ab_grade in gamut photo; do
+            if ab_status=$(python3 "${SCRIPT_DIR}/gen_color_lut.py" png --grade "${L2_CONFIG_DIR}/color_grade.${ab_grade}.json" \
+                    --out "${L2_TOOLS_DIR}/vkbasalt/reshade-shaders/Textures/l2_grade_${ab_grade}.png" 2>&1); then
+                log_info "LUT A/B ${ab_grade}: ${ab_status}"
+            else
+                log_warn "LUT A/B ${ab_grade} no disponible (${ab_status}); arrancando sin --ab."
+                vkb_conf="${L2_TOOLS_DIR}/vkbasalt/vkBasalt.conf"
+                break
+            fi
+        done
         log_info "Modo A/B: ${vkb_conf}"
     fi
     # Ruta absoluta: la capa lee VKBASALT_CONFIG_FILE desde el cwd de Wine, no desde el del lanzador
