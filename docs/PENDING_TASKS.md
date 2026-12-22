@@ -7,16 +7,17 @@ Orden recomendado: **P0 → P1 → P2**. Dentro de cada prioridad, de arriba aba
 
 ---
 
-## P0 — Higiene (minutos)
+## ▶ Próxima sesión (acordado 2026-12-22)
 
-### T0. Commitear el trabajo de la sesión 2026-12-22
-- **Estado**: todo en el árbol de trabajo, nada commiteado.
-- **Incluye**:
-  - Fase D: `config/l2fx/`, `config/vkBasalt.worldsharp.conf.template`, `scripts/build_fxc.sh`, `scripts/fxc/`, `tests/test_world_sharpen.py`.
-  - A/B en caliente: `tools/patches/vkbasalt-ab-variants.patch`, `config/vkBasalt.ab.conf.template`, `--ab` en `scripts/l2_ctl.sh`, `scripts/setup_vkbasalt.sh` (parches en orden, sello, build 32-bit), `scripts/apply_tuning.sh`, `tests/test_vkbasalt_variants.py`.
-  - Bucle de capturas: `scripts/ab_capture.py`, `tests/test_ab_capture.py`, `.gitignore` (`captures/`).
-  - Docs: `docs/SHADER_ROADMAP.md`, `docs/PENDING_TASKS.md`, `AGENTS.md`, `CLAUDE.md`.
-- **Hecho cuando**: la suite pasa (`python3 -m unittest discover -s tests -p "test_*.py"`) y está commiteado en commits temáticos (Fase D / A/B / bucle / docs). Revisar antes que no entra nada de `clients/`, `prefixes/`, `captures/`, `tools/lsfg_vk/` ni `.env`.
+**God rays `l2rays`** (rayos de sol volumétricos), con el mismo método que `l2gi`:
+1. **Modelo offline** `scripts/rays_model.py` + `tests/test_rays.py` (TDD) sobre capturas reales con depth (`captures/ab/2026-12-22_164015_gi-2` campo, `..._164107_gi-3-agua` lago, templo).
+   - Fuente: solo cielo (`d == 1` exacto) y brillante; posición del sol estimada por el centroide ponderado de la luminancia del cielo (no hay uniform del sol). Sin cielo brillante visible → no hace nada.
+   - *Radial blur* hacia el sol a 1/4 de resolución, ocluido por la geometría (depth < 1), suma aditiva limitada, color del cielo.
+   - HUD (depth 0) bit-exacto; sin bandas (ruido azul/dither en los pasos); sin *pumping* al girar la cámara (suavizado temporal con textura persistente).
+2. Vista previa → si convence, shader `config/l2fx/l2_rays.fx`, `--ab` (↓ = producción sin `l2rays`) y A/B in-game del usuario.
+3. Coste con `scripts/ab_cost.py` (presupuesto: ~11 ms libres en campo; objetivo ≤ 1 ms).
+- **Riesgo**: mal hecho parece un filtro barato. Criterio de rechazo: si en la vista previa no mejora claramente bajo árboles/arcos, se descarta sin llegar al juego.
+- **Alternativa si el usuario lo prefiere**: T1 (FPS en Giran, CPU-bound), que es lo que más se nota en ciudad.
 
 ---
 
@@ -66,7 +67,9 @@ Orden recomendado: **P0 → P1 → P2**. Dentro de cada prioridad, de arriba aba
   4. `l2_atmos.fx`.
   5. `l2_bloom.fx`.
   6. Glamarye Fake GI.
-- **Dependencia**: conviene hacer **T1 antes**: cada efecto nuevo gasta del mismo presupuesto de frame.
+- **Estado 2026-12-22**: hechos 1, 3 (métricas), 5 (`l2bloom`, en producción) y 6 (`l2gi` propio en vez de Glamarye, en producción). `l2atmos` (4) y `l2ws` perdieron su A/B (herramientas). Siguiente: god rays (ver "Próxima sesión").
+- Pendiente: medir el coste de `l2bloom` por separado con `ab_cost.py`.
+- **Dependencia**: la GPU tiene margen (cadena completa 5.7 ms de 16.7 ms en campo); en Giran el límite es la CPU (T1), no los shaders.
 - Sub-tarea: comprobar el posible fallo del umbral de cielo de `l2ws` (`0.9999` → `d >= 1.0`).
 
 ---
@@ -77,6 +80,10 @@ Orden recomendado: **P0 → P1 → P2**. Dentro de cada prioridad, de arriba aba
 - **Estado**: solo silenciado (`ShowCrashDialog=0` en `user.reg`), no corregido. Diagnóstico previo: destrucción de muchos actores/mallas dinámicas al cerrar en ciudades densas (Engram, "Diagnosed Giran Exit GPF").
 - **Primer paso**: reproducir saliendo en Giran con `WINEDEBUG=+seh` y guardar la traza. Comprobar si salir desde una zona vacía (o tras `/unstuck`) lo evita. Valorar si afecta a la persistencia de `Option.ini`/UI (el cliente guarda al salir).
 - **Hecho cuando**: se entiende la causa y, o bien hay mitigación ban-safe, o se documenta que es inocuo (no pierde configuración).
+
+### T4b. Relays `l2_auth_proxy` huérfanos
+- **Evidencia (2026-12-22)**: tras salidas forzadas (rc=137) quedaron 9 relays en 21060–21068 y `l2_ctl.sh stop all` no los veía; el siguiente login se quedaba colgado (cuenta aún "online"). Se mataron a mano por PID.
+- **Primer paso (TDD)**: test de que `stop all` detecta y termina relays sin `L2.exe` asociado; `trap` en `l2_ctl.sh run` que mate su relay al salir el cliente con cualquier código.
 
 ---
 
@@ -113,4 +120,5 @@ Orden recomendado: **P0 → P1 → P2**. Dentro de cada prioridad, de arriba aba
 
 ## Hechas
 
-_(vacío)_
+- **T0** (2026-12-22): trabajo de Fase D, A/B en caliente y bucle de capturas commiteado.
+- **T3 parcial** (2026-12-22): `l2gi` en producción (`6e883b0`), `scripts/ab_cost.py` (`951a1ab`, `965561b`), Giran CPU-bound documentado (`b33c7e0`).
