@@ -40,6 +40,22 @@ class TestConfigParsing(unittest.TestCase):
         with open(AB_TMPL, encoding="utf-8") as f:
             cls.conf = cls.m.parse_conf(f.read())
 
+    def test_loaded_chains_come_from_the_client_log(self):
+        # 2026-12-22: l2gi was promoted while the client ran with the old A/B config; labels read from the disk
+        # config swapped "prod" and "sin-l2gi" (GI measured as -0.83 ms). The layer logs what it loaded at start;
+        # the last block wins (the layer re-reads the config when the swapchain is recreated).
+        log = ("vkBasalt info:  effects = a:b\nvkBasalt info:  effects2 = a:c\nvkBasalt info:  effects off\n"
+               "vkBasalt info:  effects = a:b:g\nvkBasalt info:  effects2 = a:b\nvkBasalt info:  effect variant 2\n")
+        self.assertEqual(self.m.chains_from_log(log), {"effects": "a:b:g", "effects2": "a:b"})
+        self.assertEqual(self.m.chains_from_log("nothing here\n"), {})
+        conf = self.m.parse_conf("effects = a:x\neffects2 = a:y\neffects3 = z\nvariantKey1 = Up:XF86Launch5\n")
+        merged, stale = self.m.with_loaded_chains(conf, log)
+        self.assertEqual((merged["effects"], merged["effects2"]), ("a:b:g", "a:b"))
+        self.assertNotIn("effects3", merged)  # the running client has no third variant
+        self.assertEqual(merged["variantKey1"], "Up:XF86Launch5")
+        self.assertTrue(stale)
+        self.assertFalse(self.m.with_loaded_chains(merged, log)[1])
+
     def test_spare_keys_never_arrows(self):
         keys = self.m.spare_keys(self.conf)
         self.assertEqual(keys["toggle"], "XF86Launch8")

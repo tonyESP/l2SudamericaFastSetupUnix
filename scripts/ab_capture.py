@@ -55,6 +55,39 @@ def variant_chains(conf: Dict[str, str]) -> Dict[int, List[str]]:
     return chains
 
 
+_LOADED_PREFIX = "vkBasalt info:  "
+
+
+def chains_from_log(text: str) -> Dict[str, str]:
+    """Effect chains the running layer actually loaded (it logs its config at start); the last block wins.
+
+    The disk config can be newer than the client (2026-12-22: a promotion deployed mid-session swapped labels)."""
+    blocks: List[Dict[str, str]] = []
+    for line in text.splitlines():
+        if not line.startswith(_LOADED_PREFIX):
+            continue
+        body = line[len(_LOADED_PREFIX):]
+        if "=" not in body:
+            continue
+        key, val = (x.strip() for x in body.split("=", 1))
+        if key == "effects":
+            blocks.append({})
+        if blocks and (key == "effects" or (key.startswith("effects") and key[7:].isdigit())):
+            blocks[-1][key] = val
+    return blocks[-1] if blocks else {}
+
+
+def with_loaded_chains(conf: Dict[str, str], log_text: str):
+    """(conf with the chains the client loaded, True if the disk config differed); unchanged without a log."""
+    loaded = chains_from_log(log_text)
+    if not loaded:
+        return conf, False
+    disk = {k: v for k, v in conf.items() if k == "effects" or (k.startswith("effects") and k[7:].isdigit())}
+    merged = {k: v for k, v in conf.items() if k not in disk}
+    merged.update(loaded)
+    return merged, disk != loaded
+
+
 def _spare(binding: str, what: str) -> str:
     for key in binding.split(":"):
         if key.startswith("XF86"):
@@ -251,9 +284,22 @@ class X11:
 
 # --------------------------------------------------------------------------- main
 
+def loaded_conf(conf: Dict[str, str], log_path: str) -> Dict[str, str]:
+    try:
+        with open(log_path, encoding="utf-8", errors="replace") as f:
+            merged, stale = with_loaded_chains(conf, f.read())
+    except OSError:
+        return conf
+    if stale:
+        print("AVISO: el cliente cargó otras cadenas que la config del disco (relanzar para usar la nueva); "
+              "se usan las del log", file=sys.stderr)
+    return merged
+
+
 def run(args: argparse.Namespace) -> int:
     with open(args.conf, encoding="utf-8") as f:
         conf = parse_conf(f.read())
+    conf = loaded_conf(conf, args.log)
     chains = variant_chains(conf)
     keys = spare_keys(conf)
     labels = {v: variant_label(chains[1], c) for v, c in chains.items()}

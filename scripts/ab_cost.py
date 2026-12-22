@@ -162,6 +162,7 @@ def run(args: argparse.Namespace) -> int:
         return 2
     with open(args.conf, encoding="utf-8") as f:
         conf = abc.parse_conf(f.read())
+    conf = abc.loaded_conf(conf, args.log)  # what the running client loaded, not a newer disk config
     chains = abc.variant_chains(conf)
     keys = abc.spare_keys(conf)
     variants = [v.strip() for v in args.variants.split(",") if v.strip()]
