@@ -46,7 +46,7 @@ Métrica: detalle = media de |Y − media 3×3| por región, relativo a efectos 
 Lección: el detalle de alta frecuencia medido **no predice** lo perceptible (1080p a ~70 cm ≈ 40–44 px/grado; un sharpen de 1 px está en el límite de resolución y el enmascaramiento de textura lo oculta).
 → Priorizar efectos de **baja frecuencia / gran área** (atmósfera, bloom, luz) y medir con métricas perceptuales.
 
-Pendiente de verificar en `l2ws` (sospecha de la investigación): el umbral de cielo `L2WS_SKY_DEPTH 0.9999` podría clasificar terreno muy lejano como cielo (las montañas con niebla salieron idénticas en `dls` y `l2ws`). Comprobar con `L2WS_DEBUG = 1`; si se confirma, usar `d >= 1.0` (valor de limpieza exacto).
+Descartado 2026-12-22 con la sonda `l2dp` (0 píxeles en la franja). Antes pendiente de verificar en `l2ws` (sospecha de la investigación): el umbral de cielo `L2WS_SKY_DEPTH 0.9999` podría clasificar terreno muy lejano como cielo (las montañas con niebla salieron idénticas en `dls` y `l2ws`). Comprobar con `L2WS_DEBUG = 1`; si se confirma, usar `d >= 1.0` (valor de limpieza exacto).
 
 ## 3. Capacidades reales de vkBasalt 0.3.2.10 (auditoría de código)
 
@@ -80,6 +80,18 @@ z / z_edge ≈ (1 − d_edge) / (1 − d)
 ```
 
 Basta medir **una vez** `1 − d` en el borde del pop-in (límite `Terrain=8`) con un modo debug y expresar la niebla como fracción de esa distancia. UE2 documenta `ZoneInfo.DistanceFogStart/End` = 3000/8000 uu por defecto; near/far reales de L2 no verificados.
+
+**Medido 2026-12-22** con la sonda `l2dp` (A/B ←, `scripts/depth_probe.py`, capturas en `captures/ab/`):
+
+| Escena | Lo más lejano visible | `1 − d` (p0.1 % del mundo) |
+|---|---|---|
+| Plaza de ciudad (edificios) | tejado del fondo | 1.66e-3 |
+| Giran, plaza GM Shop | montaña tras la tienda | 7.2e-4 |
+| Giran, explanada del templo | montaña a la izquierda | 5.7e-4 |
+| **Primeval Isle, campo abierto** | **cresta de montañas en el horizonte** | **4.85e-4** (cresta 4.86–5.06e-4 en todas las columnas; histograma cortado en seco) |
+
+→ `AP_EDGE_1MD ≈ 4.8e-4` (valor inicial; ajustable en el A/B). Por la relación de §4, el personaje (`1 − d ≈ 3.3e-2`) está a ~1/70 de la distancia del borde. HUD = depth 0 y cielo = 1.0 exacto confirmados en las 4 escenas; **0 píxeles** en la franja `0.9999 ≤ d < 1` → el umbral de cielo de `l2ws` no da falsos positivos (sospecha descartada).
+Riesgo abierto: si el borde real del terreno estuviera más lejos que estas montañas, la niebla completa en 0.90–1.0 de `z_edge` las borraría. Validar a ojo en el A/B y, si pasa, subir `AP_EDGE_1MD`/`AP_MAX` en lugar de fundir del todo.
 
 ## 5. Ranking de efectos (por impacto perceptible)
 
