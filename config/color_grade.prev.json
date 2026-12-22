@@ -1,5 +1,5 @@
 {
-  "_comment": "A/B (--ab, Left): production grade BEFORE gamut_map (until 2026-12-22), to compare the change in place. Must equal config/color_grade.json minus gamut_map (tests/test_grade_ab.py).",
+  "_comment": "A/B tool (--ab): production grade of the gamut era (2026-12-22, before 'photo': Vibrance 0.34 / Saturation 0.08). Must equal config/color_grade.json except those two keys (tests/test_grade_ab.py).",
   "tonemap": {
     "Gamma": 0.96,
     "Exposure": 0.04,
@@ -32,5 +32,8 @@
     "tint": 0.0,
     "protect_lo": 0.55,
     "protect_hi": 0.8
+  },
+  "gamut_map": {
+    "knee": 0.8
   }
 }

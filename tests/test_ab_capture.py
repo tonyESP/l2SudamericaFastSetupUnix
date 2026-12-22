@@ -56,7 +56,7 @@ class TestConfigParsing(unittest.TestCase):
         chains = self.m.variant_chains(self.conf)
         self.assertEqual(sorted(chains), [1, 2, 3])
         labels = {v: self.m.variant_label(chains[1], c) for v, c in chains.items()}
-        self.assertEqual(labels, {1: "prod", 2: "l2lut_photo", 3: "l2lut_prev"})
+        self.assertEqual(labels, {1: "prod", 2: "l2lut_prev", 3: "l2dp"})
 
     def test_parse_conf_strips_comments_and_quotes(self):
         conf = self.m.parse_conf('# c\nlutFile = "/x/y.cube"  # tail\neffects = a:b\n')

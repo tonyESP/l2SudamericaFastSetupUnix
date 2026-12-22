@@ -1,9 +1,9 @@
 {
-  "_comment": "Colour grade baked into tools/vkbasalt/luts/l2_remaster.cube by scripts/gen_color_lut.py (replaces the tonemap:vibrance:curves vkBasalt passes). Values are the exact Phase A shader parameters; edit here, the launcher regenerates the LUT.",
+  "_comment": "Colour grade baked into tools/vkbasalt/luts/l2_remaster.cube by scripts/gen_color_lut.py (replaces the tonemap:vibrance:curves vkBasalt passes). Values are the exact Phase A shader parameters; edit here, the launcher regenerates the LUT. 2026-12-22: grade 'photo' aprobado in-game (Gardens of Eva, afueras de Giran, templo): Vibrance 0.34->0.22, Saturation 0.08->0.04 (follaje/agua/cielo -0.03..0.05 de saturación HSV, sin perder brillo).",
   "tonemap": {
     "Gamma": 0.96,
     "Exposure": 0.04,
-    "Saturation": 0.08,
+    "Saturation": 0.04,
     "Bleach": 0.0,
     "Defog": 0.0,
     "FogColor": [
@@ -13,7 +13,7 @@
     ]
   },
   "vibrance": {
-    "Vibrance": 0.34,
+    "Vibrance": 0.22,
     "VibranceRGBBalance": [
       1.0,
       1.0,

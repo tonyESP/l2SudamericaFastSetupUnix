@@ -6,9 +6,10 @@ Why (2026-12-22 audit of 7 in-game scenes, OFF vs production): production clips 
 yellow sunset: 12 % of world pixels on average, up to 29 %) and over-saturates (foliage HSV S 0.71 vs 0.51
 OFF). At sunset it erased 30 % of the cloud detail (local luma stddev 0.58 vs 0.83 OFF). The hue/luma-
 preserving gamut map (gen_color_lut.py "gamut_map") recovers it (0.80). Candidates:
-  * gamut won (2026-12-22, user: likes both, HUD red shift not noticeable) -> PRODUCTION now has gamut_map.
-  * prev  (Left):  the previous production grade (no gamut_map), kept to A/B the change in place
-  * photo (Down):  production + vibrance 0.22 / saturation 0.04  -> also less neon
+  * gamut won first (2026-12-22, user: likes both, HUD red shift not noticeable).
+  * photo (gamut + vibrance 0.22 / saturation 0.04) then won at the Garden of Eva entrance (same day; also
+    best in the Giran outskirts and temple; only loses some gold at sunset) -> it IS production now.
+  * prev: the gamut-era production (vibrance 0.34 / saturation 0.08), kept as a declared A/B tool.
 vkBasalt's built-in "lut" takes ONE lutFile for every variant, so the candidates use our own LUT shader that
 reads a 64^3 cube from a PNG strip (64 slices of 64x64 side by side, slice = blue, x = red, y = green).
 
@@ -39,7 +40,6 @@ from PIL import Image  # noqa: E402
 GRADE = os.path.join(PROJECT_ROOT, "config", "color_grade.json")
 CANDIDATES = {
     "prev": os.path.join(PROJECT_ROOT, "config", "color_grade.prev.json"),
-    "photo": os.path.join(PROJECT_ROOT, "config", "color_grade.photo.json"),
 }
 CORE = os.path.join(PROJECT_ROOT, "config", "l2fx", "l2_lut.fxh")
 WRAPPERS = {k: os.path.join(PROJECT_ROOT, "config", "l2fx", f"l2_lut_{k}.fx") for k in CANDIDATES}
@@ -99,7 +99,7 @@ def _shader_sample(img, n, c):
 
 class TestPngStrip(unittest.TestCase):
     def test_layout_matches_cube_lookup(self):
-        p = copy.deepcopy(_load(CANDIDATES["photo"]))
+        p = copy.deepcopy(_load(GRADE))
         p["lut_size"] = 16
         img = g.render_png(p)
         self.assertEqual(img.size, (16 * 16, 16))
@@ -138,28 +138,24 @@ class TestCandidates(unittest.TestCase):
     def setUp(self):
         self.prod = _strip_comments(_load(GRADE))
 
-    def test_prev_is_production_without_gamut_map(self):
+    def test_prev_is_gamut_era_production(self):
         c = _strip_comments(_load(CANDIDATES["prev"]))
-        self.assertNotIn("gamut_map", c)
-        self.assertEqual(c, {k: v for k, v in self.prod.items() if k != "gamut_map"})
+        self.assertEqual(c["vibrance"]["Vibrance"], 0.34)
+        self.assertEqual(c["tonemap"]["Saturation"], 0.08)
+        c["vibrance"]["Vibrance"] = self.prod["vibrance"]["Vibrance"]
+        c["tonemap"]["Saturation"] = self.prod["tonemap"]["Saturation"]
+        self.assertEqual(c, self.prod)
 
-    def test_photo_differs_only_in_saturation(self):
-        gam = self.prod
-        c = _strip_comments(_load(CANDIDATES["photo"]))
-        self.assertEqual(c["vibrance"]["Vibrance"], 0.22)
-        self.assertEqual(c["tonemap"]["Saturation"], 0.04)
-        c["vibrance"]["Vibrance"] = gam["vibrance"]["Vibrance"]
-        c["tonemap"]["Saturation"] = gam["tonemap"]["Saturation"]
-        self.assertEqual(c, gam)
-
-    def test_production_has_gamut_map(self):
+    def test_production_is_photo(self):
         self.assertEqual(self.prod["gamut_map"], {"knee": 0.8})
+        self.assertEqual(self.prod["vibrance"]["Vibrance"], 0.22)
+        self.assertEqual(self.prod["tonemap"]["Saturation"], 0.04)
 
 
 class TestShader(unittest.TestCase):
     def test_wrappers_pick_their_png_and_size(self):
         core = open(CORE, encoding="utf-8").read()
-        n = _load(CANDIDATES["photo"])["lut_size"]
+        n = _load(GRADE)["lut_size"]
         self.assertIn("Width = L2LUT_SIZE * L2LUT_SIZE; Height = L2LUT_SIZE;", core)
         self.assertIn("source = L2LUT_SOURCE;", core)
         self.assertNotRegex(core, r"(?m)^uniform\s")
@@ -183,15 +179,14 @@ class TestAbWiring(unittest.TestCase):
     def test_chains(self):
         prod = _kv(PROD_TMPL)["effects"].split(":")
         ab = _kv(AB_TMPL)
-        self.assertEqual(ab["effects2"].split(":"), ["l2lut_photo" if e == "lut" else e for e in prod])
-        self.assertEqual(ab["effects3"].split(":"), ["l2lut_prev" if e == "lut" else e for e in prod])
+        # declared tools; the variant chains belong to the effect under test (tests/test_bloom.py)
         for name in CANDIDATES:
             self.assertEqual(ab[f"l2lut_{name}"], f"/mnt/disk4u/L2/config/l2fx/l2_lut_{name}.fx")
 
     def test_launcher_ensures_pngs_before_ab(self):
         src = open(L2CTL, encoding="utf-8").read()
         self.assertIn('gen_color_lut.py" png --grade "${L2_CONFIG_DIR}/color_grade.${ab_grade}.json"', src)
-        self.assertIn("for ab_grade in prev photo; do", src)
+        self.assertIn("for ab_grade in prev; do", src)
 
 
 if __name__ == "__main__":
