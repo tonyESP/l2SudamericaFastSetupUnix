@@ -4,6 +4,7 @@ Shared source of truth for every agent (Claude Code, Antigravity, Cursor…):
 - Engineering standards & invariants: @AGENTS.md
 - Always-on rules: @.agents/rules/engineering_discipline.md
 - Skills live in `.agents/skills/` (Antigravity reads them natively; Claude Code via the `.claude/skills -> ../.agents/skills` symlink). Edit them only there.
+- Pending work backlog (prioritised, with evidence): `docs/PENDING_TASKS.md`. Graphics plan: `docs/SHADER_ROADMAP.md`.
 - Persistent memory: both agents share the Engram MCP server (`engram`, project `l2`). Search it (`mem_search`/`mem_context`) before re-investigating past work.
 
 ## Quick Setup Command
@@ -22,6 +23,8 @@ python3 -m unittest discover -s tests -p "test_*.py" -v
 - Daily Remaster (60 FPS):   `./scripts/l2_ctl.sh run l2suda-optimizado`
 - Daily Ethical QoL Plus:    `./scripts/l2_ctl.sh run l2suda-optimizado-plus`
 - With Frame Gen (WoW64):    `./scripts/l2_ctl.sh run l2suda-optimizado-plus --lsfg` *(add `--no-vkbasalt` to disable post-processing)*
+- Graphics A/B (arrow keys):  `./scripts/l2_ctl.sh run l2suda-optimizado-plus --ab` *(↑ prod · ↓ variant 2 · ← variant 3 · → off; roadmap: `docs/SHADER_ROADMAP.md`)*
+- Auto A/B capture loop:      `./scripts/ab_capture.py --scene <name>` *(client launched with `--ab`, character parked; only spare XF86Launch keys, no game input)*
 - PvP Reflex A/B (no LSFG):  `./scripts/l2_ctl.sh run l2suda-optimizado --reflex` *(experimental `VK_NV_low_latency2`)*
 - RAM Page-Cache Pre-Warm:   `./scripts/l2_ctl.sh prewarm l2suda-optimizado-plus`
 - Siege / Ultra-FPS:         `./scripts/l2_ctl.sh run l2suda-asedio`
