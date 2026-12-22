@@ -93,6 +93,21 @@ with open(dst, "w", encoding="utf-8") as f:
     f.write(text.replace("/mnt/disk4u/L2", root))
 ' "${L2_CONFIG_DIR}/vkBasalt.conf.template" "${L2_TOOLS_DIR}/vkbasalt/vkBasalt.conf" "${L2_PROJECT_ROOT}"
     log_success "vkBasalt.conf actualizado en ${L2_TOOLS_DIR}/vkbasalt/vkBasalt.conf"
+    # Configs A/B (no tocan producción):
+    #   worldsharp: dls -> l2ws        L2_VKBASALT_CONF=tools/vkbasalt/vkBasalt.worldsharp.conf
+    #   ab: variantes en caliente con flechas (vkbasalt-ab-variants.patch)  L2_VKBASALT_CONF=tools/vkbasalt/vkBasalt.ab.conf
+    for ab_name in worldsharp ab; do
+        [[ -f "${L2_CONFIG_DIR}/vkBasalt.${ab_name}.conf.template" ]] || continue
+        python3 -c '
+import sys
+src, dst, root = sys.argv[1:4]
+with open(src, "r", encoding="utf-8") as f:
+    text = f.read()
+with open(dst, "w", encoding="utf-8") as f:
+    f.write(text.replace("/mnt/disk4u/L2", root))
+' "${L2_CONFIG_DIR}/vkBasalt.${ab_name}.conf.template" "${L2_TOOLS_DIR}/vkbasalt/vkBasalt.${ab_name}.conf" "${L2_PROJECT_ROOT}"
+        log_success "Config A/B vkBasalt.${ab_name}.conf actualizada (L2_VKBASALT_CONF=${L2_TOOLS_DIR}/vkbasalt/vkBasalt.${ab_name}.conf)"
+    done
     # LUT de color (tonemap+vibrance+curves horneados): sin el .cube vkBasalt pinta la pantalla en blanco
     if lut_status=$(python3 "${SCRIPT_DIR}/gen_color_lut.py" ensure --vkbasalt-conf "${L2_TOOLS_DIR}/vkbasalt/vkBasalt.conf" \
             --grade "${L2_CONFIG_DIR}/color_grade.json"); then

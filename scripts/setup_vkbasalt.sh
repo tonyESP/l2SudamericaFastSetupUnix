@@ -13,6 +13,7 @@ VKBASALT_REPO="https://github.com/DadSchoorse/vkBasalt.git"
 VKBASALT_DIR="${L2_TOOLS_DIR}/vkbasalt"
 VKBASALT_SRC="${VKBASALT_DIR}/src"
 VKBASALT_BUILD64="${VKBASALT_SRC}/builddir.64"
+VKBASALT_BUILD32="${VKBASALT_SRC}/builddir.32"
 VKBASALT_INSTALL="${VKBASALT_DIR}/install"
 VKBASALT_LIB64="${VKBASALT_INSTALL}/lib64/libvkbasalt.so"
 VKBASALT_LIB32="${VKBASALT_INSTALL}/lib32/libvkbasalt.so"
@@ -34,6 +35,9 @@ QUINT_COMMIT="98fed77b26669202027f575a6d8f590426c21ebd"
 QUINT_DIR="${VKBASALT_DIR}/qUINT"
 L2FX_DIR="${VKBASALT_DIR}/l2fx"
 COMPAT_PATCH="${L2_TOOLS_DIR}/patches/vkbasalt-lsfg-compat.patch"
+# A/B en caliente: effects2/effects3 + variantKeyN (flechas). Se aplica DESPUÉS del parche de compatibilidad.
+VARIANTS_PATCH="${L2_TOOLS_DIR}/patches/vkbasalt-ab-variants.patch"
+VKBASALT_PATCHES=("${COMPAT_PATCH}" "${VARIANTS_PATCH}")
 
 MODE="install"
 FORCE=0
@@ -44,7 +48,7 @@ for arg in "$@"; do
         --help|-h)
             echo "Uso: $0 [--check | --force]"
             echo "  --check   Diagnostica el estado de vkBasalt 32/64-bit y sus manifiestos implícitos."
-            echo "  --force   Recompila libvkbasalt.so 64-bit y regenera los manifiestos implícitos."
+            echo "  --force   Recompila libvkbasalt.so 64/32-bit y regenera los manifiestos implícitos."
             exit 0
             ;;
         *)
@@ -173,21 +177,44 @@ else
     log_warn "No se pudo construir tools/vkbasalt/l2fx; el lanzador omitirá MXAO."
 fi
 
-# Apply compatibility patch idempotently
-if patch -d "${VKBASALT_SRC}" -p1 -R --dry-run -s < "${COMPAT_PATCH}" >/dev/null 2>&1; then
-    log_info "Parche vkbasalt-lsfg-compat ya estaba aplicado."
-else
-    log_info "Aplicando parche vkbasalt-lsfg-compat.patch..."
-    patch -d "${VKBASALT_SRC}" -p1 --forward < "${COMPAT_PATCH}"
-fi
+# Apply patches idempotently and in order (variants patch depends on the compat patch)
+for vkb_patch in "${VKBASALT_PATCHES[@]}"; do
+    if patch -d "${VKBASALT_SRC}" -p1 -R --dry-run -s < "${vkb_patch}" >/dev/null 2>&1; then
+        log_info "Parche $(basename "${vkb_patch}") ya estaba aplicado."
+    else
+        log_info "Aplicando parche $(basename "${vkb_patch}")..."
+        patch -d "${VKBASALT_SRC}" -p1 --forward < "${vkb_patch}"
+    fi
+done
 
-if [[ ! -f "${VKBASALT_LIB64}" || "${FORCE}" == "1" ]]; then
-    TMP_SHIM_DIR=""
-    cleanup_shim() {
-        [[ -n "${TMP_SHIM_DIR}" && -d "${TMP_SHIM_DIR}" ]] && rm -rf "${TMP_SHIM_DIR}"
-    }
-    trap cleanup_shim EXIT
+# Stamp of the patch set: a library built from other patches (or upstream) is rebuilt automatically.
+PATCH_STAMP="$(cat "${VKBASALT_PATCHES[@]}" | sha256sum | cut -c1-64)"
+needs_build() {
+    local lib="$1"
+    [[ "${FORCE}" == "1" || ! -f "${lib}" || "$(cat "${lib}.patches-sha256" 2>/dev/null || true)" != "${PATCH_STAMP}" ]]
+}
 
+TMP_SHIM_DIR=""
+cleanup_shim() {
+    [[ -n "${TMP_SHIM_DIR}" && -d "${TMP_SHIM_DIR}" ]] && rm -rf "${TMP_SHIM_DIR}"
+    return 0
+}
+trap cleanup_shim EXIT
+
+# install_lib <built .so> <destination>: atomic copy, previous build kept as <destination>.prev for rollback
+install_lib() {
+    local built="$1" dst="$2"
+    mkdir -p "$(dirname "${dst}")"
+    if [[ -f "${dst}" ]]; then
+        cp -f "${dst}" "${dst}.prev"
+    fi
+    cp -f "${built}" "${dst}.tmp.$$"
+    chmod 755 "${dst}.tmp.$$"
+    mv -f "${dst}.tmp.$$" "${dst}"
+    printf '%s\n' "${PATCH_STAMP}" > "${dst}.patches-sha256"
+}
+
+if needs_build "${VKBASALT_LIB64}"; then
     EXTRA_PKG_CONFIG=""
     if ! pkg-config --exists x11 2>/dev/null; then
         X11_SO64=""
@@ -219,29 +246,56 @@ EOF
         EXTRA_PKG_CONFIG="${TMP_SHIM_DIR}"
     fi
 
-    if [[ "${FORCE}" == "1" && -d "${VKBASALT_BUILD64}" ]]; then
-        rm -rf "${VKBASALT_BUILD64}"
-    fi
-
+    # Always configure from scratch: a previous build dir may point at a deleted temporary X11 shim
+    rm -rf "${VKBASALT_BUILD64}"
     log_info "Configurando y compilando vkBasalt 64-bit..."
-    if [[ ! -f "${VKBASALT_BUILD64}/build.ninja" ]]; then
-        PKG_CONFIG_PATH="${EXTRA_PKG_CONFIG}${PKG_CONFIG_PATH:+:${PKG_CONFIG_PATH}}" \
-            meson setup "${VKBASALT_BUILD64}" "${VKBASALT_SRC}" \
-            --buildtype=release \
-            --prefix="${VKBASALT_INSTALL}" \
-            --libdir=lib64 \
-            -Dwith_so=true \
-            -Dwith_json=false \
-            -Dappend_libdir_vkbasalt=false
-    fi
-
+    PKG_CONFIG_PATH="${EXTRA_PKG_CONFIG}${PKG_CONFIG_PATH:+:${PKG_CONFIG_PATH}}" \
+        meson setup "${VKBASALT_BUILD64}" "${VKBASALT_SRC}" \
+        --buildtype=release \
+        --prefix="${VKBASALT_INSTALL}" \
+        --libdir=lib64 \
+        -Dwith_so=true \
+        -Dwith_json=false \
+        -Dappend_libdir_vkbasalt=false
     ninja -C "${VKBASALT_BUILD64}"
-    cp -f "${VKBASALT_BUILD64}/src/libvkbasalt.so" "${VKBASALT_LIB64}.tmp.$$"
-    chmod 755 "${VKBASALT_LIB64}.tmp.$$"
-    mv -f "${VKBASALT_LIB64}.tmp.$$" "${VKBASALT_LIB64}"
+    install_lib "${VKBASALT_BUILD64}/src/libvkbasalt.so" "${VKBASALT_LIB64}"
     log_success "libvkbasalt.so 64-bit instalado en ${VKBASALT_LIB64}"
 else
-    log_success "libvkbasalt.so 64-bit ya instalado en ${VKBASALT_LIB64}"
+    log_success "libvkbasalt.so 64-bit ya instalado y al día en ${VKBASALT_LIB64}"
+fi
+
+# 32-bit layer: the daily profiles (win32 prefix, no --lsfg) load this one.
+if needs_build "${VKBASALT_LIB32}"; then
+    X11_PC32=""
+    for cand in /usr/lib/i386-linux-gnu/pkgconfig /usr/lib32/pkgconfig; do
+        if [[ -f "${cand}/x11.pc" ]]; then
+            X11_PC32="${cand}"
+            break
+        fi
+    done
+    if [[ -z "${X11_PC32}" ]] || ! echo 'int main(void){return 0;}' | gcc -m32 -x c - -o /dev/null 2>/dev/null; then
+        log_warn "No se puede compilar vkBasalt 32-bit (instala gcc-multilib g++-multilib libx11-dev:i386); se mantiene ${VKBASALT_LIB32}."
+    else
+        rm -rf "${VKBASALT_BUILD32}"
+        log_info "Configurando y compilando vkBasalt 32-bit (-m32)..."
+        # PKG_CONFIG_LIBDIR replaces the default search path: keep /usr/share/pkgconfig (xproto, kbproto...)
+        if CFLAGS="-m32" CXXFLAGS="-m32" LDFLAGS="-m32" ASFLAGS="--32" PKG_CONFIG_LIBDIR="${X11_PC32}:/usr/share/pkgconfig" \
+            meson setup "${VKBASALT_BUILD32}" "${VKBASALT_SRC}" \
+            --buildtype=release \
+            --prefix="${VKBASALT_INSTALL}" \
+            --libdir=lib32 \
+            -Dwith_so=true \
+            -Dwith_json=false \
+            -Dappend_libdir_vkbasalt=false \
+            && ninja -C "${VKBASALT_BUILD32}"; then
+            install_lib "${VKBASALT_BUILD32}/src/libvkbasalt.so" "${VKBASALT_LIB32}"
+            log_success "libvkbasalt.so 32-bit instalado en ${VKBASALT_LIB32} (anterior en ${VKBASALT_LIB32}.prev)"
+        else
+            log_warn "Falló la compilación 32-bit (ver ${VKBASALT_BUILD32}/meson-logs); se mantiene ${VKBASALT_LIB32}."
+        fi
+    fi
+else
+    log_success "libvkbasalt.so 32-bit ya instalado y al día en ${VKBASALT_LIB32}"
 fi
 
 write_manifest "${VKBASALT_LIB64}" "${VKBASALT_XDG64_JSON}"

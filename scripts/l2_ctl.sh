@@ -265,8 +265,12 @@ cmd_run() {
     local cli_no_vkbasalt=0
     local cli_reflex=0
     local cli_msn=0
+    local cli_ab=0
     while [[ $# -gt 0 ]]; do
         case "$1" in
+            --ab)
+                cli_ab=1
+                ;;
             --no-vkbasalt)
                 cli_no_vkbasalt=1
                 ;;
@@ -969,6 +973,13 @@ os.replace(tmp, out)
     fi
     # A/B: L2_VKBASALT_CONF=<ruta> usa otra configuración vkBasalt solo para esta sesión
     local vkb_conf="${L2_VKBASALT_CONF:-${L2_TOOLS_DIR}/vkbasalt/vkBasalt.conf}"
+    # --ab: variantes en caliente con flechas (Up=producción, Down=l2ws, Left=sin nitidez, Right=off)
+    if [[ "${cli_ab}" == "1" ]]; then
+        vkb_conf="${L2_TOOLS_DIR}/vkbasalt/vkBasalt.ab.conf"
+        log_info "Modo A/B: ${vkb_conf}"
+    fi
+    # Ruta absoluta: la capa lee VKBASALT_CONFIG_FILE desde el cwd de Wine, no desde el del lanzador
+    vkb_conf="$(realpath -m -- "${vkb_conf}")"
     local vkb_chain=""
     local vkb_toggle="Home"
     if [[ "${effective_vkbasalt}" == "1" ]]; then
@@ -1022,6 +1033,17 @@ os.replace(tmp, out)
             vkb_chain=$(sed -n 's/^[[:space:]]*effects[[:space:]]*=[[:space:]]*//p' "${vkb_conf}" | head -n1)
             vkb_toggle=$(sed -n 's/^[[:space:]]*toggleKey[[:space:]]*=[[:space:]]*//p' "${vkb_conf}" | head -n1)
             vkb_toggle="${vkb_toggle:-Home}"  # default de vkBasalt si la config no lo declara
+            # A/B en caliente (vkbasalt-ab-variants.patch): effectsN se elige con variantKeyN (Up/Down/Left por defecto)
+            local vkb_n vkb_key vkb_defaults=(Up Down Left)
+            for vkb_n in 2 3 4 5 6 7 8 9; do
+                grep -qE "^[[:space:]]*effects${vkb_n}[[:space:]]*=" "${vkb_conf}" || break
+                if [[ "${vkb_n}" == "2" ]]; then
+                    vkb_key=$(sed -n 's/^[[:space:]]*variantKey1[[:space:]]*=[[:space:]]*//p' "${vkb_conf}" | head -n1)
+                    vkb_toggle="${vkb_toggle}; A/B 1=${vkb_key:-Up}"
+                fi
+                vkb_key=$(sed -n "s/^[[:space:]]*variantKey${vkb_n}[[:space:]]*=[[:space:]]*//p" "${vkb_conf}" | head -n1)
+                vkb_toggle="${vkb_toggle} ${vkb_n}=${vkb_key:-${vkb_defaults[vkb_n-1]:-?}}"
+            done
         fi
     fi
     if [[ "${effective_vkbasalt}" == "1" ]]; then
@@ -1266,7 +1288,7 @@ with open(sys.argv[1], "r", encoding="utf-8") as f:
 }
 
 usage() {
-    echo "Uso: $0 {list|doctor|prewarm [server_id]|download <args>|update [id|all] [--check]|setup <server_id>|run <server_id> [--lsfg] [--no-vkbasalt] [--reflex] [--msn]|stop [server_id|all]}"
+    echo "Uso: $0 {list|doctor|prewarm [server_id]|download <args>|update [id|all] [--check]|setup <server_id>|run <server_id> [--lsfg] [--no-vkbasalt] [--reflex] [--msn] [--ab]|stop [server_id|all]}"
     echo ""
     echo "Comandos:"
     echo "  list                     Lista los servidores y el estado de clientes y prefijos"
@@ -1275,7 +1297,7 @@ usage() {
     echo "  download <args>          Gestiona la descarga y extracción de clientes (download_clients.sh)"
     echo "  update [id|all] [--check] Sincroniza parches oficiales, espeja perfiles preservando QoL y re-parchea D3DDrv.dll"
     echo "  setup <server_id>        Aprovisiona de forma desatendida el prefijo Wine y aplica el fine-tuning"
-    echo "  run <server_id> [--lsfg] Lanza el juego con aceleración NVIDIA y DXVK (opcional: --lsfg [--lsfg-mult N] [--no-vkbasalt] [--reflex] [--msn])"
+    echo "  run <server_id> [--lsfg] Lanza el juego con aceleración NVIDIA y DXVK (opcional: --lsfg [--lsfg-mult N] [--no-vkbasalt] [--reflex] [--msn] [--ab])"
     echo "  stop [server_id|all]     Detiene limpiamente las instancias de L2 y libera bloqueos dual-box"
     echo ""
 }
