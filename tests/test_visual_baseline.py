@@ -301,7 +301,9 @@ class TestDeclaredVisualBaseline(unittest.TestCase):
         active = _kv(_read(os.path.join(CONFIG_DIR, "vkBasalt.conf.template")))
         chain = active["effects"].split(":")
         # Phase C2 (2026-12-21): MXAO first (it needs the untouched frame), then AA, deband, grade, sharpen.
-        self.assertEqual(chain, ["mxao", "smaa", "deband", "lut", "dls"])
+        # l2bloom (2026-12-22, won the in-game A/B in Goddard): glare around fire after AA, before deband/grade.
+        self.assertEqual(chain, ["mxao", "smaa", "l2bloom", "deband", "lut", "dls"])
+        self.assertTrue(active["l2bloom"].strip('"').endswith("/config/l2fx/l2_bloom.fx"))
         for legacy in ("tonemap", "vibrance", "curves"):
             self.assertNotIn(legacy, chain, "colour passes live in the LUT (config/color_grade.json)")
         self.assertTrue(active["lutFile"].strip('"').endswith("/tools/vkbasalt/luts/l2_remaster.cube"))

@@ -277,15 +277,19 @@ class TestShaderAgreesWithModel(unittest.TestCase):
 
 
 class TestAbConfig(unittest.TestCase):
-    def test_down_is_bloom_after_smaa_and_left_is_probe(self):
-        prod = _kv(_read(PROD_TMPL))["effects"].split(":")
-        ab = _kv(_read(AB_TMPL))
-        i = prod.index("smaa") + 1
-        self.assertEqual(ab["effects2"].split(":"), prod[:i] + ["l2bloom"] + prod[i:])
-        self.assertEqual(ab["effects3"].split(":"), ["l2dp"])
-        self.assertEqual(ab["l2bloom"], "/mnt/disk4u/L2/config/l2fx/l2_bloom.fx")
+    def test_in_production_after_smaa_with_model_defaults(self):
+        # Won the in-game A/B (2026-12-22, Goddard temple: +6..7 levels of warm glare around torches, 0 on
+        # floor, HUD and names, reproduced in two rounds). A/B Down keeps production WITHOUT it for comparison.
+        prod_kv = _kv(_read(PROD_TMPL))
+        prod = prod_kv["effects"].split(":")
+        self.assertEqual(prod[prod.index("smaa") + 1], "l2bloom")
+        self.assertEqual(prod_kv["l2bloom"], "/mnt/disk4u/L2/config/l2fx/l2_bloom.fx")
         for k, v in bm.DEFAULTS.items():
-            self.assertAlmostEqual(float(ab[k]), v, places=9, msg=k)
+            self.assertAlmostEqual(float(prod_kv[k]), v, places=9, msg=k)
+        self.assertEqual(prod_kv["L2B_DEBUG"], "0")
+        ab = _kv(_read(AB_TMPL))
+        self.assertEqual(ab["effects2"].split(":"), [e for e in prod if e != "l2bloom"])
+        self.assertEqual(ab["effects3"].split(":"), ["l2dp"])
 
 
 if __name__ == "__main__":

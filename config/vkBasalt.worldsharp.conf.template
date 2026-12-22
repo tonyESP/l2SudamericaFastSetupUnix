@@ -6,7 +6,7 @@
 # vkBasalt Remaster Profile for Lineage 2 Interlude (optimized / optimized-plus)
 # Toggle all effects on/off live in-game with the Right arrow key (Home also moves the L2 camera)
 # Phase C2 chain: MXAO (ambient occlusion, needs depth) -> SMAA -> deband -> colour LUT -> DLS sharpen
-effects = mxao:smaa:deband:lut:l2ws
+effects = mxao:smaa:l2bloom:deband:lut:l2ws
 
 reshadeTexturePath = "/mnt/disk4u/L2/tools/vkbasalt/reshade-shaders/Textures"
 reshadeIncludePath = "/mnt/disk4u/L2/tools/vkbasalt/reshade-shaders/Shaders"
@@ -29,6 +29,18 @@ MXAO_SAMPLE_RADIUS = 3.0
 MXAO_SSAO_AMOUNT = 1.2
 MXAO_FADE_DEPTH_START = 0.05
 MXAO_FADE_DEPTH_END = 0.6
+
+# l2bloom (approved in-game 2026-12-22, Goddard temple): glare only around real light sources (fire, lanterns,
+# magic, festive lights), config/l2fx/l2_bloom.fx. HUD masked by depth; nameplates/skin/white cloth/sky held back.
+# Offline preview: scripts/bloom_model.py <capture_dir>. L2B_DEBUG = 1 shows the glow alone.
+l2bloom = "/mnt/disk4u/L2/config/l2fx/l2_bloom.fx"
+L2B_THRESHOLD = 6.0
+L2B_KNEE = 0.25
+L2B_RELATIVE = 1.5
+L2B_INTENSITY = 0.3
+L2B_NEUTRAL = 0.2
+L2B_SKY = 0.15
+L2B_DEBUG = 0
 
 # Colour grade (former Tonemap Gamma 0.96/Exposure 0.04/Saturation 0.08 + Vibrance 0.34 + Curves 0.32)
 # baked into a 64^3 LUT by scripts/gen_color_lut.py from config/color_grade.json.

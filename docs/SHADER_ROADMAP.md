@@ -150,6 +150,7 @@ Orden: `MXAO → SMAA → l2bloom → deband → LUT → sharpen`.
 - **Cielo al 15 %** (`L2B_SKY`): un cielo de atardecer emitiendo entero velaba todo el encuadre, el mismo fallo por el que perdió `l2atmos`.
 - `resize(BOX)` de PIL en imágenes float pierde la energía con escalas no exactas (45→22): el modelo usa `reduce(2)`.
 - Resultado de la vista previa: 0.4–2.7 % de píxeles cambiados (> 2/255) por escena; brillan antorchas, braseros y luces navideñas.
+- **A/B in-game (Goddard, dos rondas): aprobado → producción.** +6..7/255 junto a las antorchas, 0 en suelo/HUD/nombres; GPU ≈ 1.5× el modelo cerca de la llama (filtros 13-tap/tent frente a box). Sin fuego (Eva, plaza de Giran) no actúa. Pendiente: coste en ms con una medida limpia.
 
 ### 6.3 Glamarye Fast Effects — solo Fake GI (prioridad 3)
 
