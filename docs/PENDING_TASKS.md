@@ -7,17 +7,10 @@ Orden recomendado: **P0 → P1 → P2**. Dentro de cada prioridad, de arriba aba
 
 ---
 
-## ▶ Próxima sesión (acordado 2026-12-22)
+## ▶ Próxima sesión
 
-**God rays `l2rays`** (rayos de sol volumétricos), con el mismo método que `l2gi`:
-1. **Modelo offline** `scripts/rays_model.py` + `tests/test_rays.py` (TDD) sobre capturas reales con depth (`captures/ab/2026-12-22_164015_gi-2` campo, `..._164107_gi-3-agua` lago, templo).
-   - Fuente: solo cielo (`d == 1` exacto) y brillante; posición del sol estimada por el centroide ponderado de la luminancia del cielo (no hay uniform del sol). Sin cielo brillante visible → no hace nada.
-   - *Radial blur* hacia el sol a 1/4 de resolución, ocluido por la geometría (depth < 1), suma aditiva limitada, color del cielo.
-   - HUD (depth 0) bit-exacto; sin bandas (ruido azul/dither en los pasos); sin *pumping* al girar la cámara (suavizado temporal con textura persistente).
-2. Vista previa → si convence, shader `config/l2fx/l2_rays.fx`, `--ab` (↓ = producción sin `l2rays`) y A/B in-game del usuario.
-3. Coste con `scripts/ab_cost.py` (presupuesto: ~11 ms libres en campo; objetivo ≤ 1 ms).
-- **Riesgo**: mal hecho parece un filtro barato. Criterio de rechazo: si en la vista previa no mejora claramente bajo árboles/arcos, se descarta sin llegar al juego.
-- **Alternativa si el usuario lo prefiere**: T1 (FPS en Giran, CPU-bound), que es lo que más se nota en ciudad.
+- **God rays `l2rays` descartados con capturas reales** (`SHADER_ROADMAP.md` §6.4): 9 escenas (luna, amanecer, día con flare), siempre velo o halo y ningún haz; el cielo ya trae rayos pintados y el flare `Sun01` se dibuja encima de todo. Idea derivada, más barata: gradación nocturna (caras iluminadas por la luna en frío, antorchas en cálido).
+- Alternativas: **T1** (FPS en Giran) o **T4b** (relays huérfanos).
 
 ---
 
@@ -67,10 +60,9 @@ Orden recomendado: **P0 → P1 → P2**. Dentro de cada prioridad, de arriba aba
   4. `l2_atmos.fx`.
   5. `l2_bloom.fx`.
   6. Glamarye Fake GI.
-- **Estado 2026-12-22**: hechos 1, 3 (métricas), 5 (`l2bloom`, en producción) y 6 (`l2gi` propio en vez de Glamarye, en producción). `l2atmos` (4) y `l2ws` perdieron su A/B (herramientas). Siguiente: god rays (ver "Próxima sesión").
+- **Estado 2026-12-22**: hechos 1, 3 (métricas), 5 (`l2bloom`, en producción) y 6 (`l2gi` propio en vez de Glamarye, en producción). `l2atmos` (4) y `l2ws` perdieron su A/B (herramientas). God rays descartados con capturas reales (§6.4).
 - Pendiente: medir el coste de `l2bloom` por separado con `ab_cost.py`.
 - **Dependencia**: la GPU tiene margen (cadena completa 5.7 ms de 16.7 ms en campo); en Giran el límite es la CPU (T1), no los shaders.
-- Sub-tarea: comprobar el posible fallo del umbral de cielo de `l2ws` (`0.9999` → `d >= 1.0`).
 
 ---
 
