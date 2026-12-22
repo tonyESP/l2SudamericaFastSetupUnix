@@ -31,6 +31,8 @@ tools/qol_components/*
 
 # Logs and runtime artifacts
 logs/
+# A/B screenshots (scripts/ab_capture.py)
+captures/
 *.log
 *.log.lock
 *.tmp

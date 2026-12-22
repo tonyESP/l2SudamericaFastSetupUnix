@@ -1,0 +1,114 @@
+#!/usr/bin/env python3
+"""
+Tests for scripts/ab_capture.py: automatic A/B capture loop over the vkBasalt variants.
+
+Why: comparing modes from manual screenshots (ImprPant + clipboard) was slow and error-prone (order had to be
+inferred from colour fingerprints, one shot per mode mixed idle animation into the result). The loop switches
+modes itself and grabs the L2 window straight from X11 (XGetImage), several shots per mode.
+
+Invariants locked here:
+  * Only the SPARE key of each binding (XF86Launch*) is ever pressed: never the arrows, which L2 also receives.
+  * Plan: select 1 -> toggle off (capture OFF) -> 1 -> 2 -> 3 ..., each switch confirmed in the layer log,
+    and the loop always ends back on variant 1 (production) so the player is not left in a test mode.
+  * Labels come from the chain difference against production (prod, l2ws, sin-dls...).
+  * Captures go to captures/ (git-ignored, never committed).
+"""
+
+import importlib.util
+import os
+import sys
+import tempfile
+import unittest
+
+PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+SCRIPT = os.path.join(PROJECT_ROOT, "scripts", "ab_capture.py")
+AB_TMPL = os.path.join(PROJECT_ROOT, "config", "vkBasalt.ab.conf.template")
+
+
+def _load():
+    spec = importlib.util.spec_from_file_location("ab_capture", SCRIPT)
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules["ab_capture"] = mod  # dataclasses resolve the defining module through sys.modules
+    spec.loader.exec_module(mod)
+    return mod
+
+
+class TestConfigParsing(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.m = _load()
+        with open(AB_TMPL, encoding="utf-8") as f:
+            cls.conf = cls.m.parse_conf(f.read())
+
+    def test_spare_keys_never_arrows(self):
+        keys = self.m.spare_keys(self.conf)
+        self.assertEqual(keys["toggle"], "XF86Launch8")
+        self.assertEqual(keys["variants"], {1: "XF86Launch5", 2: "XF86Launch6", 3: "XF86Launch7"})
+        for k in [keys["toggle"], *keys["variants"].values()]:
+            self.assertNotIn(k, ("Up", "Down", "Left", "Right", "Home"))
+
+    def test_missing_spare_key_is_an_error(self):
+        conf = self.m.parse_conf("effects = a:b\neffects2 = a:c\nvariantKey1 = Up\nvariantKey2 = Down\ntoggleKey = Right\n")
+        with self.assertRaises(ValueError):
+            self.m.spare_keys(conf)
+
+    def test_chains_and_labels(self):
+        chains = self.m.variant_chains(self.conf)
+        self.assertEqual(sorted(chains), [1, 2, 3])
+        labels = {v: self.m.variant_label(chains[1], c) for v, c in chains.items()}
+        self.assertEqual(labels, {1: "prod", 2: "l2ws", 3: "sin-dls"})
+
+    def test_parse_conf_strips_comments_and_quotes(self):
+        conf = self.m.parse_conf('# c\nlutFile = "/x/y.cube"  # tail\neffects = a:b\n')
+        self.assertEqual(conf, {"lutFile": "/x/y.cube", "effects": "a:b"})
+
+
+class TestPlan(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.m = _load()
+
+    def test_plan_order_and_log_expectations(self):
+        labels = {1: "prod", 2: "l2ws", 3: "sin-dls"}
+        plan = self.m.build_plan(labels)
+        got = [(s.action, s.variant, s.expect, s.label) for s in plan]
+        self.assertEqual(got, [
+            ("select", 1, None, None),                    # may already be active: no log line
+            ("toggle", None, "effects off", "0_off"),
+            ("select", 1, "effect variant 1", "1_prod"),
+            ("select", 2, "effect variant 2", "2_l2ws"),
+            ("select", 3, "effect variant 3", "3_sin-dls"),
+            ("select", 1, "effect variant 1", None),      # always back to production
+        ])
+
+
+class TestLogWatcher(unittest.TestCase):
+    def test_only_new_lines_count(self):
+        m = _load()
+        with tempfile.NamedTemporaryFile("w+", suffix=".log", delete=False) as f:
+            f.write("vkBasalt info:  effects off\n")
+            path = f.name
+        try:
+            w = m.LogWatcher(path)
+            self.assertFalse(w.wait_for("effects off", timeout=0.2))
+            with open(path, "a", encoding="utf-8") as f:
+                f.write("vkBasalt info:  effects off\n")
+            self.assertTrue(w.wait_for("effects off", timeout=0.5))
+            # consumed: the same line does not match twice
+            self.assertFalse(w.wait_for("effects off", timeout=0.2))
+        finally:
+            os.unlink(path)
+
+
+class TestHygiene(unittest.TestCase):
+    def test_captures_dir_is_git_ignored(self):
+        with open(os.path.join(PROJECT_ROOT, ".gitignore"), encoding="utf-8") as f:
+            self.assertIn("captures/", f.read().split())
+
+    def test_default_output_under_captures(self):
+        m = _load()
+        self.assertTrue(m.DEFAULT_OUT.endswith(os.path.join("captures", "ab")))
+
+
+if __name__ == "__main__":
+    unittest.main()
