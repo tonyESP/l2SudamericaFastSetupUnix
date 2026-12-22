@@ -302,7 +302,9 @@ class TestDeclaredVisualBaseline(unittest.TestCase):
         chain = active["effects"].split(":")
         # Phase C2 (2026-12-21): MXAO first (it needs the untouched frame), then AA, deband, grade, sharpen.
         # l2bloom (2026-12-22, won the in-game A/B in Goddard): glare around fire after AA, before deband/grade.
-        self.assertEqual(chain, ["mxao", "smaa", "l2bloom", "deband", "lut", "dls"])
+        # l2gi (2026-12-22, won the in-game A/B: field, lake, temple): depth-aware fake GI right after AA.
+        self.assertEqual(chain, ["mxao", "smaa", "l2gi", "l2bloom", "deband", "lut", "dls"])
+        self.assertTrue(active["l2gi"].strip('"').endswith("/config/l2fx/l2_gi.fx"))
         self.assertTrue(active["l2bloom"].strip('"').endswith("/config/l2fx/l2_bloom.fx"))
         for legacy in ("tonemap", "vibrance", "curves"):
             self.assertNotIn(legacy, chain, "colour passes live in the LUT (config/color_grade.json)")

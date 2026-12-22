@@ -160,7 +160,8 @@ MIT, github.com/rj200/Glamarye_Fast_Effects_for_ReShade. Desactivar su AO, FXAA 
 - Pirámide 1/16, 1/32, 1/64 de color lineal + log-profundidad `-ln(1-d)` (solo mundo: HUD y cielo ni aportan ni se tocan), *gather* bilateral 2×2 por nivel con gaussiana en log z (`L2G_SIGMA 0.35`): la luz solo rebota entre superficies a distancia parecida. 2×2 *taps* = mismo aspecto que 3×3 (0.1/255) con 24 lecturas en vez de 54 (la T1200 es justa). MRT (color + Z en un pase): vkBasalt lo soporta.
 - Sangrado: píxel × croma del entorno (±50 %), luma conservada, fuerza `L2G_BLEED × (1 − luma/luma_entorno)`; cada canal queda entre el croma propio y el del entorno. Un tinte relativo a la media de la escena (primer intento) volvía magenta un objeto gris grande sobre césped.
 - Relleno `L2G_FILL 0.12` solo en sombras profundas (ratio 0.45→0.10) con el tono propio (luz indirecta × albedo); solo el negro puro (< 0.03× entorno) toma el tono del entorno. La sombra-blob bajo un monstruo pasa de agujero negro a oliva.
-- Riesgo conocido: suaviza algo las sombras de contacto (contrarresta en parte a MXAO), visible en el templo de Goddard. A/B ↓ = producción + `l2gi` tras SMAA.
+- Riesgo conocido: suaviza algo las sombras de contacto (contrarresta en parte a MXAO), visible en el templo de Goddard en el modelo.
+- **Resultado in-game (2026-12-22, aprobado, en producción)**: campo (sombra del enano sobre césped +4.8/+3.1/+0.5, oliva y translúcida; césped al sol ±0.3), lago (agua lejos ±0.4, orilla −0.6/−0.6/−2.3), templo de Einhasad (+0.5..1.4 en sombras, contacto intacto). Coste: GPU% MangoHud estable ~+2 puntos, 60 FPS. `--ab` ↓ = producción sin `l2gi`.
 
 ## 7. Medición perceptual (herramienta pendiente)
 

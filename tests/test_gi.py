@@ -237,18 +237,21 @@ class TestShaderAgreesWithModel(unittest.TestCase):
 
 
 class TestAbConfig(unittest.TestCase):
-    def test_on_ab_down_after_smaa_before_bloom(self):
+    def test_in_production_after_smaa_before_bloom_with_model_defaults(self):
+        # Won the in-game A/B (2026-12-22): field (dwarf shadow on grass +5/+3 levels, olive and translucent; lit
+        # grass unchanged), lake (water intact) and Einhasad temple (no harm); ~+2 points of GPU at 60 FPS.
+        # A/B Down keeps production WITHOUT it for comparison.
         prod_kv = _kv(_read(PROD_TMPL))
         prod = prod_kv["effects"].split(":")
-        self.assertNotIn("l2gi", prod)  # production only after it wins the in-game A/B
-        ab = _kv(_read(AB_TMPL))
-        expected = prod[:prod.index("smaa") + 1] + ["l2gi"] + prod[prod.index("smaa") + 1:]
-        self.assertEqual(ab["effects2"].split(":"), expected)
-        self.assertEqual(ab["effects3"].split(":"), ["l2dp"])
-        self.assertEqual(ab["l2gi"], "/mnt/disk4u/L2/config/l2fx/l2_gi.fx")
+        self.assertEqual(prod[prod.index("smaa") + 1:prod.index("smaa") + 3], ["l2gi", "l2bloom"])
+        self.assertEqual(prod_kv["l2gi"], "/mnt/disk4u/L2/config/l2fx/l2_gi.fx")
         for k, v in gm.DEFAULTS.items():
-            self.assertAlmostEqual(float(ab[k]), v, places=9, msg=k)
-        self.assertEqual(ab["L2G_DEBUG"], "0")
+            self.assertAlmostEqual(float(prod_kv[k]), v, places=9, msg=k)
+        self.assertEqual(prod_kv["L2G_DEBUG"], "0")
+        ab = _kv(_read(AB_TMPL))
+        self.assertEqual(ab["effects"].split(":"), prod)
+        self.assertEqual(ab["effects2"].split(":"), [e for e in prod if e != "l2gi"])
+        self.assertEqual(ab["effects3"].split(":"), ["l2dp"])
 
 
 if __name__ == "__main__":
