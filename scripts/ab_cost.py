@@ -190,11 +190,12 @@ def run(args: argparse.Namespace) -> int:
             for mode in cyc:
                 sw.to(mode)
                 t0 = time.monotonic()
+                wall0 = time.time()  # to cross with MangoHud CSV logs
                 time.sleep(args.dwell)
                 win_s = smi.between(t0, time.monotonic())
                 vals = [(t, busy_ms(u, c, clock_max, args.fps)) for t, u, c in win_s]
                 mean = window_mean(vals, args.settle)
-                raw.append({"cycle": ci, "mode": mode, "samples": win_s})
+                raw.append({"cycle": ci, "mode": mode, "wall_start": wall0, "wall_end": time.time(), "samples": win_s})
                 if mean is not None:
                     means[mode] = mean
                 print(f"[COST] ciclo {ci + 1}/{len(plan)} {labels[mode]:>12s}: "

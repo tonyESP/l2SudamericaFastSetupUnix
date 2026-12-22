@@ -163,6 +163,7 @@ MIT, github.com/rj200/Glamarye_Fast_Effects_for_ReShade. Desactivar su AO, FXAA 
 - Riesgo conocido: suaviza algo las sombras de contacto (contrarresta en parte a MXAO), visible en el templo de Goddard en el modelo.
 - **Resultado in-game (2026-12-22, aprobado, en producción)**: campo (sombra del enano sobre césped +4.8/+3.1/+0.5, oliva y translúcida; césped al sol ±0.3), lago (agua lejos ±0.4, orilla −0.6/−0.6/−2.3), templo de Einhasad (+0.5..1.4 en sombras, contacto intacto). Coste: GPU% MangoHud estable ~+2 puntos, 60 FPS. `--ab` ↓ = producción sin `l2gi`.
 - **Coste medido con `scripts/ab_cost.py`** (nvidia-smi, 5 ciclos intercalados, campo, T1200 normalizado a 2100 MHz): sin efectos 1.90 ms/frame; cadena sin GI (mxao, smaa, l2bloom, deband, lut, dls) +2.99 ± 0.10 ms; `l2gi` +0.83 ± 0.07 ms; total con todo 5.71 ms de 16.7 ms a 60 FPS.
+- **Giran lleno** (mismo método, 5 ciclos): limitado por CPU a ~31–33 FPS (CSV de MangoHud en la misma posición). Reescalado a 31.6 ms/frame: sin efectos ~4.4 ms, cadena +2.0 ms, `l2gi` +0.6 ms → GPU ~7 ms de 31.6 (≈78 % ociosa): los efectos no pueden bajar FPS ahí; el límite es CPU (T1/T2 en `PENDING_TASKS.md`). Ojo: `ab_cost.py` normaliza a `--fps` (60): con FPS reales menores, pasar `--fps` o reescalar.
 
 ## 7. Medición perceptual (herramienta pendiente)
 
