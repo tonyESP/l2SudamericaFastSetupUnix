@@ -142,6 +142,15 @@ Orden: `MXAO → SMAA → l2bloom → deband → LUT → sharpen`.
 - Parámetros iniciales: `L2B_THRESHOLD 2.0`, `L2B_KNEE 0.5`, `L2B_INTENSITY 0.08` (≤ 0.1 para no lavar contraste), 5 niveles, `L2B_DEBUG`.
 - Godrays opcionales (`L2B_RAYS 0`): fuente = cielo con luma > 0.8 a 1/4; centroide ponderado `max(0, luma − 0.85)^4` en pase 1×1 (con EMA gracias a la persistencia); 48 muestras radiales, decay 0.96; atenuar por confianza y cerca de los bordes.
 
+**Implementado (2026-12-22, `config/l2fx/l2_bloom.fx`, modelo `scripts/bloom_model.py`, A/B ↓)** — el diseño de arriba cambió tras cuatro vistas previas offline con capturas reales:
+- Prefiltro con Karis descartado: hundía ~90 % de la energía de una farola de 5 px. La emisión se decide sobre **medias de bloques 4×4** (pirámide 1/4 → 1/128): los nombres flotantes, carteles y mensajes en pantalla escriben depth, pero sus trazos de 1–2 px se diluyen con el fondo y no brillan (con emisión por píxel, cada nombre tenía un halo de neón).
+- Umbral 6 en pseudo-HDR (sRGB ≈ 240) y rodilla 0.25: con 2.0 brillaban la tela blanca y la piel.
+- **Color de la fuente, energía del pseudo-HDR**: el pseudo-HDR por canal inflaba el canal recortado y volvía naranja el halo de una luz blanca cálida.
+- **Fuentes neutras al 20 %** (`L2B_NEUTRAL`, rampa de croma lineal 0.50→0.80): la piel quemada de las enanas (255,255,218) tiene el mismo color que el núcleo de una llama; lo que distingue al fuego es el naranja saturado que lo rodea (croma ≈ 0.98).
+- **Cielo al 15 %** (`L2B_SKY`): un cielo de atardecer emitiendo entero velaba todo el encuadre, el mismo fallo por el que perdió `l2atmos`.
+- `resize(BOX)` de PIL en imágenes float pierde la energía con escalas no exactas (45→22): el modelo usa `reduce(2)`.
+- Resultado de la vista previa: 0.4–2.7 % de píxeles cambiados (> 2/255) por escena; brillan antorchas, braseros y luces navideñas.
+
 ### 6.3 Glamarye Fast Effects — solo Fake GI (prioridad 3)
 
 MIT, github.com/rj200/Glamarye_Fast_Effects_for_ReShade. Desactivar su AO, FXAA y sharpen (ya tenemos MXAO, SMAA, DLS). Requiere `#define RESHADE_DEPTH_INPUT_IS_REVERSED 0`. Verificar primero que compila con `./scripts/build_fxc.sh`.

@@ -973,7 +973,7 @@ os.replace(tmp, out)
     fi
     # A/B: L2_VKBASALT_CONF=<ruta> usa otra configuración vkBasalt solo para esta sesión
     local vkb_conf="${L2_VKBASALT_CONF:-${L2_TOOLS_DIR}/vkbasalt/vkBasalt.conf}"
-    # --ab: variantes en caliente con flechas (Up=producción, Down=grade anterior "prev", Left=sonda de profundidad l2dp, Right=off)
+    # --ab: variantes en caliente con flechas (Up=producción, Down=producción+l2bloom, Left=sonda de profundidad l2dp, Right=off)
     if [[ "${cli_ab}" == "1" ]]; then
         vkb_conf="${L2_TOOLS_DIR}/vkbasalt/vkBasalt.ab.conf"
         # Las LUT candidatas se leen de PNG (config/l2fx/l2_lut.fxh): vkBasalt revienta si falta la textura,

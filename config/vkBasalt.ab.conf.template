@@ -1,12 +1,13 @@
 # A/B EN CALIENTE: production vkBasalt.conf.template plus alternative chains switched live with the arrow keys
 # (tools/patches/vkbasalt-ab-variants.patch). Same frame, same light, same camera: no relaunch between A and B.
 #   Up    = variant 1: production (dls)
-#   Down  = variant 2: previous production grade "prev" (config/color_grade.prev.json, gamut era, before "photo"),
-#           read from a PNG strip (config/l2fx/l2_lut.fxh) that l2_ctl.sh generates before --ab.
+#   Down  = variant 2: production + l2bloom after SMAA (glare around real light sources, config/l2fx/l2_bloom.fx;
+#           offline preview: scripts/bloom_model.py <capture_dir>; L2B_DEBUG = 1 shows the glow alone)
 #   Left  = variant 3: depth probe l2dp ALONE (raw depth in the frame, decoded by scripts/depth_probe.py;
 #           measurement only: gives the HUD mask to the offline models)
 # Tools kept declared, not in any chain (swap one into effects2/effects3 to use it):
-#   l2atmos (aerial perspective, lost the A/B 2026-12-22), l2dp (depth probe, alone in a chain).
+#   l2atmos (aerial perspective, lost the A/B 2026-12-22), l2lut_prev (gamut-era production grade, from a PNG
+#   strip that l2_ctl.sh generates before --ab).
 # Do not rotate the L2 camera with the arrow keys during an A/B: they also switch these variants.
 #   Right = all effects off/on (raw DXVK frame)
 # Everything else must stay identical to production (tests/test_vkbasalt_variants.py).
@@ -18,7 +19,7 @@
 # Toggle all effects on/off live in-game with the Right arrow key (Home also moves the L2 camera)
 # Phase C2 chain: MXAO (ambient occlusion, needs depth) -> SMAA -> deband -> colour LUT -> DLS sharpen
 effects = mxao:smaa:deband:lut:dls
-effects2 = mxao:smaa:deband:l2lut_prev:dls
+effects2 = mxao:smaa:l2bloom:deband:lut:dls
 effects3 = l2dp
 variantKey1 = Up:XF86Launch5
 variantKey2 = Down:XF86Launch6
@@ -29,6 +30,15 @@ reshadeIncludePath = "/mnt/disk4u/L2/tools/vkbasalt/reshade-shaders/Shaders"
 depthCapture = on
 
 l2lut_prev = "/mnt/disk4u/L2/config/l2fx/l2_lut_prev.fx"
+
+l2bloom = "/mnt/disk4u/L2/config/l2fx/l2_bloom.fx"
+L2B_THRESHOLD = 6.0
+L2B_KNEE = 0.25
+L2B_RELATIVE = 1.5
+L2B_INTENSITY = 0.3
+L2B_NEUTRAL = 0.2
+L2B_SKY = 0.15
+L2B_DEBUG = 0
 
 l2atmos = "/mnt/disk4u/L2/config/l2fx/l2_atmos.fx"
 L2A_EDGE_1MD = 0.00045
