@@ -73,13 +73,75 @@ class TestPlan(unittest.TestCase):
         plan = self.m.build_plan(labels)
         got = [(s.action, s.variant, s.expect, s.label) for s in plan]
         self.assertEqual(got, [
-            ("select", 1, None, None),                    # may already be active: no log line
+            ("reset", 1, "effect variant 1", None),       # select 2 then 1: always logs, whatever the start state
             ("toggle", None, "effects off", "0_off"),
             ("select", 1, "effect variant 1", "1_prod"),
             ("select", 2, "effect variant 2", "2_l2ws"),
             ("select", 3, "effect variant 3", "3_sin-dls"),
             ("select", 1, "effect variant 1", None),      # always back to production
         ])
+
+
+class _FakeLayer:
+    """Key semantics of tools/patches/vkbasalt-ab-variants.patch: toggle flips on/off and logs; selecting a variant
+    turns effects on and logs only if the variant or the on/off state changes. `lose` = presses that never arrive."""
+
+    def __init__(self, active=1, on=True, lose=()):
+        self.active, self.on, self.lose, self.n, self.lines = active, on, set(lose), 0, []
+
+    def press(self, key):
+        self.n += 1
+        if self.n in self.lose:
+            return
+        if key == "T":
+            self.on = not self.on
+            self.lines.append("effects on" if self.on else "effects off")
+        else:
+            v = int(key[1:])
+            if v != self.active or not self.on:
+                self.lines.append(f"effect variant {v}")
+            self.active, self.on = v, True
+
+
+class _FakeLog:
+    def __init__(self, layer):
+        self.layer, self.seen = layer, 0
+
+    def wait_for(self, needle, timeout=0.0):
+        new = self.layer.lines[self.seen:]
+        self.seen = len(self.layer.lines)
+        return any(needle in line for line in new)
+
+
+class TestPerformStep(unittest.TestCase):
+    KEYS = {"toggle": "T", "variants": {1: "V1", 2: "V2", 3: "V3"}}
+
+    @classmethod
+    def setUpClass(cls):
+        cls.m = _load()
+
+    def _run_plan(self, layer):
+        log = _FakeLog(layer)
+        for step in self.m.build_plan({1: "prod", 2: "x", 3: "y"}):
+            self.assertTrue(self.m.perform(step, layer, log, self.KEYS), step)
+        return layer
+
+    def test_any_start_state_reaches_the_same_plan(self):
+        # 2026-12-22: the player had left effects OFF on variant 3; the old plan toggled them ON and aborted
+        for active in (1, 2, 3):
+            for on in (True, False):
+                layer = self._run_plan(_FakeLayer(active, on))
+                self.assertEqual((layer.active, layer.on), (1, True), (active, on))
+
+    def test_lost_press_is_retried(self):
+        for lost in range(1, 8):
+            layer = self._run_plan(_FakeLayer(1, True, lose={lost}))
+            self.assertEqual((layer.active, layer.on), (1, True), lost)
+
+    def test_gives_up_when_layer_is_deaf(self):
+        layer = _FakeLayer(lose=set(range(1, 100)))
+        step = self.m.build_plan({1: "prod", 2: "x"})[0]
+        self.assertFalse(self.m.perform(step, layer, _FakeLog(layer), self.KEYS))
 
 
 class TestLogWatcher(unittest.TestCase):

@@ -91,11 +91,37 @@ class Step:
 
 
 def build_plan(labels: Dict[int, str]) -> List[Step]:
-    plan = [Step("select", 1, None, None), Step("toggle", None, "effects off", "0_off")]
+    # "reset" = select 2 then 1 and wait for "effect variant 1": it always logs, whatever state the player left
+    # (2026-12-22: effects left OFF on variant 3 made the old blind "select 1" + toggle turn them ON instead).
+    plan = [Step("reset", 1, "effect variant 1", None), Step("toggle", None, "effects off", "0_off")]
     for v in sorted(labels):
         plan.append(Step("select", v, f"effect variant {v}", f"{v}_{labels[v]}"))
     plan.append(Step("select", 1, "effect variant 1", None))
     return plan
+
+
+RESET_ATTEMPTS = 3
+STEP_ATTEMPTS = 2
+
+
+def perform(step: Step, xs, log, keys: Dict[str, object], timeout: float = 2.0) -> bool:
+    """Press the key(s) of one plan step until the layer log confirms it. A lost press is retried; a toggle is
+    retried only after a full timeout without its log line (a late line would otherwise toggle twice)."""
+    variants = keys["variants"]  # type: ignore[index]
+    if step.action == "reset":
+        for _ in range(RESET_ATTEMPTS):
+            xs.press(variants[2])                          # type: ignore[index]
+            log.wait_for("effect variant 2", timeout=timeout / 2)
+            xs.press(variants[1])                          # type: ignore[index]
+            if log.wait_for(step.expect, timeout=timeout):
+                return True
+        return False
+    key = keys["toggle"] if step.action == "toggle" else variants[step.variant]  # type: ignore[index]
+    for _ in range(STEP_ATTEMPTS):
+        xs.press(key)
+        if step.expect is None or log.wait_for(step.expect, timeout=timeout):
+            return True
+    return False
 
 
 class LogWatcher:
@@ -243,10 +269,9 @@ def run(args: argparse.Namespace) -> int:
 
     try:
         for step in build_plan(labels):
-            key = keys["toggle"] if step.action == "toggle" else keys["variants"][step.variant]
-            xs.press(key)
-            if step.expect and not log.wait_for(step.expect, timeout=2.0):
-                raise RuntimeError(f"el cambio '{step.expect}' no apareció en {args.log} (¿cliente sin --ab?)")
+            if not perform(step, xs, log, keys):
+                raise RuntimeError(f"el cambio '{step.expect}' no apareció en {args.log} tras reintentar "
+                                   "(¿cliente sin --ab, minimizado o cargando zona?)")
             if step.label is None:
                 continue
             time.sleep(args.settle)
