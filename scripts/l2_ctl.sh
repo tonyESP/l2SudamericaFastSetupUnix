@@ -973,7 +973,7 @@ os.replace(tmp, out)
     fi
     # A/B: L2_VKBASALT_CONF=<ruta> usa otra configuración vkBasalt solo para esta sesión
     local vkb_conf="${L2_VKBASALT_CONF:-${L2_TOOLS_DIR}/vkbasalt/vkBasalt.conf}"
-    # --ab: variantes en caliente con flechas (Up=producción, Down=l2ws, Left=sonda de profundidad l2dp, Right=off)
+    # --ab: variantes en caliente con flechas (Up=producción, Down=l2atmos, Left=sonda de profundidad l2dp, Right=off)
     if [[ "${cli_ab}" == "1" ]]; then
         vkb_conf="${L2_TOOLS_DIR}/vkbasalt/vkBasalt.ab.conf"
         log_info "Modo A/B: ${vkb_conf}"

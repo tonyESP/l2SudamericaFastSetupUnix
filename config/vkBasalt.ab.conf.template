@@ -1,7 +1,8 @@
 # A/B EN CALIENTE: production vkBasalt.conf.template plus alternative chains switched live with the arrow keys
 # (tools/patches/vkbasalt-ab-variants.patch). Same frame, same light, same camera: no relaunch between A and B.
 #   Up    = variant 1: production (dls)
-#   Down  = variant 2: l2ws (depth-aware world sharpening, config/l2fx/l2_world_sharpen.fx)
+#   Down  = variant 2: production + l2atmos after SMAA (aerial perspective, config/l2fx/l2_atmos.fx;
+#           offline preview: scripts/atmos_model.py <capture_dir>)
 #   Left  = variant 3: depth probe l2dp ALONE (raw depth encoded in the frame, decoded by scripts/depth_probe.py;
 #           measurement only, the image looks like noise)
 #   Right = all effects off/on (raw DXVK frame)
@@ -14,7 +15,7 @@
 # Toggle all effects on/off live in-game with the Right arrow key (Home also moves the L2 camera)
 # Phase C2 chain: MXAO (ambient occlusion, needs depth) -> SMAA -> deband -> colour LUT -> DLS sharpen
 effects = mxao:smaa:deband:lut:dls
-effects2 = mxao:smaa:deband:lut:l2ws
+effects2 = mxao:smaa:l2atmos:deband:lut:dls
 effects3 = l2dp
 variantKey1 = Up:XF86Launch5
 variantKey2 = Down:XF86Launch6
@@ -24,13 +25,20 @@ reshadeTexturePath = "/mnt/disk4u/L2/tools/vkbasalt/reshade-shaders/Textures"
 reshadeIncludePath = "/mnt/disk4u/L2/tools/vkbasalt/reshade-shaders/Shaders"
 depthCapture = on
 
-l2ws = "/mnt/disk4u/L2/config/l2fx/l2_world_sharpen.fx"
-L2WS_BASE_STRENGTH = 0.30
-L2WS_FAR_STRENGTH = 0.60
-L2WS_NEAR_DEPTH = 0.02
-L2WS_FAR_DEPTH = 0.25
-L2WS_DENOISE = 0.20
-L2WS_DEBUG = 0
+l2atmos = "/mnt/disk4u/L2/config/l2fx/l2_atmos.fx"
+L2A_EDGE_1MD = 0.00045
+L2A_START = 0.40
+L2A_DENSITY = 0.8
+L2A_MAX = 0.40
+L2A_FADE_START = 0.90
+L2A_EDGE_MAX = 0.85
+L2A_DESAT = 0.35
+L2A_TAU = 0.6
+L2A_FOG_DESAT = 0.4
+L2A_DEFAULT_R = 0.62
+L2A_DEFAULT_G = 0.68
+L2A_DEFAULT_B = 0.75
+L2A_DEBUG = 0
 
 l2dp = "/mnt/disk4u/L2/config/l2fx/l2_depth_probe.fx"
 
