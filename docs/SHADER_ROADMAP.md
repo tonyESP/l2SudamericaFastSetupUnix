@@ -156,6 +156,12 @@ Orden: `MXAO → SMAA → l2bloom → deband → LUT → sharpen`.
 
 MIT, github.com/rj200/Glamarye_Fast_Effects_for_ReShade. Desactivar su AO, FXAA y sharpen (ya tenemos MXAO, SMAA, DLS). Requiere `#define RESHADE_DEPTH_INPUT_IS_REVERSED 0`. Verificar primero que compila con `./scripts/build_fxc.sh`.
 
+**Implementado (2026-12-22) como shader propio `l2gi`** (`config/l2fx/l2_gi.fx`, modelo `scripts/gi_model.py`, `tests/test_gi.py`), no Glamarye: la vista previa con capturas reales mostró que un desenfoque de pantalla plano (la idea de Glamarye) tiñe de oliva el cuero de un enano por el árbol que tiene metros detrás, y que un relleno con el color del entorno agrisa materiales oscuros. Diseño resultante:
+- Pirámide 1/16, 1/32, 1/64 de color lineal + log-profundidad `-ln(1-d)` (solo mundo: HUD y cielo ni aportan ni se tocan), *gather* bilateral 2×2 por nivel con gaussiana en log z (`L2G_SIGMA 0.35`): la luz solo rebota entre superficies a distancia parecida. 2×2 *taps* = mismo aspecto que 3×3 (0.1/255) con 24 lecturas en vez de 54 (la T1200 es justa). MRT (color + Z en un pase): vkBasalt lo soporta.
+- Sangrado: píxel × croma del entorno (±50 %), luma conservada, fuerza `L2G_BLEED × (1 − luma/luma_entorno)`; cada canal queda entre el croma propio y el del entorno. Un tinte relativo a la media de la escena (primer intento) volvía magenta un objeto gris grande sobre césped.
+- Relleno `L2G_FILL 0.12` solo en sombras profundas (ratio 0.45→0.10) con el tono propio (luz indirecta × albedo); solo el negro puro (< 0.03× entorno) toma el tono del entorno. La sombra-blob bajo un monstruo pasa de agujero negro a oliva.
+- Riesgo conocido: suaviza algo las sombras de contacto (contrarresta en parte a MXAO), visible en el templo de Goddard. A/B ↓ = producción + `l2gi` tras SMAA.
+
 ## 7. Medición perceptual (herramienta pendiente)
 
 Disponible en la máquina: Python 3.12 + PIL 10.2 (`ImageCms`, `ImageMath`, `ImageChops`), GStreamer `avvideocompare` (SSIM global). **No**: numpy, scipy, opencv, ffmpeg, ImageMagick, butteraugli, ssimulacra2.

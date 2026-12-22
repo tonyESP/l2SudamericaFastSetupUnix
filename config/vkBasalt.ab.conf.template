@@ -1,7 +1,7 @@
 # A/B EN CALIENTE: production vkBasalt.conf.template plus alternative chains switched live with the arrow keys
 # (tools/patches/vkbasalt-ab-variants.patch). Same frame, same light, same camera: no relaunch between A and B.
 #   Up    = variant 1: production (dls)
-#   Down  = variant 2: production WITHOUT l2bloom (it won its A/B 2026-12-22; kept to compare in place)
+#   Down  = variant 2: production + l2gi (depth-aware fake GI, config/l2fx/l2_gi.fx) after SMAA, before l2bloom
 #   Left  = variant 3: depth probe l2dp ALONE (raw depth in the frame, decoded by scripts/depth_probe.py;
 #           measurement only: gives the HUD mask to the offline models)
 # Tools kept declared, not in any chain (swap one into effects2/effects3 to use it):
@@ -18,7 +18,7 @@
 # Toggle all effects on/off live in-game with the Right arrow key (Home also moves the L2 camera)
 # Phase C2 chain: MXAO (ambient occlusion, needs depth) -> SMAA -> deband -> colour LUT -> DLS sharpen
 effects = mxao:smaa:l2bloom:deband:lut:dls
-effects2 = mxao:smaa:deband:lut:dls
+effects2 = mxao:smaa:l2gi:l2bloom:deband:lut:dls
 effects3 = l2dp
 variantKey1 = Up:XF86Launch5
 variantKey2 = Down:XF86Launch6
@@ -47,6 +47,15 @@ L2A_DEFAULT_B = 0.75
 L2A_DEBUG = 0
 
 l2dp = "/mnt/disk4u/L2/config/l2fx/l2_depth_probe.fx"
+
+# l2gi (A/B candidate 2026-12-22): depth-aware screen-space indirect light, config/l2fx/l2_gi.fx. Shadows take the
+# colour of surfaces at a similar depth, deep shadows get a little fill with their own hue; HUD/sky untouched.
+# Offline preview: scripts/gi_model.py <capture_dir>. L2G_DEBUG = 1 shows the gathered environment alone.
+l2gi = "/mnt/disk4u/L2/config/l2fx/l2_gi.fx"
+L2G_BLEED = 1.0
+L2G_FILL = 0.12
+L2G_SIGMA = 0.35
+L2G_DEBUG = 0
 
 # qUINT MXAO (downloaded at a pinned commit by setup_vkbasalt.sh; built with the L2 HUD mask by
 # scripts/build_l2fx.py). A2c approved in-game 2026-12-21: ~2x the local darkening of A2b

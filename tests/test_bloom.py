@@ -279,7 +279,7 @@ class TestShaderAgreesWithModel(unittest.TestCase):
 class TestAbConfig(unittest.TestCase):
     def test_in_production_after_smaa_with_model_defaults(self):
         # Won the in-game A/B (2026-12-22, Goddard temple: +6..7 levels of warm glare around torches, 0 on
-        # floor, HUD and names, reproduced in two rounds). A/B Down keeps production WITHOUT it for comparison.
+        # floor, HUD and names, reproduced in two rounds).
         prod_kv = _kv(_read(PROD_TMPL))
         prod = prod_kv["effects"].split(":")
         self.assertEqual(prod[prod.index("smaa") + 1], "l2bloom")
@@ -287,9 +287,7 @@ class TestAbConfig(unittest.TestCase):
         for k, v in bm.DEFAULTS.items():
             self.assertAlmostEqual(float(prod_kv[k]), v, places=9, msg=k)
         self.assertEqual(prod_kv["L2B_DEBUG"], "0")
-        ab = _kv(_read(AB_TMPL))
-        self.assertEqual(ab["effects2"].split(":"), [e for e in prod if e != "l2bloom"])
-        self.assertEqual(ab["effects3"].split(":"), ["l2dp"])
+        self.assertEqual(_kv(_read(AB_TMPL))["effects"].split(":"), prod)
 
 
 if __name__ == "__main__":
