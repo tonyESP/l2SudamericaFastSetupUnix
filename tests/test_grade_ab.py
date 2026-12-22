@@ -6,8 +6,9 @@ Why (2026-12-22 audit of 7 in-game scenes, OFF vs production): production clips 
 yellow sunset: 12 % of world pixels on average, up to 29 %) and over-saturates (foliage HSV S 0.71 vs 0.51
 OFF). At sunset it erased 30 % of the cloud detail (local luma stddev 0.58 vs 0.83 OFF). The hue/luma-
 preserving gamut map (gen_color_lut.py "gamut_map") recovers it (0.80). Candidates:
-  * gamut (Left):  production grade + gamut_map            -> same look, no clipping
-  * photo (Down):  gamut + vibrance 0.22 / saturation 0.04  -> also less neon
+  * gamut won (2026-12-22, user: likes both, HUD red shift not noticeable) -> PRODUCTION now has gamut_map.
+  * prev  (Left):  the previous production grade (no gamut_map), kept to A/B the change in place
+  * photo (Down):  production + vibrance 0.22 / saturation 0.04  -> also less neon
 vkBasalt's built-in "lut" takes ONE lutFile for every variant, so the candidates use our own LUT shader that
 reads a 64^3 cube from a PNG strip (64 slices of 64x64 side by side, slice = blue, x = red, y = green).
 
@@ -37,7 +38,7 @@ from PIL import Image  # noqa: E402
 
 GRADE = os.path.join(PROJECT_ROOT, "config", "color_grade.json")
 CANDIDATES = {
-    "gamut": os.path.join(PROJECT_ROOT, "config", "color_grade.gamut.json"),
+    "prev": os.path.join(PROJECT_ROOT, "config", "color_grade.prev.json"),
     "photo": os.path.join(PROJECT_ROOT, "config", "color_grade.photo.json"),
 }
 CORE = os.path.join(PROJECT_ROOT, "config", "l2fx", "l2_lut.fxh")
@@ -120,7 +121,7 @@ class TestPngStrip(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             grade = os.path.join(tmp, "g.json")
             out = os.path.join(tmp, "l.png")
-            p = _load(CANDIDATES["gamut"])
+            p = _load(CANDIDATES["prev"])
             p["lut_size"] = 8
             with open(grade, "w", encoding="utf-8") as f:
                 json.dump(p, f)
@@ -137,13 +138,13 @@ class TestCandidates(unittest.TestCase):
     def setUp(self):
         self.prod = _strip_comments(_load(GRADE))
 
-    def test_gamut_is_production_plus_gamut_map(self):
-        c = _strip_comments(_load(CANDIDATES["gamut"]))
-        self.assertEqual({k: v for k, v in c.items() if k != "gamut_map"}, self.prod)
-        self.assertEqual(c["gamut_map"], {"knee": 0.8})
+    def test_prev_is_production_without_gamut_map(self):
+        c = _strip_comments(_load(CANDIDATES["prev"]))
+        self.assertNotIn("gamut_map", c)
+        self.assertEqual(c, {k: v for k, v in self.prod.items() if k != "gamut_map"})
 
     def test_photo_differs_only_in_saturation(self):
-        gam = _strip_comments(_load(CANDIDATES["gamut"]))
+        gam = self.prod
         c = _strip_comments(_load(CANDIDATES["photo"]))
         self.assertEqual(c["vibrance"]["Vibrance"], 0.22)
         self.assertEqual(c["tonemap"]["Saturation"], 0.04)
@@ -151,8 +152,8 @@ class TestCandidates(unittest.TestCase):
         c["tonemap"]["Saturation"] = gam["tonemap"]["Saturation"]
         self.assertEqual(c, gam)
 
-    def test_production_grade_untouched(self):
-        self.assertNotIn("gamut_map", self.prod)
+    def test_production_has_gamut_map(self):
+        self.assertEqual(self.prod["gamut_map"], {"knee": 0.8})
 
 
 class TestShader(unittest.TestCase):
@@ -183,14 +184,14 @@ class TestAbWiring(unittest.TestCase):
         prod = _kv(PROD_TMPL)["effects"].split(":")
         ab = _kv(AB_TMPL)
         self.assertEqual(ab["effects2"].split(":"), ["l2lut_photo" if e == "lut" else e for e in prod])
-        self.assertEqual(ab["effects3"].split(":"), ["l2lut_gamut" if e == "lut" else e for e in prod])
+        self.assertEqual(ab["effects3"].split(":"), ["l2lut_prev" if e == "lut" else e for e in prod])
         for name in CANDIDATES:
             self.assertEqual(ab[f"l2lut_{name}"], f"/mnt/disk4u/L2/config/l2fx/l2_lut_{name}.fx")
 
     def test_launcher_ensures_pngs_before_ab(self):
         src = open(L2CTL, encoding="utf-8").read()
         self.assertIn('gen_color_lut.py" png --grade "${L2_CONFIG_DIR}/color_grade.${ab_grade}.json"', src)
-        self.assertIn("for ab_grade in gamut photo; do", src)
+        self.assertIn("for ab_grade in prev photo; do", src)
 
 
 if __name__ == "__main__":
