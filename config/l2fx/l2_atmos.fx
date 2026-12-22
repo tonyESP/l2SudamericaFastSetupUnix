@@ -8,8 +8,11 @@
 // Distance without near/far: for standard D3D9 Z with near << far, z / z_edge ~= (1 - d_edge) / (1 - d).
 // L2A_EDGE_1MD = raw 1 - d at the terrain cut-off, measured with the l2dp probe (4.5e-4, 2026-12-22: horizon of the Giran outskirts).
 // Masks: HUD clears depth to exactly 0 and sky to exactly 1 (verified in 4 scenes): both are left untouched.
-// Fog colour: horizon-weighted mean of this frame's sky (32x18 grid -> 1x1), EMA over L2A_TAU seconds in
-// persistent 1x1 textures (vkBasalt keeps one image per texture across frames), default colour without sky.
+// Fog colour is LOCAL: each 32x18 cell takes the gaussian mean of the sky in its 7x7-cell neighbourhood, so a
+// distant object fades into its own background (a floating fortress against a yellow sunset turned into a white
+// ghost with one screen-wide colour, 2026-12-22). Where no sky is near: the global horizon-weighted sky colour,
+// or L2A_DEFAULT_* without sky. Per-cell EMA over L2A_TAU seconds in persistent 32x18 textures (vkBasalt keeps
+// one image per texture across frames), read back with bilinear filtering.
 //
 // Reference model + offline preview on real captures: scripts/atmos_model.py (tests/test_atmos.py keeps the
 // defaults below, the model and the A/B config in sync). Every config key carries the L2A_ prefix.
@@ -40,19 +43,25 @@ uniform int L2A_FrameCount < source = "framecount"; >;
 #define L2A_GRID_W 32
 #define L2A_GRID_H 18
 #define L2A_TAPS 8
+#define L2A_LOCAL_RADIUS 3
+#define L2A_LOCAL_SIGMA 2.0
+#define L2A_LOCAL_MIN 0.3
 
 texture L2A_ColorTex : COLOR;
 texture L2A_DepthTex : DEPTH;
 texture L2A_GridTex { Width = 32; Height = 18; Format = RGBA16F; };
 texture L2A_FogCurTex { Width = 1; Height = 1; Format = RGBA16F; };
-texture L2A_FogTex { Width = 1; Height = 1; Format = RGBA16F; };
-texture L2A_FogPrevTex { Width = 1; Height = 1; Format = RGBA16F; };
+texture L2A_LocalTex { Width = 32; Height = 18; Format = RGBA16F; };
+texture L2A_FogTex { Width = 32; Height = 18; Format = RGBA16F; };
+texture L2A_FogPrevTex { Width = 32; Height = 18; Format = RGBA16F; };
 
 sampler L2A_Color { Texture = L2A_ColorTex; };
 sampler L2A_Depth { Texture = L2A_DepthTex; MinFilter = POINT; MagFilter = POINT; MipFilter = POINT; };
 sampler L2A_Grid { Texture = L2A_GridTex; MinFilter = POINT; MagFilter = POINT; MipFilter = POINT; };
 sampler L2A_FogCur { Texture = L2A_FogCurTex; MinFilter = POINT; MagFilter = POINT; MipFilter = POINT; };
+sampler L2A_Local { Texture = L2A_LocalTex; MinFilter = POINT; MagFilter = POINT; MipFilter = POINT; };
 sampler L2A_Fog { Texture = L2A_FogTex; MinFilter = POINT; MagFilter = POINT; MipFilter = POINT; };
+sampler L2A_FogLinear { Texture = L2A_FogTex; MinFilter = LINEAR; MagFilter = LINEAR; MipFilter = POINT; };
 sampler L2A_FogPrev { Texture = L2A_FogPrevTex; MinFilter = POINT; MagFilter = POINT; MipFilter = POINT; };
 
 void PostProcessVS(in uint id : SV_VertexID, out float4 vpos : SV_Position, out float2 uv : TEXCOORD)
@@ -113,11 +122,40 @@ float4 PS_FogCurrent(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
     return float4(lerp(dflt, sky, k), 1.0);
 }
 
-// Pass 3: temporal EMA (no flicker when the camera turns). Persistent texture content starts undefined.
+// Pass 3: local fog colour per cell (gaussian mean of nearby sky), global colour where no sky is near.
+float4 PS_LocalFog(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
+{
+    const float2 grid = float2(L2A_GRID_W, L2A_GRID_H);
+    float2 cell = floor(uv * grid);
+    float3 acc = 0.0;
+    float ws = 0.0;
+    float gs = 0.0;
+    for (int dy = -L2A_LOCAL_RADIUS; dy <= L2A_LOCAL_RADIUS; dy++)
+    {
+        for (int dx = -L2A_LOCAL_RADIUS; dx <= L2A_LOCAL_RADIUS; dx++)
+        {
+            float2 n = cell + float2(dx, dy);
+            if (n.x < 0.0 || n.y < 0.0 || n.x >= grid.x || n.y >= grid.y)
+                continue;
+            float g = exp(-(dx * dx + dy * dy) / (2.0 * L2A_LOCAL_SIGMA * L2A_LOCAL_SIGMA));
+            float4 t = tex2Dlod(L2A_Grid, float4((n + 0.5) / grid, 0.0, 0.0));
+            acc += t.rgb * t.a * g;
+            ws += t.a * g;
+            gs += g;
+        }
+    }
+    float3 glob = tex2Dlod(L2A_FogCur, float4(0.5, 0.5, 0.0, 0.0)).rgb;
+    float3 local = (ws > 0.0) ? acc / ws : glob;
+    local = lerp(local, dot(local, float3(0.2126, 0.7152, 0.0722)), L2A_FOG_DESAT);
+    float trust = saturate((ws / gs) / L2A_LOCAL_MIN);
+    return float4(lerp(glob, local, trust), 1.0);
+}
+
+// Pass 4: temporal EMA per cell (no flicker when the camera turns). Persistent texture content starts undefined.
 float4 PS_FogEma(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
 {
-    float3 cur = tex2Dlod(L2A_FogCur, float4(0.5, 0.5, 0.0, 0.0)).rgb;
-    float3 prev = tex2Dlod(L2A_FogPrev, float4(0.5, 0.5, 0.0, 0.0)).rgb;
+    float3 cur = tex2Dlod(L2A_Local, float4(uv, 0.0, 0.0)).rgb;
+    float3 prev = tex2Dlod(L2A_FogPrev, float4(uv, 0.0, 0.0)).rgb;
     bool valid = all(prev >= 0.0) && all(prev <= 4.0);   // false for NaN as well
     float alpha = 1.0 - exp(-(L2A_FrameTime * 0.001) / max(L2A_TAU, 1e-3));
     if (!valid || L2A_FrameCount < 8)
@@ -125,18 +163,18 @@ float4 PS_FogEma(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
     return float4(lerp(prev, cur, saturate(alpha)), 1.0);
 }
 
-// Pass 4: keep this frame's EMA for the next one (a pass cannot read and write the same texture).
+// Pass 5: keep this frame's EMA for the next one (a pass cannot read and write the same texture).
 float4 PS_FogCopy(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
 {
-    return tex2Dlod(L2A_Fog, float4(0.5, 0.5, 0.0, 0.0));
+    return tex2Dlod(L2A_Fog, float4(uv, 0.0, 0.0));
 }
 
-// Pass 5: composite in linear light.
+// Pass 6: composite in linear light.
 float3 PS_Atmos(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
 {
     float3 c = tex2Dlod(L2A_Color, float4(uv, 0.0, 0.0)).rgb;
     float d = sample_depth(uv);
-    float3 fog = tex2Dlod(L2A_Fog, float4(0.5, 0.5, 0.0, 0.0)).rgb;
+    float3 fog = tex2Dlod(L2A_FogLinear, float4(uv, 0.0, 0.0)).rgb;
     if (d <= L2A_HUD_DEPTH)
         return (L2A_DEBUG != 0) ? float3(0.0, 0.0, 0.3) : c;
     if (d >= 1.0)
@@ -163,6 +201,7 @@ technique L2Atmosphere
 {
     pass { VertexShader = PostProcessVS; PixelShader = PS_SkyGrid;    RenderTarget = L2A_GridTex; }
     pass { VertexShader = PostProcessVS; PixelShader = PS_FogCurrent; RenderTarget = L2A_FogCurTex; }
+    pass { VertexShader = PostProcessVS; PixelShader = PS_LocalFog;   RenderTarget = L2A_LocalTex; }
     pass { VertexShader = PostProcessVS; PixelShader = PS_FogEma;     RenderTarget = L2A_FogTex; }
     pass { VertexShader = PostProcessVS; PixelShader = PS_FogCopy;    RenderTarget = L2A_FogPrevTex; }
     pass { VertexShader = PostProcessVS; PixelShader = PS_Atmos; }

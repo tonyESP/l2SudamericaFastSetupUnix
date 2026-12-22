@@ -11,7 +11,8 @@ same frame, the colour from the production (or OFF) capture.
   edge        = smoothstep(L2A_FADE_START, 1, rel)                        (hides the terrain cut-off)
   f_c         = lerp(haze_c, L2A_EDGE_MAX, edge)
   lin         = lerp(lin, luma(lin), L2A_DESAT * saturate(s / 0.75));  out = lin * (1 - f) + fog * f
-HUD (d <= 1e-6) and sky (d >= 1) untouched. Fog colour = sky average weighted toward the horizon (lower rows).
+HUD (d <= 1e-6) and sky (d >= 1) untouched. Fog colour is LOCAL: gaussian mean of the sky around each 32x18 cell
+(a far object fades into its own background); global horizon-weighted sky colour where no sky is near.
 
 Tuning 2026-12-22 (offline previews, 3 scenes): density 1.6 / max 0.65 washed the Giran outskirts (native
 fog already there) in lavender; 0.8 / 0.40 / start 0.40 + fog desaturation 0.4 keeps mid-distance detail.
@@ -44,6 +45,10 @@ DEFAULTS: Dict[str, float] = {
 SIGMA: Tuple[float, float, float] = (0.75, 1.0, 1.35)
 HUD_DEPTH = 1e-6
 MIN_SKY = 0.02                  # sky fraction for full trust in the measured colour
+GRID_W, GRID_H = 32, 18         # local fog colour grid (one cell ~60x60 px at 1080p)
+LOCAL_RADIUS = 3                # neighbourhood in cells (7x7), gaussian sigma below
+LOCAL_SIGMA = 2.0
+LOCAL_MIN = 0.3                 # weighted sky coverage of the neighbourhood for full trust in the local colour
 GAMMA = 2.2
 LUMA = (0.2126, 0.7152, 0.0722)
 
@@ -110,20 +115,89 @@ def fog_colour(lin: List[List[RGBf]], sky: List[List[bool]], params: Optional[Di
     if n_sky == 0:
         return dflt
     k = min((n_sky / n) / MIN_SKY, 1.0)
-    sky_c = [acc[i] / wsum for i in range(3)]
-    lum = sum(LUMA[i] * sky_c[i] for i in range(3))
-    fd = _p(params)["L2A_FOG_DESAT"]
-    sky_c = [c + (lum - c) * fd for c in sky_c]
+    sky_c = _desat([acc[i] / wsum for i in range(3)], _p(params)["L2A_FOG_DESAT"])
     return tuple(dflt[i] + (sky_c[i] - dflt[i]) * k for i in range(3))  # type: ignore[return-value]
+
+
+def _desat(c: Sequence[float], amount: float) -> RGBf:
+    lum = sum(LUMA[i] * c[i] for i in range(3))
+    return (c[0] + (lum - c[0]) * amount, c[1] + (lum - c[1]) * amount, c[2] + (lum - c[2]) * amount)
+
+
+def local_fog_grid(lin: List[List[RGBf]], sky: List[List[bool]],
+                   params: Optional[Dict[str, float]] = None) -> List[List[RGBf]]:
+    """Per-cell fog colour: gaussian mean of the sky in a 7x7-cell neighbourhood, global colour where no sky is near.
+
+    Mirrors PS_SkyGrid + PS_LocalFog: a distant object fades into the sky around it (yellow sunset above,
+    lavender haze at the horizon), not into one screen-wide average."""
+    p = _p(params)
+    h, w = len(lin), len(lin[0])
+    glob = fog_colour(lin, sky, p)
+    cells = []
+    for cy in range(GRID_H):
+        row = []
+        y0, y1 = cy * h // GRID_H, max((cy + 1) * h // GRID_H, cy * h // GRID_H + 1)
+        for cx in range(GRID_W):
+            x0, x1 = cx * w // GRID_W, max((cx + 1) * w // GRID_W, cx * w // GRID_W + 1)
+            acc = [0.0, 0.0, 0.0]
+            n = tot = 0
+            for y in range(y0, min(y1, h)):
+                for x in range(x0, min(x1, w)):
+                    tot += 1
+                    if sky[y][x]:
+                        n += 1
+                        for i in range(3):
+                            acc[i] += lin[y][x][i]
+            row.append(((acc[0] / max(n, 1), acc[1] / max(n, 1), acc[2] / max(n, 1)), n / max(tot, 1)))
+        cells.append(row)
+    out = []
+    for cy in range(GRID_H):
+        orow = []
+        for cx in range(GRID_W):
+            acc = [0.0, 0.0, 0.0]
+            ws = gs = 0.0
+            for dy in range(-LOCAL_RADIUS, LOCAL_RADIUS + 1):
+                for dx in range(-LOCAL_RADIUS, LOCAL_RADIUS + 1):
+                    nx, ny = cx + dx, cy + dy
+                    if not (0 <= nx < GRID_W and 0 <= ny < GRID_H):
+                        continue
+                    g = math.exp(-(dx * dx + dy * dy) / (2.0 * LOCAL_SIGMA * LOCAL_SIGMA))
+                    (c, a) = cells[ny][nx]
+                    for i in range(3):
+                        acc[i] += c[i] * a * g
+                    ws += a * g
+                    gs += g
+            local = _desat([acc[i] / ws for i in range(3)], p["L2A_FOG_DESAT"]) if ws > 0 else glob
+            trust = min((ws / gs) / LOCAL_MIN, 1.0)
+            orow.append(tuple(glob[i] + (local[i] - glob[i]) * trust for i in range(3)))  # type: ignore[misc]
+        out.append(orow)
+    return out  # type: ignore[return-value]
+
+
+def sample_grid(grid: List[List[RGBf]], u: float, v: float) -> RGBf:
+    """Bilinear sample with clamp-to-edge, like a LINEAR sampler on the 32x18 texture."""
+    fx = min(max(u * GRID_W - 0.5, 0.0), GRID_W - 1.0)
+    fy = min(max(v * GRID_H - 0.5, 0.0), GRID_H - 1.0)
+    x0, y0 = int(fx), int(fy)
+    x1, y1 = min(x0 + 1, GRID_W - 1), min(y0 + 1, GRID_H - 1)
+    tx, ty = fx - x0, fy - y0
+    out = []
+    for i in range(3):
+        top = grid[y0][x0][i] * (1 - tx) + grid[y0][x1][i] * tx
+        bot = grid[y1][x0][i] * (1 - tx) + grid[y1][x1][i] * tx
+        out.append(top * (1 - ty) + bot * ty)
+    return (out[0], out[1], out[2])
 
 
 def ema_alpha(frametime_ms: float, params: Optional[Dict[str, float]] = None) -> float:
     return min(1.0 - math.exp(-(frametime_ms / 1000.0) / _p(params)["L2A_TAU"]), 1.0)
 
 
-def apply(img: Image.Image, depth: List[List[float]], fog: RGBf,
+def apply(img: Image.Image, depth: List[List[float]], fog,
           params: Optional[Dict[str, float]] = None) -> Image.Image:
+    """fog: one linear colour (RGBf) or a GRID_H x GRID_W grid from local_fog_grid (sampled bilinearly)."""
     p = _p(params)
+    is_grid = isinstance(fog, list)
     src = img.convert("RGB")
     w, h = src.size
     px = list(src.getdata())
@@ -139,13 +213,14 @@ def apply(img: Image.Image, depth: List[List[float]], fog: RGBf,
                 out.append(c)
                 continue
             _, s = _s(d, p)
+            fc = sample_grid(fog, (x + 0.5) / w, (y + 0.5) / h) if is_grid else fog
             lin = to_lin(c)
             ds = p["L2A_DESAT"] * min(s / 0.75, 1.0)
             lum = LUMA[0] * lin[0] + LUMA[1] * lin[1] + LUMA[2] * lin[2]
             res = []
             for i in range(3):
                 v = lin[i] + (lum - lin[i]) * ds
-                v = v * (1.0 - f[i]) + fog[i] * f[i]
+                v = v * (1.0 - f[i]) + fc[i] * f[i]
                 res.append(int(round(255.0 * min(max(v, 0.0), 1.0) ** inv)))
             out.append((res[0], res[1], res[2]))
     res_img = Image.new("RGB", (w, h))
@@ -177,7 +252,7 @@ def preview(capture_dir: str, base: str = "prod", params: Optional[Dict[str, flo
     lin = [[to_lin(px[y * w + x]) for x in range(w)] for y in range(h)]
     sky = [[depth[y][x] >= 1.0 for x in range(w)] for y in range(h)]
     fog = fog_colour(lin, sky, params)
-    res = apply(img, depth, fog, params)
+    res = apply(img, depth, local_fog_grid(lin, sky, params), params)
     out = out or os.path.join(capture_dir, f"atmos_preview_{base}.png")
     res.save(out)
     return out, fog

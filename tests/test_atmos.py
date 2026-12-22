@@ -124,6 +124,49 @@ class TestFogColour(unittest.TestCase):
         self.assertEqual(am.ema_alpha(1e6), 1.0)
 
 
+class TestLocalFog(unittest.TestCase):
+    """Fog colour follows the sky around each screen region (a far object fades into ITS background)."""
+
+    @staticmethod
+    def _scene(h, w, top, bottom, sky_rows):
+        lin = [[top if y < h // 2 else bottom for _ in range(w)] for y in range(h)]
+        sky = [[y < sky_rows for _ in range(w)] for y in range(h)]
+        return lin, sky
+
+    def test_uniform_sky_gives_its_colour(self):
+        c = (0.30, 0.40, 0.60)
+        lin = [[c] * 64 for _ in range(36)]
+        sky = [[True] * 64 for _ in range(36)]
+        grid = am.local_fog_grid(lin, sky, {"L2A_FOG_DESAT": 0.0})
+        for row in grid:
+            for g in row:
+                for i in range(3):
+                    self.assertAlmostEqual(g[i], c[i], places=6)
+
+    def test_follows_local_sky(self):
+        yellow, lavender = (0.80, 0.70, 0.20), (0.50, 0.50, 0.70)
+        lin, sky = self._scene(36, 64, yellow, lavender, 36)
+        grid = am.local_fog_grid(lin, sky, {"L2A_FOG_DESAT": 0.0})
+        top, bottom = grid[0][16], grid[-1][16]
+        self.assertGreater(top[0] - top[2], 0.4)         # yellow up there
+        self.assertGreater(bottom[2] - bottom[0], 0.15)  # lavender down here
+
+    def test_no_sky_nearby_uses_global(self):
+        # sky only in the top rows; bottom cells are farther than the window from any sky
+        lin, sky = self._scene(36, 64, (0.8, 0.7, 0.2), (0.1, 0.6, 0.1), 2)
+        glob = am.fog_colour(lin, sky)
+        bottom = am.local_fog_grid(lin, sky)[-1][16]
+        for i in range(3):
+            self.assertAlmostEqual(bottom[i], glob[i], places=6)
+
+    def test_bilinear_sample_is_continuous(self):
+        grid = [[(float(x), 0.0, 0.0) for x in range(am.GRID_W)] for _ in range(am.GRID_H)]
+        a = am.sample_grid(grid, 0.50, 0.5)[0]
+        b = am.sample_grid(grid, 0.50 + 1.0 / (am.GRID_W * 8), 0.5)[0]
+        self.assertAlmostEqual(b - a, 1.0 / 8, places=6)
+        self.assertEqual(am.sample_grid(grid, 0.0, 0.0)[0], 0.0)          # clamp to edge
+
+
 class TestApply(unittest.TestCase):
     def test_hud_sky_pixels_bit_exact(self):
         img = Image.new("RGB", (3, 1))
@@ -180,8 +223,16 @@ class TestShaderAgreesWithModel(unittest.TestCase):
         self.assertEqual(am.LUMA, (0.2126, 0.7152, 0.0722))
 
     def test_persistent_ema_ping_pong(self):
-        self.assertRegex(self.src, r"texture\s+L2A_FogTex\s*\{[^}]*Width\s*=\s*1;[^}]*RGBA16F")
-        self.assertRegex(self.src, r"texture\s+L2A_FogPrevTex\s*\{[^}]*Width\s*=\s*1;[^}]*RGBA16F")
+        # per-cell EMA of the local fog colour (32x18), read back with bilinear filtering in the composite
+        for tex in ("L2A_FogTex", "L2A_FogPrevTex", "L2A_LocalTex", "L2A_GridTex"):
+            self.assertRegex(self.src, r"texture\s+%s\s*\{\s*Width\s*=\s*32;\s*Height\s*=\s*18;[^}]*RGBA16F" % tex)
+        self.assertRegex(self.src, r"texture\s+L2A_FogCurTex\s*\{\s*Width\s*=\s*1;")
+
+    def test_local_window_matches_model(self):
+        self.assertIn("#define L2A_LOCAL_RADIUS %d" % am.LOCAL_RADIUS, self.src)
+        self.assertIn("#define L2A_LOCAL_SIGMA %.1f" % am.LOCAL_SIGMA, self.src)
+        self.assertIn("#define L2A_LOCAL_MIN %.1f" % am.LOCAL_MIN, self.src)
+        self.assertEqual((am.GRID_W, am.GRID_H), (32, 18))
         self.assertEqual(len(re.findall(r"technique\s+\w+", self.src)), 1)
 
 
