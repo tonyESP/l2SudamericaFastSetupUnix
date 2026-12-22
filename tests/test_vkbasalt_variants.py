@@ -14,7 +14,7 @@ Invariants locked here:
   * Selecting a variant also re-enables effects; toggleKey (Right) still switches all effects off/on.
   * Alternative chains own their images/memory/command buffers and LogicalSwapchain::destroy frees them.
   * The A/B config is the production config plus effects2/effects3 and variant keys, nothing else:
-    variant 1 (Up) == production chain, 2 (Down) == dls -> l2ws, 3 (Left) == no sharpening.
+    variant 1 (Up) == production chain, 2 (Down) == dls -> l2ws, 3 (Left) == depth probe l2dp alone.
   * setup_vkbasalt.sh applies both patches and rebuilds the 32-bit layer the daily profile loads.
 """
 
@@ -36,7 +36,7 @@ SETUP_VKB = os.path.join(PROJECT_ROOT, "scripts", "setup_vkbasalt.sh")
 L2_CTL = os.path.join(PROJECT_ROOT, "scripts", "l2_ctl.sh")
 
 PATCHED_FILES = ("src/basalt.cpp", "src/logical_swapchain.hpp", "src/logical_swapchain.cpp")
-AB_ONLY_KEYS = ("effects2", "effects3", "variantKey1", "variantKey2", "variantKey3", "l2ws", "toggleKey")
+AB_ONLY_KEYS = ("effects2", "effects3", "variantKey1", "variantKey2", "variantKey3", "l2ws", "l2dp", "toggleKey")
 AB_ONLY_PREFIXES = ("L2WS_",)
 
 
@@ -134,7 +134,8 @@ class TestAbConfig(unittest.TestCase):
         self.assertIn("dls", prod_chain)
         self.assertEqual(self.ab["effects"].split(":"), prod_chain)
         self.assertEqual(self.ab["effects2"].split(":"), ["l2ws" if e == "dls" else e for e in prod_chain])
-        self.assertEqual(self.ab["effects3"].split(":"), [e for e in prod_chain if e != "dls"])
+        # Left = depth probe alone: its output must reach the capture byte-exact (no LUT/deband after it)
+        self.assertEqual(self.ab["effects3"].split(":"), ["l2dp"])
 
     def test_variant_keys_are_arrows_and_toggle_unchanged(self):
         # first key = what the player presses; second = spare key L2 ignores, used by scripts/ab_capture.py

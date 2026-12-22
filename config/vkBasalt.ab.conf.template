@@ -2,7 +2,8 @@
 # (tools/patches/vkbasalt-ab-variants.patch). Same frame, same light, same camera: no relaunch between A and B.
 #   Up    = variant 1: production (dls)
 #   Down  = variant 2: l2ws (depth-aware world sharpening, config/l2fx/l2_world_sharpen.fx)
-#   Left  = variant 3: no sharpening (reference to judge both)
+#   Left  = variant 3: depth probe l2dp ALONE (raw depth encoded in the frame, decoded by scripts/depth_probe.py;
+#           measurement only, the image looks like noise)
 #   Right = all effects off/on (raw DXVK frame)
 # Everything else must stay identical to production (tests/test_vkbasalt_variants.py).
 # Run: L2_VKBASALT_CONF=tools/vkbasalt/vkBasalt.ab.conf ./scripts/l2_ctl.sh run l2suda-optimizado
@@ -14,7 +15,7 @@
 # Phase C2 chain: MXAO (ambient occlusion, needs depth) -> SMAA -> deband -> colour LUT -> DLS sharpen
 effects = mxao:smaa:deband:lut:dls
 effects2 = mxao:smaa:deband:lut:l2ws
-effects3 = mxao:smaa:deband:lut
+effects3 = l2dp
 variantKey1 = Up:XF86Launch5
 variantKey2 = Down:XF86Launch6
 variantKey3 = Left:XF86Launch7
@@ -30,6 +31,8 @@ L2WS_NEAR_DEPTH = 0.02
 L2WS_FAR_DEPTH = 0.25
 L2WS_DENOISE = 0.20
 L2WS_DEBUG = 0
+
+l2dp = "/mnt/disk4u/L2/config/l2fx/l2_depth_probe.fx"
 
 # qUINT MXAO (downloaded at a pinned commit by setup_vkbasalt.sh; built with the L2 HUD mask by
 # scripts/build_l2fx.py). A2c approved in-game 2026-12-21: ~2x the local darkening of A2b
