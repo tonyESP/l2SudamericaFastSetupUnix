@@ -211,17 +211,19 @@ class TestRelayPort(Base):
 
 class TestSignals(Base):
     def test_term_during_launch_phase_does_not_launch(self):
-        # A relay slow to start listening holds the launcher inside its launch phase (waiting for the port file).
-        scripts = os.path.join(self.t.root, "scripts")
-        os.rename(os.path.join(scripts, "l2_auth_proxy.py"), os.path.join(scripts, "l2_auth_proxy_real.py"))
-        with open(os.path.join(scripts, "l2_auth_proxy.py"), "w") as f:
-            f.write("import os, runpy, time\ntime.sleep(2)\n"
-                    "runpy.run_path(os.path.join(os.path.dirname(__file__), 'l2_auth_proxy_real.py'),"
-                    " run_name='__main__')\n")
+        # A relay that never reports its port holds the launcher inside its launch phase (waiting for the port file).
+        # The wait used to run in $(...): bash deferred the trap until it timed out (10 s), and the exit then skipped
+        # removing the port file.
+        with open(os.path.join(self.t.root, "scripts", "l2_auth_proxy.py"), "w") as f:
+            f.write("import time\ntime.sleep(60)\n")
         proc = self.start_run()
         self.assertTrue(self.wait_for(lambda: self.slot_files() != [], 20), "launcher never claimed a slot")
+        self.assertTrue(self.wait_for(lambda: self.t.tree_processes("l2_auth_proxy.py") != [], 20), "relay not started")
+        start = time.monotonic()
         proc.send_signal(signal.SIGTERM)
         out = self.finish(proc)
+        self.assertLess(time.monotonic() - start, 3, "the signal waited for the port-file timeout")
+        self.assertFalse([n for n in os.listdir(self.t.dualbox) if n.endswith(".port")], "port file left behind")
         self.assertEqual(proc.returncode, 143, out)
         self.assertEqual(self.t.wine_env(), {}, "the game must not start after a SIGTERM:\n" + out)
         self.assertEqual(self.slot_files(), [])

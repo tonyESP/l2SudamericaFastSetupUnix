@@ -40,7 +40,9 @@ import urllib.error
 from urllib.parse import quote
 import urllib.request
 
-from listen_port import bind_listener, write_port_file
+# also when imported as a module from elsewhere (scripts/ is not on sys.path then)
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from listen_port import bind_listener, write_port_file  # noqa: E402
 
 _MAX_LINE_BYTES = 8192
 _MAX_MSG_PAYLOAD_BYTES = 65536

@@ -10,6 +10,7 @@ forwarding raw packets transparently to the remote AuthServer.
 """
 
 import argparse
+import os
 import errno
 import ipaddress
 import selectors
@@ -21,7 +22,9 @@ import time
 from types import FrameType
 from typing import Callable, Optional
 
-from listen_port import bind_listener, write_port_file
+# also when imported as a module from elsewhere (scripts/ is not on sys.path then)
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from listen_port import bind_listener, write_port_file  # noqa: E402
 
 _TCP_THIN_LINEAR_TIMEOUTS = 16
 _TCP_THIN_DUPACK = 17

@@ -6,7 +6,7 @@ the game. Two seams keep a test away from a real session on the same machine:
 
 - L2_DUALBOX_DIR points inside the tree, so slot files and launch.lock are the tree's own;
 - tools/bin (first in PATH, see env.sh) has a pgrep that only reports processes whose command line contains the
-  tree's path, so a game the user is playing is invisible to the scripts under test.
+  tree's path, so a game the user is playing is invisible to the scripts under test, and a pass-through gamemoderun.
 """
 import os
 import shutil
@@ -101,6 +101,8 @@ class LauncherTree:
         _write_exe(os.path.join(bin_dir, "wine"), FAKE_WINE)
         _write_exe(os.path.join(bin_dir, "wineserver"), FAKE_WINESERVER)
         _write_exe(os.path.join(self.root, "tools", "bin", "pgrep"), FAKE_PGREP)
+        # the real one talks to gamemoded over D-Bus: without D-Bus it hangs ~25 s, on a desktop it wakes the daemon
+        _write_exe(os.path.join(self.root, "tools", "bin", "gamemoderun"), '#!/bin/bash\nexec "$@"\n')
         self.dualbox = os.path.join(self.root, "dualbox")
 
     def add_runner(self, name):

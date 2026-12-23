@@ -98,5 +98,14 @@ class TestMsnBridgePorts(unittest.TestCase):
         self.assertLess(srv.dispatch_port, port + 16)
 
 
+class TestImportAsModule(unittest.TestCase):
+    def test_relays_import_from_the_repo_root(self):
+        # `from listen_port import ...` relied on scripts/ being sys.path[0], true only when run as a script
+        res = subprocess.run([sys.executable, "-I", "-c",
+                              "import sys; sys.path.insert(0, %r); import scripts.l2_auth_proxy, scripts.l2_msn_bridge"
+                              % ROOT], capture_output=True, text=True, cwd=tempfile.gettempdir(), timeout=30)
+        self.assertEqual(res.returncode, 0, res.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()

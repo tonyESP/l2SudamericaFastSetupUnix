@@ -37,15 +37,16 @@ prefix_wineserver() {
     printf '%s\n' "${wine_bin%/*}/wineserver"
 }
 
-# wait_port_file FILE PID SECONDS: prints the ports a relay wrote to FILE once listening (listen_port.py) and
-# removes FILE. Fails with 1 if PID exits first, 2 if SECONDS pass without the file.
+# wait_port_file FILE PID SECONDS: sets WAIT_PORTS to the ports a relay wrote to FILE once listening
+# (listen_port.py) and removes FILE. Fails with 1 if PID exits first, 2 if SECONDS pass without the file.
+# Runs in the caller's shell, never in $(...): bash defers a trapped signal until a command substitution ends.
 wait_port_file() {
-    local file="$1" pid="$2" ticks=$(( $3 * 20 )) ports
+    local file="$1" pid="$2" ticks=$(( $3 * 20 ))
+    WAIT_PORTS=""
     while (( ticks > 0 )); do
         if [[ -s "${file}" ]]; then
-            ports=$(<"${file}")
+            WAIT_PORTS=$(<"${file}")
             rm -f "${file}"
-            printf '%s\n' "${ports}"
             return 0
         fi
         kill -0 "${pid}" 2>/dev/null || return 1
@@ -546,6 +547,7 @@ cmd_run() {
             fi
         done
         dualbox_release_slot "${_L2_SLOT_PID_FILE:-}"
+        rm -f "${_L2_DUALBOX_DIR}"/*."$$".port  # a relay still starting when the launcher was stopped
         # The auth relay belongs to the Wine prefix: stopped only when no other launcher of the prefix is left.
         if [[ -n "${_L2_RELAY_PREFIX:-}" ]]; then
             if [[ "${_L2_IN_LAUNCH_LOCK:-0}" == "1" ]]; then
@@ -646,7 +648,8 @@ cmd_run() {
                     --target-host "${proxy_host}" \
                     --target-port "${proxy_port}" 9>&- &
                 _L2_AUTH_PROXY_PID=$!
-                listen_port=$(wait_port_file "${_port_file}" "${_L2_AUTH_PROXY_PID}" 10) || _wrc=$?
+                wait_port_file "${_port_file}" "${_L2_AUTH_PROXY_PID}" 10 || _wrc=$?
+                listen_port="${WAIT_PORTS}"
                 if (( _wrc == 1 )); then
                     log_error "l2_auth_proxy.py terminó sin escuchar (puerto ${L2_AUTH_PROXY_PORT:-21060}+ ocupado o error)."
                     exit 1
@@ -730,7 +733,8 @@ cmd_run() {
                 --project-root "${L2_PROJECT_ROOT}" \
                 --log-file "${msn_log}" 9>&- &
             _L2_MSN_BRIDGE_PID=$!
-            msn_ports=$(wait_port_file "${msn_port_file}" "${_L2_MSN_BRIDGE_PID}" 10) || _mrc=$?
+            wait_port_file "${msn_port_file}" "${_L2_MSN_BRIDGE_PID}" 10 || _mrc=$?
+            msn_ports="${WAIT_PORTS}"
             if (( _mrc != 0 )); then
                 rm -f "${msn_port_file}"
                 log_error "l2_msn_bridge.py no escucha (puertos ${L2_MSN_PORT:-18630}/${L2_MSN_PASSPORT_PORT:-18643}+ ocupados o error). --msn abortado."
