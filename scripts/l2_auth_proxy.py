@@ -21,6 +21,8 @@ import time
 from types import FrameType
 from typing import Callable, Optional
 
+from listen_port import bind_listener, write_port_file
+
 _TCP_THIN_LINEAR_TIMEOUTS = 16
 _TCP_THIN_DUPACK = 17
 _DSCP_EF_TOS = 0xB8
@@ -194,8 +196,14 @@ def run_proxy(
     max_connections: int = _DEFAULT_MAX_CONNECTIONS,
     idle_timeout: float = _DEFAULT_IDLE_TIMEOUT,
     stop_event: Optional[threading.Event] = None,
+    port_tries: int = 1,
+    port_file: Optional[str] = None,
 ) -> None:
-    """Bind the local TCP listener and relay connections with strict resource limits."""
+    """Bind the local TCP listener and relay connections with strict resource limits.
+
+    The first free port of ``listen_port .. listen_port+port_tries-1`` is used; once it listens, its number is
+    written to ``port_file`` (the launcher waits for that file instead of probing with ``ss``).
+    """
     _validate_port(listen_port, "listen_port")
     _validate_port(target_port, "target_port")
     if connect_timeout <= 0:
@@ -213,11 +221,10 @@ def run_proxy(
     except ValueError:
         pass
 
-    server_sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    server_sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-    server_sock.bind((listen_host, listen_port))
-    server_sock.listen(min(64, max_connections))
+    server_sock = bind_listener(listen_host, listen_port, tries=port_tries, backlog=min(64, max_connections))
     server_sock.settimeout(0.5)
+    if port_file:
+        write_port_file(port_file, server_sock.getsockname()[1])
 
     local_stop = stop_event if stop_event is not None else threading.Event()
     if threading.current_thread() is threading.main_thread():
@@ -251,6 +258,9 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser.add_argument("--target-port", type=int, default=2106)
     parser.add_argument("--connect-timeout", type=float, default=10.0)
     parser.add_argument("--max-connections", type=int, default=_DEFAULT_MAX_CONNECTIONS)
+    parser.add_argument("--port-tries", type=int, default=1,
+                        help="ports tried from --listen-port on when one is in use (default 1: fixed port)")
+    parser.add_argument("--port-file", default=None, help="write the port actually used here once listening")
     args = parser.parse_args(argv)
 
     try:
@@ -261,10 +271,16 @@ def main(argv: Optional[list[str]] = None) -> int:
             target_port=args.target_port,
             connect_timeout=args.connect_timeout,
             max_connections=args.max_connections,
+            port_tries=args.port_tries,
+            port_file=args.port_file,
         )
     except ValueError as exc:
         print(f"[l2_auth_proxy] ERROR: {exc}", file=sys.stderr)
         return 2
+    except OSError as exc:
+        print(f"[l2_auth_proxy] ERROR: cannot listen from {args.listen_host}:{args.listen_port}: {exc}",
+              file=sys.stderr)
+        return 1
     return 0
 
 

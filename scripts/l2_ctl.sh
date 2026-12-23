@@ -37,6 +37,24 @@ prefix_wineserver() {
     printf '%s\n' "${wine_bin%/*}/wineserver"
 }
 
+# wait_port_file FILE PID SECONDS: prints the ports a relay wrote to FILE once listening (listen_port.py) and
+# removes FILE. Fails with 1 if PID exits first, 2 if SECONDS pass without the file.
+wait_port_file() {
+    local file="$1" pid="$2" ticks=$(( $3 * 20 )) ports
+    while (( ticks > 0 )); do
+        if [[ -s "${file}" ]]; then
+            ports=$(<"${file}")
+            rm -f "${file}"
+            printf '%s\n' "${ports}"
+            return 0
+        fi
+        kill -0 "${pid}" 2>/dev/null || return 1
+        sleep 0.05
+        ticks=$((ticks - 1))
+    done
+    return 2
+}
+
 cmd_list() {
     echo -e "${C_CYAN}=== SERVIDORES CONFIGURADOS EN EL BANCO DE PRUEBAS ===${C_RESET}\n"
     python3 -c '
@@ -615,37 +633,29 @@ cmd_run() {
             if listen_port=$(dualbox_relay_port "${_dualbox_dir}" "${_prefix_name}"); then
                 log_info "Auth relay compartido con la otra instancia del prefijo ${_prefix_name} (puerto ${listen_port})."
             else
-                listen_port="${L2_AUTH_PROXY_PORT:-21060}"
-                if [[ -z "${L2_AUTH_PROXY_PORT:-}" ]] && command -v ss >/dev/null 2>&1; then
-                    while ss -tln 2>/dev/null | grep -qE ":${listen_port}[[:space:]]"; do
-                        listen_port=$((listen_port + 1))
-                    done
-                fi
+                # The relay binds its own port (from 21060 on, or exactly L2_AUTH_PROXY_PORT) and reports it once
+                # listening: choosing it here first raced anything taking the port in between.
+                local _port_file="${_dualbox_dir}/relay_${_prefix_name}.$$.port" _port_tries=64 _wrc=0
+                [[ -n "${L2_AUTH_PROXY_PORT:-}" ]] && _port_tries=1
+                rm -f "${_port_file}"
                 # 9>&-: a helper must not inherit launch.lock, or the lock stays taken for as long as it lives
                 python3 "${SCRIPT_DIR}/l2_auth_proxy.py" \
-                    --listen-port "${listen_port}" \
+                    --listen-port "${L2_AUTH_PROXY_PORT:-21060}" \
+                    --port-tries "${_port_tries}" \
+                    --port-file "${_port_file}" \
                     --target-host "${proxy_host}" \
                     --target-port "${proxy_port}" 9>&- &
                 _L2_AUTH_PROXY_PID=$!
-                dualbox_relay_claim "${_dualbox_dir}" "${_prefix_name}" "${_L2_AUTH_PROXY_PID}" "${listen_port}"
-                if command -v ss >/dev/null 2>&1; then
-                    local _w=0
-                    while (( _w < 40 )); do
-                        if ! kill -0 "${_L2_AUTH_PROXY_PID}" 2>/dev/null; then
-                            log_error "l2_auth_proxy.py terminó prematuramente (puerto ${listen_port} ocupado o error de red)."
-                            exit 1
-                        fi
-                        if ss -tln 2>/dev/null | grep -qE ":${listen_port}[[:space:]]"; then
-                            break
-                        fi
-                        sleep 0.05
-                        _w=$((_w + 1))
-                    done
-                    if ! kill -0 "${_L2_AUTH_PROXY_PID}" 2>/dev/null; then
-                        log_error "l2_auth_proxy.py no pudo iniciar en 127.0.0.1:${listen_port}."
-                        exit 1
-                    fi
+                listen_port=$(wait_port_file "${_port_file}" "${_L2_AUTH_PROXY_PID}" 10) || _wrc=$?
+                if (( _wrc == 1 )); then
+                    log_error "l2_auth_proxy.py terminó sin escuchar (puerto ${L2_AUTH_PROXY_PORT:-21060}+ ocupado o error)."
+                    exit 1
+                elif (( _wrc != 0 )); then
+                    rm -f "${_port_file}"
+                    log_error "l2_auth_proxy.py no escucha tras 10 s; se aborta (el cliente no podría entrar)."
+                    exit 1
                 fi
+                dualbox_relay_claim "${_dualbox_dir}" "${_prefix_name}" "${_L2_AUTH_PROXY_PID}" "${listen_port}"
             fi
             export L2_AUTH_PROXY_PORT="${listen_port}"
             export L2_AUTH_TARGET_PORT="${proxy_port}"
@@ -670,18 +680,6 @@ cmd_run() {
             export L2_MSN_BRIDGE=0
         fi
         if [[ "${use_msn}" == "1" ]]; then
-            local msn_port="${L2_MSN_PORT:-18630}"
-            if [[ -z "${L2_MSN_PORT:-}" ]] && command -v ss >/dev/null 2>&1; then
-                while ss -tln 2>/dev/null | grep -qE ":${msn_port}[[:space:]]"; do
-                    msn_port=$((msn_port + 1))
-                done
-            fi
-            local msn_passport_port="${L2_MSN_PASSPORT_PORT:-18643}"
-            if [[ -z "${L2_MSN_PASSPORT_PORT:-}" ]] && command -v ss >/dev/null 2>&1; then
-                while [[ "${msn_passport_port}" == "${msn_port}" ]] || ss -tln 2>/dev/null | grep -qE ":${msn_passport_port}[[:space:]]"; do
-                    msn_passport_port=$((msn_passport_port + 1))
-                done
-            fi
             local msn_shim_so="${L2_PROJECT_ROOT}/tools/shims/l2_auth_redir.so"
             local msn_shim_32="${L2_PROJECT_ROOT}/tools/shims/lib/i386-linux-gnu/l2_auth_redir.so"
             local msn_shim_64="${L2_PROJECT_ROOT}/tools/shims/lib/x86_64-linux-gnu/l2_auth_redir.so"
@@ -704,6 +702,41 @@ cmd_run() {
                     exit 1
                 fi
             done
+            local msn_ca_info msn_ca_cert msn_ca_key msn_ca_reg msn_ca_sha1
+            if ! msn_ca_info=$(env -u LD_PRELOAD python3 "${SCRIPT_DIR}/l2_msn_bridge.py" --prepare-ca-dir "${prefix_path}/l2_msn_ca"); then
+                log_error "No se pudo generar la CA local MSNP8 (¿falta openssl?). --msn abortado."
+                exit 1
+            fi
+            {
+                read -r msn_ca_cert
+                read -r msn_ca_key
+                read -r msn_ca_reg
+                read -r msn_ca_sha1
+            } <<< "${msn_ca_info}"
+            local msn_log="${L2_LOGS_DIR}/msn_bridge_${s_id}.log"
+            # The bridge binds its own ports (from 18630 / 18643 on, or exactly L2_MSN_PORT / L2_MSN_PASSPORT_PORT)
+            # and reports them once listening; they are exported below, before any Wine command.
+            local msn_port_file="${_dualbox_dir}/msn_${s_id}.$$.port" msn_port_tries=64 msn_ports msn_port msn_passport_port _mrc=0
+            [[ -n "${L2_MSN_PORT:-}" || -n "${L2_MSN_PASSPORT_PORT:-}" ]] && msn_port_tries=1
+            rm -f "${msn_port_file}"
+            env -u LD_PRELOAD python3 "${SCRIPT_DIR}/l2_msn_bridge.py" \
+                --listen-host 127.0.0.1 \
+                --listen-port "${L2_MSN_PORT:-18630}" \
+                --passport-port "${L2_MSN_PASSPORT_PORT:-18643}" \
+                --port-tries "${msn_port_tries}" \
+                --port-file "${msn_port_file}" \
+                --tls-cert "${msn_ca_cert}" \
+                --tls-key "${msn_ca_key}" \
+                --project-root "${L2_PROJECT_ROOT}" \
+                --log-file "${msn_log}" 9>&- &
+            _L2_MSN_BRIDGE_PID=$!
+            msn_ports=$(wait_port_file "${msn_port_file}" "${_L2_MSN_BRIDGE_PID}" 10) || _mrc=$?
+            if (( _mrc != 0 )); then
+                rm -f "${msn_port_file}"
+                log_error "l2_msn_bridge.py no escucha (puertos ${L2_MSN_PORT:-18630}/${L2_MSN_PASSPORT_PORT:-18643}+ ocupados o error). --msn abortado."
+                exit 1
+            fi
+            read -r msn_port msn_passport_port <<< "${msn_ports}"
             # Export MSN env + LD_PRELOAD BEFORE any Wine command (including `reg import`),
             # because Wine 11.22's wineserver itself executes connect() for async Winsock sockets.
             export L2_MSN_BRIDGE=1
@@ -724,17 +757,6 @@ cmd_run() {
                 # server is silently lost (MSN then hangs on "Signing in...").
                 WINEPREFIX="${prefix_path}" "${msn_ws}" -w >/dev/null 2>&1 || true
             fi
-            local msn_ca_info msn_ca_cert msn_ca_key msn_ca_reg msn_ca_sha1
-            if ! msn_ca_info=$(env -u LD_PRELOAD python3 "${SCRIPT_DIR}/l2_msn_bridge.py" --prepare-ca-dir "${prefix_path}/l2_msn_ca"); then
-                log_error "No se pudo generar la CA local MSNP8 (¿falta openssl?). --msn abortado."
-                exit 1
-            fi
-            {
-                read -r msn_ca_cert
-                read -r msn_ca_key
-                read -r msn_ca_reg
-                read -r msn_ca_sha1
-            } <<< "${msn_ca_info}"
             if ! grep -qi "${msn_ca_sha1}" "${prefix_path}/system.reg" 2>/dev/null; then
                 log_info "Registrando CA local MSNP8 Passport solo en prefijo aislado (${prefix_path})..."
                 WINEPREFIX="${prefix_path}" WINEDEBUG=-all "${runner_bin}" reg import "${msn_ca_reg}" >/dev/null 2>&1 || true
@@ -745,35 +767,6 @@ cmd_run() {
                     if ! WINEPREFIX="${prefix_path}" WINEDEBUG=-all "${runner_bin}" reg query "${msn_ca_key_path}" >/dev/null 2>&1; then
                         log_error "CA MSNP8 ausente en ${prefix_path}: MSN se quedara en 'Signing in'. Importa a mano: WINEPREFIX=${prefix_path} wine reg import ${msn_ca_reg}"
                     fi
-                fi
-            fi
-            local msn_log="${L2_LOGS_DIR}/msn_bridge_${s_id}.log"
-            env -u LD_PRELOAD python3 "${SCRIPT_DIR}/l2_msn_bridge.py" \
-                --listen-host 127.0.0.1 \
-                --listen-port "${msn_port}" \
-                --passport-port "${msn_passport_port}" \
-                --tls-cert "${msn_ca_cert}" \
-                --tls-key "${msn_ca_key}" \
-                --project-root "${L2_PROJECT_ROOT}" \
-                --log-file "${msn_log}" 9>&- &
-            _L2_MSN_BRIDGE_PID=$!
-            if command -v ss >/dev/null 2>&1; then
-                local _mw=0
-                while (( _mw < 40 )); do
-                    if ! kill -0 "${_L2_MSN_BRIDGE_PID}" 2>/dev/null; then
-                        log_error "l2_msn_bridge.py terminó prematuramente (puertos ${msn_port}/${msn_passport_port} ocupados o error)."
-                        exit 1
-                    fi
-                    if ss -tln 2>/dev/null | grep -qE ":${msn_port}[[:space:]]" && \
-                       ss -tln 2>/dev/null | grep -qE ":${msn_passport_port}[[:space:]]"; then
-                        break
-                    fi
-                    sleep 0.05
-                    _mw=$((_mw + 1))
-                done
-                if ! kill -0 "${_L2_MSN_BRIDGE_PID}" 2>/dev/null; then
-                    log_error "l2_msn_bridge.py no pudo iniciar en 127.0.0.1:${msn_port} (Passport TLS :${msn_passport_port})."
-                    exit 1
                 fi
             fi
             log_info "MSNP8 Bridge activo en 127.0.0.1:${msn_port} + Passport TLS 127.0.0.1:${msn_passport_port} (opt-in --msn, log: logs/msn_bridge_${s_id}.log)"

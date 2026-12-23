@@ -186,13 +186,38 @@ class TestSharedRelay(Base):
         self.assertFalse([n for n in os.listdir(self.t.dualbox) if n.startswith("relay_")])
 
 
-class TestSignals(Base):
-    def test_term_during_launch_phase_does_not_launch(self):
-        # A slow `ss` (port probing for the auth relay) holds the launcher inside its launch phase.
+class TestRelayPort(Base):
+    def test_relay_port_taken_after_the_check_does_not_abort_the_launch(self):
+        # the port was chosen with `ss -tln` and the relay started on it: a port taken in between (here `ss` does not
+        # see it at all) killed the relay with EADDRINUSE and aborted the launch
+        import socket
         ss = os.path.join(self.t.root, "tools", "bin", "ss")
         with open(ss, "w") as f:
-            f.write('#!/bin/bash\nsleep 2\nexit 1\n')
+            f.write("#!/bin/bash\nexit 0\n")
         os.chmod(ss, 0o755)
+        busy = socket.socket()
+        self.addCleanup(busy.close)
+        try:
+            busy.bind(("127.0.0.1", 21060))
+            busy.listen(1)
+        except OSError:
+            pass  # already in use: just as good
+        res = self.t.run()
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        port = int(self.t.wine_env()["L2_AUTH_PROXY_PORT"])
+        self.assertNotEqual(port, 21060)
+        self.assertFalse([n for n in os.listdir(self.t.dualbox) if n.endswith(".port")], "port file left behind")
+
+
+class TestSignals(Base):
+    def test_term_during_launch_phase_does_not_launch(self):
+        # A relay slow to start listening holds the launcher inside its launch phase (waiting for the port file).
+        scripts = os.path.join(self.t.root, "scripts")
+        os.rename(os.path.join(scripts, "l2_auth_proxy.py"), os.path.join(scripts, "l2_auth_proxy_real.py"))
+        with open(os.path.join(scripts, "l2_auth_proxy.py"), "w") as f:
+            f.write("import os, runpy, time\ntime.sleep(2)\n"
+                    "runpy.run_path(os.path.join(os.path.dirname(__file__), 'l2_auth_proxy_real.py'),"
+                    " run_name='__main__')\n")
         proc = self.start_run()
         self.assertTrue(self.wait_for(lambda: self.slot_files() != [], 20), "launcher never claimed a slot")
         proc.send_signal(signal.SIGTERM)
@@ -200,8 +225,8 @@ class TestSignals(Base):
         self.assertEqual(proc.returncode, 143, out)
         self.assertEqual(self.t.wine_env(), {}, "the game must not start after a SIGTERM:\n" + out)
         self.assertEqual(self.slot_files(), [])
-        left = self.helpers_left()
-        self.assertEqual(left, [], [open(f"/proc/{p}/cmdline").read() for p in left])
+        # the relay ends on its SIGTERM handler within one accept timeout (0.5 s)
+        self.assertTrue(self.wait_for(lambda: self.helpers_left() == [], 5), self.helpers_left())
 
 
 class TestStop(Base):

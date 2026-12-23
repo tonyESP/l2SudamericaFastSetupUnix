@@ -40,6 +40,8 @@ import urllib.error
 from urllib.parse import quote
 import urllib.request
 
+from listen_port import bind_listener, write_port_file
+
 _MAX_LINE_BYTES = 8192
 _MAX_MSG_PAYLOAD_BYTES = 65536
 # MsnTree renders ~28-30 ASCII chars of friendly_name before clipping (218 px).
@@ -1036,6 +1038,7 @@ class MsnBridgeServer:
         poll_interval: float = 0.25,
         dashboard_interval: float = 5.0,
         toast_min_interval: float = 4.0,
+        port_tries: int = 1,
     ) -> None:
         if max_connections < 1:
             raise ValueError("max_connections must be >= 1")
@@ -1044,6 +1047,7 @@ class MsnBridgeServer:
         self._req_ns_port = ns_port
         self._req_sb_port = sb_port
         self._req_passport_port = passport_port
+        self._port_tries = port_tries  # dispatch and passport move past ports in use (they are reported, not fixed)
         self._tls_cert = tls_cert
         self._tls_key = tls_key
         self._require_twn = (
@@ -1079,18 +1083,15 @@ class MsnBridgeServer:
         self.sb_port: int = 0
         self.passport_port: int = 0
 
-    def _bind_listener(self, port: int) -> socket.socket:
-        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        sock.bind((self._listen_host, port))
-        sock.listen(32)
+    def _bind_listener(self, port: int, tries: int = 1, exclude: tuple[int, ...] = ()) -> socket.socket:
+        sock = bind_listener(self._listen_host, port, tries=tries, exclude=exclude)
         sock.settimeout(0.25)
         return sock
 
     def start(self) -> None:
         """Bind DS/NS/SB listeners and start background accept threads."""
         self._stop_event.clear()
-        self._ds_sock = self._bind_listener(self._req_dispatch_port)
+        self._ds_sock = self._bind_listener(self._req_dispatch_port, self._port_tries)
         self._ns_sock = self._bind_listener(self._req_ns_port)
         self._sb_sock = self._bind_listener(self._req_sb_port)
 
@@ -1107,7 +1108,8 @@ class MsnBridgeServer:
         if self._tls_cert and self._tls_key:
             self._ssl_ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
             self._ssl_ctx.load_cert_chain(self._tls_cert, self._tls_key)
-            self._pp_sock = self._bind_listener(self._req_passport_port or 0)
+            self._pp_sock = self._bind_listener(self._req_passport_port or 0, self._port_tries,
+                                                exclude=(self.dispatch_port,))
             self.passport_port = int(self._pp_sock.getsockname()[1])
             planes.append(("PP", self._pp_sock, self._handle_passport_https))
 
@@ -1616,6 +1618,10 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser.add_argument("--tls-cert", default=None)
     parser.add_argument("--tls-key", default=None)
     parser.add_argument("--require-twn", action="store_true")
+    parser.add_argument("--port-tries", type=int, default=1,
+                        help="ports tried from --listen-port / --passport-port on when one is in use")
+    parser.add_argument("--port-file", default=None,
+                        help="write 'DISPATCH PASSPORT' here once listening (PASSPORT 0 without TLS)")
     args = parser.parse_args(argv)
 
     if args.prepare_ca_dir:
@@ -1641,6 +1647,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         require_twn=True if args.require_twn else None,
         plugins=plugins,
         log_file=args.log_file,
+        port_tries=args.port_tries,
     )
     stop_event = threading.Event()
 
@@ -1658,7 +1665,14 @@ def main(argv: Optional[list[str]] = None) -> int:
 
         signal.signal(signal.SIGUSR1, _on_probe)
 
-    server.start()
+    try:
+        server.start()
+    except OSError as exc:
+        print(f"[l2_msn_bridge] ERROR: cannot listen from {args.listen_host}:{args.listen_port}: {exc}",
+              file=sys.stderr)
+        return 1
+    if args.port_file:
+        write_port_file(args.port_file, server.dispatch_port, server.passport_port)
     pp_info = f" PP={server.passport_port}" if server.passport_port else ""
     print(
         f"[l2_msn_bridge] Listening DS={args.listen_host}:{server.dispatch_port} "
