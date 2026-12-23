@@ -10,6 +10,7 @@ Found in the review of 2026-12-23:
 - two launchers of one client in different modes could swap Option.ini under each other.
 """
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -92,7 +93,7 @@ class TestDualBoxSlots(Base):
         self.slot(1, f"{holder.pid} {self.t.profile} diario\n")
         res = self.t.run()
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
-        self.assertNotIn("2.ª instancia silenciada", res.stdout)
+        self.assertNotIn("instancia adicional silenciada", res.stdout)
         self.assertNotIn("winepulse.drv=d", self.t.wine_env().get("WINEDLLOVERRIDES", ""))
 
     def test_second_launcher_of_another_mode_is_refused(self):
@@ -113,6 +114,49 @@ class TestDualBoxSlots(Base):
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
         self.assertIn("winepulse.drv=d", self.t.wine_env()["WINEDLLOVERRIDES"])
         self.assertEqual(self.slot_files(), ["slot_1.pid"], "the other launcher's slot is left alone")
+
+    def fake_lscpu(self):
+        # 2 cores with SMT: CPUs 0,1 are the first thread of each core, 2,3 the second
+        path = os.path.join(self.t.root, "tools", "bin", "lscpu")
+        with open(path, "w") as f:
+            f.write('#!/bin/bash\nprintf "# CPU,Core\\n0,0\\n1,1\\n2,0\\n3,1\\n"\n')
+        os.chmod(path, 0o755)
+
+    def logged_slot(self):
+        with open(os.path.join(self.t.root, "logs", f"last_run_{self.t.profile}.log")) as f:
+            return re.search(r"Slot: (\d+)", f.read()).group(1)
+
+    def test_third_launcher_takes_a_free_slot(self):
+        # with slots 1 and 2 taken, a third launcher overwrote slot_2.pid: the second one became invisible to `stop`
+        # and to the shared relay
+        self.fake_lscpu()
+        for n in (1, 2):
+            launcher = self.t.hold_launcher()
+            self.addCleanup(stop_process, launcher)
+            self.slot(n, f"{launcher.pid} {self.t.profile} diario\n")
+        before = {n: open(os.path.join(self.t.dualbox, n)).read() for n in self.slot_files()}
+        res = self.t.run()
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertEqual(self.logged_slot(), "3")
+        self.assertEqual({n: open(os.path.join(self.t.dualbox, n)).read() for n in self.slot_files()}, before)
+        self.assertIn("winepulse.drv=d", self.t.wine_env()["WINEDLLOVERRIDES"])
+        self.assertEqual(self.t.wine_env()["WINE_CPU_TOPOLOGY"], "2:0,1", "odd slot: first SMT thread of each core")
+
+    def test_a_freed_slot_is_reused_and_pinning_follows_the_slot(self):
+        self.fake_lscpu()
+        launcher = self.t.hold_launcher()
+        self.addCleanup(stop_process, launcher)
+        self.slot(1, f"{launcher.pid} {self.t.profile} diario\n")
+        res = self.t.run()
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertEqual(self.logged_slot(), "2")
+        self.assertEqual(self.t.wine_env()["WINE_CPU_TOPOLOGY"], "2:2,3", "even slot: second SMT thread")
+        os.remove(os.path.join(self.t.dualbox, "slot_1.pid"))
+        self.slot(2, f"{launcher.pid} {self.t.profile} diario\n")
+        res = self.t.run()
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertEqual(self.logged_slot(), "1")
+        self.assertEqual(self.t.wine_env()["WINE_CPU_TOPOLOGY"], "2:0,1", "slot 1 is not pinned on top of slot 2")
 
 
 class TestSharedRelay(Base):
@@ -184,6 +228,45 @@ class TestStop(Base):
         time.sleep(0.5)
         self.assertIsNone(proc.poll(), "launcher of another profile was stopped")
         self.assertEqual(self.slot_files(), ["slot_1.pid"])
+
+    def test_stop_with_a_busy_launch_lock_still_releases_the_relay(self):
+        # `command -v flock && flock -w 5 8` was the last command of an && list under set -e: on timeout the
+        # subshell aborted before releasing the relay, and its status aborted the whole `stop`
+        import fcntl
+        relay = self.t.hold(os.path.join(self.t.root, "scripts", "l2_auth_proxy.py"))
+        self.addCleanup(stop_process, relay)
+        with open(os.path.join(self.t.dualbox, f"relay_{self.t.profile}.pid"), "w") as f:
+            f.write(f"{relay.pid} 21060\n")
+        lock = open(os.path.join(self.t.dualbox, "launch.lock"), "w")
+        self.addCleanup(lock.close)
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        res = self.t.script("l2_ctl.sh", "stop", "all")
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertIn("launch.lock", res.stdout + res.stderr)  # the timeout is reported
+        self.assertTrue(self.wait_for(lambda: relay.poll() is not None, 5), "relay not stopped")
+        self.assertFalse(os.path.exists(os.path.join(self.t.dualbox, f"relay_{self.t.profile}.pid")))
+
+    def test_stop_uses_the_wineserver_of_each_prefix_runner(self):
+        # stop used the first wineserver of a fixed list for every prefix: `-k` from another Wine version fails
+        # (protocol mismatch) and the error was silenced
+        import json
+        cfg_path = os.path.join(self.t.root, "config", "servers.json")
+        with open(cfg_path) as f:
+            cfg = json.load(f)
+        cfg["servers"][self.t.profile]["runner"] = "wine-ge-test"
+        with open(cfg_path, "w") as f:
+            json.dump(cfg, f)
+        self.t.add_runner("wine-ge-test")
+        self.t.add_runner("wine-11.22-staging-amd64-wow64")
+        wow64 = self.t.prefix + "-wow64"
+        os.makedirs(wow64)
+        open(os.path.join(wow64, "system.reg"), "w").close()
+        res = self.t.script("l2_ctl.sh", "stop", "all")
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        calls = [c for c in self.t.wineserver_calls() if c.endswith(" -k")]
+        self.assertIn(f"RUNNER=wine-ge-test WINEPREFIX={self.t.prefix} -k", calls)
+        self.assertIn(f"RUNNER=wine-11.22-staging-amd64-wow64 WINEPREFIX={wow64} -k", calls)
+        self.assertEqual(len(calls), 2, calls)
 
     def test_stop_with_nothing_running(self):
         res = self.t.script("l2_ctl.sh", "stop")

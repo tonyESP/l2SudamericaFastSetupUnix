@@ -23,9 +23,10 @@ class TestL2CtlOrchestrator(unittest.TestCase):
         self.assertIn("DIAGNÓSTICO DE INGENIERÍA DEL SISTEMA", res.stdout)
         self.assertIn("GPU:", res.stdout)
         self.assertIn("Soporte Vulkan:", res.stdout)
-        # CI runners have no GPU or vulkaninfo: there doctor must report it, not crash. With a GPU, require 1.3.
+        # CI runners have no vulkaninfo, and over SSH or in a container it may see no GPU: doctor must say so, not
+        # crash. With a GPU, any version DXVK 3.2.1 accepts (1.3 or later).
         if shutil.which("vulkaninfo"):
-            self.assertIn("Vulkan 1.3", res.stdout)
+            self.assertRegex(res.stdout, r"Disponible \(Vulkan 1\.([3-9]|[1-9][0-9])|vulkaninfo no informa versión")
         else:
             self.assertIn("vulkaninfo no encontrado", res.stdout)
 

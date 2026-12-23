@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Dual-box bookkeeping shared by `l2_ctl.sh run` and `l2_ctl.sh stop`.
 #
-# Every running launcher owns one slot file in L2_DUALBOX_DIR: "slot_<N>.pid" holding
+# Every running launcher owns one slot file in L2_DUALBOX_DIR, the lowest free "slot_<N>.pid", holding
 # "PID PROFILE OPTION_SLOT PREFIX" (PREFIX = basename of its Wine prefix).
 # The profile lets `stop <id>` touch only that client's launchers; the option slot lets a second launcher of the
 # same client refuse a mode whose Option.ini would be swapped under the first one. launch.lock serialises the
@@ -30,6 +30,29 @@ dualbox_read_slot() {
     local pid="" profile="" slot="" prefix=""
     read -r pid profile slot prefix < "${1}" 2>/dev/null || true
     printf '%s %s %s %s\n' "${pid}" "${profile}" "${slot}" "${prefix}"
+}
+
+# dualbox_free_slot DIR: prints the lowest N whose slot_<N>.pid has no live launcher. Call it holding launch.lock.
+dualbox_free_slot() {
+    local dir="$1" n=1 pid _rest
+    while [[ -f "${dir}/slot_${n}.pid" ]]; do
+        read -r pid _rest < <(dualbox_read_slot "${dir}/slot_${n}.pid")
+        dualbox_launcher_alive "${pid}" || break
+        n=$((n + 1))
+    done
+    printf '%s\n' "${n}"
+}
+
+# dualbox_others_alive DIR: true while a live launcher other than this shell holds a slot.
+dualbox_others_alive() {
+    local f pid _rest
+    for f in "$1"/slot_*.pid; do
+        [[ -f "${f}" ]] || continue
+        read -r pid _rest < <(dualbox_read_slot "${f}")
+        [[ "${pid}" == "$$" ]] && continue
+        dualbox_launcher_alive "${pid}" && return 0
+    done
+    return 1
 }
 
 # dualbox_write_slot FILE PROFILE OPTION_SLOT PREFIX: claims FILE for the current shell.

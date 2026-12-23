@@ -20,7 +20,7 @@ RUNNER = "wine-11.22-staging-amd64"
 # Recorded variables: what decides the backend, the Vulkan layers and the network shim.
 RECORDED = ("DXVK_CONFIG_FILE", "DXVK_CONFIG", "WINEDLLOVERRIDES", "XDG_DATA_DIRS", "VK_INSTANCE_LAYERS",
             "VK_ADD_LAYER_PATH", "ENABLE_VKBASALT", "VKBASALT_CONFIG_FILE", "MANGOHUD", "LD_PRELOAD",
-            "L2_AUTH_PROXY_PORT", "WINEPREFIX", "LSFG_PROCESS", "LSFGVK_CONFIG")
+            "L2_AUTH_PROXY_PORT", "WINEPREFIX", "LSFG_PROCESS", "LSFGVK_CONFIG", "WINE_CPU_TOPOLOGY")
 
 FAKE_WINE = """#!/bin/bash
 out="$(dirname "$0")/../../../../wine_env.txt"
@@ -40,7 +40,7 @@ exit "${{FAKE_WINE_RC:-0}}"
 
 FAKE_WINESERVER = """#!/bin/bash
 root="$(dirname "$0")/../../../.."
-echo "WINEPREFIX=${WINEPREFIX:-} $*" >> "$root/wineserver_calls.txt"
+echo "RUNNER=$(basename "$(dirname "$(dirname "$0")")") WINEPREFIX=${WINEPREFIX:-} $*" >> "$root/wineserver_calls.txt"
 # like the real one, -k fails when no server runs for the prefix
 [[ "$*" == *-k* && ! -e "$root/wine_running" ]] && exit 1
 exit 0
@@ -102,6 +102,12 @@ class LauncherTree:
         _write_exe(os.path.join(bin_dir, "wineserver"), FAKE_WINESERVER)
         _write_exe(os.path.join(self.root, "tools", "bin", "pgrep"), FAKE_PGREP)
         self.dualbox = os.path.join(self.root, "dualbox")
+
+    def add_runner(self, name):
+        """Another runner with this tree's fake wine and wineserver."""
+        bin_dir = os.path.join(self.root, "tools", "runners", name, "bin")
+        _write_exe(os.path.join(bin_dir, "wine"), FAKE_WINE)
+        _write_exe(os.path.join(bin_dir, "wineserver"), FAKE_WINESERVER)
 
     def env(self, **extra):
         env = {k: v for k, v in os.environ.items() if not k.startswith(("L2_", "WINE", "DXVK_", "LSFG", "VK_"))}

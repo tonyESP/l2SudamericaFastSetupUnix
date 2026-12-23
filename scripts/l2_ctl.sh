@@ -11,6 +11,32 @@ source "${SCRIPT_DIR}/lib/client.sh"
 # shellcheck source=lib/wine_sync.sh
 source "${SCRIPT_DIR}/lib/wine_sync.sh"
 
+# resolve_wine_bin RUNNER_NAME: the wine binary of a profile's runner (falls back to runners/current, then PATH).
+resolve_wine_bin() {
+    local runner_name="${1:-}"
+    if [[ -n "${runner_name}" && -x "${L2_RUNNERS_DIR}/${runner_name}/bin/wine" ]]; then
+        printf '%s\n' "${L2_RUNNERS_DIR}/${runner_name}/bin/wine"
+    elif [[ -x "${L2_RUNNERS_DIR}/current/bin/wine" ]]; then
+        printf '%s\n' "${L2_RUNNERS_DIR}/current/bin/wine"
+    else
+        command -v wine
+    fi
+}
+
+# prefix_wineserver PREFIX_DIR RUNNER_NAME: the wineserver that serves PREFIX_DIR. A "-wow64" prefix is always run
+# by the pure WoW64 runner (--lsfg); any other by its profile's runner. A wineserver of another Wine version
+# cannot talk to it (`-k` fails with a protocol mismatch).
+prefix_wineserver() {
+    local wine_bin
+    if [[ "$1" == *-wow64 ]]; then
+        wine_bin="${L2_RUNNERS_DIR}/wine-11.22-staging-amd64-wow64/bin/wine"
+    else
+        wine_bin=$(resolve_wine_bin "${2:-}") || return 1
+    fi
+    [[ -x "${wine_bin%/*}/wineserver" ]] || return 1
+    printf '%s\n' "${wine_bin%/*}/wineserver"
+}
+
 cmd_list() {
     echo -e "${C_CYAN}=== SERVIDORES CONFIGURADOS EN EL BANCO DE PRUEBAS ===${C_RESET}\n"
     python3 -c '
@@ -404,13 +430,7 @@ cmd_run() {
     fi
 
     local runner_bin
-    if [[ -n "${runner_name}" && -x "${L2_RUNNERS_DIR}/${runner_name}/bin/wine" ]]; then
-        runner_bin="${L2_RUNNERS_DIR}/${runner_name}/bin/wine"
-    elif [[ -x "${L2_RUNNERS_DIR}/current/bin/wine" ]]; then
-        runner_bin="${L2_RUNNERS_DIR}/current/bin/wine"
-    elif command -v wine >/dev/null 2>&1; then
-        runner_bin=$(command -v wine)
-    else
+    if ! runner_bin=$(resolve_wine_bin "${runner_name}"); then
         log_error "No se encontró runner de Wine."
         exit 1
     fi
@@ -514,7 +534,9 @@ cmd_run() {
                 dualbox_relay_release "${_L2_DUALBOX_DIR}" "${_L2_RELAY_PREFIX}"  # this shell already holds it
             else
                 (
-                    command -v flock >/dev/null 2>&1 && flock -w 5 8
+                    if command -v flock >/dev/null 2>&1 && ! flock -w 5 8; then
+                        log_warn "launch.lock sigue ocupado tras 5 s: se libera el relay sin él."
+                    fi
                     dualbox_relay_release "${_L2_DUALBOX_DIR}" "${_L2_RELAY_PREFIX}"
                 ) 8>"${_L2_DUALBOX_DIR}/launch.lock"
             fi
@@ -544,21 +566,12 @@ cmd_run() {
             flock -w 5 9 || true
         fi
         _L2_IN_LAUNCH_LOCK=1
-        local slot1_file="${_dualbox_dir}/slot_1.pid"
-        local slot1_pid="" _slot_rest
-        if [[ -f "${slot1_file}" ]]; then
-            read -r slot1_pid _slot_rest < <(dualbox_read_slot "${slot1_file}")
-        fi
-        if dualbox_launcher_alive "${slot1_pid}"; then
-            _instance_slot=2
-            _L2_SLOT_PID_FILE="${_dualbox_dir}/slot_2.pid"
+        _instance_slot=$(dualbox_free_slot "${_dualbox_dir}")
+        _L2_SLOT_PID_FILE="${_dualbox_dir}/slot_${_instance_slot}.pid"
+        if dualbox_others_alive "${_dualbox_dir}"; then
             has_active_l2=1
-        else
-            _instance_slot=1
-            _L2_SLOT_PID_FILE="${slot1_file}"
-            if command -v pgrep >/dev/null 2>&1 && pgrep -fi '[/\\]L2\.exe([[:space:]]|$)' >/dev/null 2>&1; then
-                has_active_l2=1
-            fi
+        elif command -v pgrep >/dev/null 2>&1 && pgrep -fi '[/\\]L2\.exe([[:space:]]|$)' >/dev/null 2>&1; then
+            has_active_l2=1
         fi
         # Option.ini propio por modo (run_modes.py), dentro del lock: lo que se ajusta en asedio no pasa al diario
         # ni al revés, y nunca se cambia el Option.ini de un cliente que otra sesión está usando.
@@ -951,13 +964,15 @@ cmd_run() {
 
     if [[ "${has_active_l2}" == "1" ]]; then
         export WINEDLLOVERRIDES="winepulse.drv=d;winealsa.drv=d${WINEDLLOVERRIDES:+;${WINEDLLOVERRIDES}}"
-        log_info "Audio Dual-Box: 2.ª instancia silenciada automáticamente (0 CPU de audio)."
+        log_info "Audio Dual-Box: instancia adicional silenciada automáticamente (0 CPU de audio)."
     fi
 
     local -a launch_prefix=()
     if [[ "${opt_cpu_pinning}" == "1" ]] && command -v lscpu >/dev/null 2>&1; then
         local phys_cpus phys_count cpu_slot="primarios"
-        if [[ "${has_active_l2}" == "1" ]]; then
+        # By slot parity, not by "another game is running": when slot 1 frees up while slot 2 still plays, the next
+        # launcher takes slot 1 and must not land on slot 2's threads.
+        if (( _instance_slot % 2 == 0 )); then
             phys_cpus=$(lscpu -p=CPU,CORE | grep -v '^#' | awk -F, 'seen[$2]++ == 1 {printf "%s%s", (c++?",":""), $1}')
             cpu_slot="secundarios (dual-box SMT)"
         fi
@@ -1347,45 +1362,35 @@ cmd_stop() {
         killed_any=true
     done
 
-    # Shutdown only L2-managed wineservers scoped strictly by WINEPREFIX (never global pkill)
-    local -a prefix_targets=()
-    if [[ "${target}" == "all" || -z "${target}" ]]; then
-        while IFS= read -r p_rel; do
-            [[ -n "${p_rel}" ]] && prefix_targets+=("${L2_PROJECT_ROOT}/${p_rel}")
-            [[ -n "${p_rel}" ]] && prefix_targets+=("${L2_PROJECT_ROOT}/${p_rel}-wow64")
-        done < <(python3 -c '
-import json, sys
-with open(sys.argv[1], "r", encoding="utf-8") as f:
-    for s in json.load(f).get("servers", {}).values():
-        if s.get("prefix_dir"):
-            print(s["prefix_dir"])
-' "${L2_CONFIG_DIR}/servers.json" 2>/dev/null || true)
-    else
-        prefix_targets+=("${L2_PREFIXES_DIR}/${target}" "${L2_PREFIXES_DIR}/${target}-wow64")
-    fi
-
-    local ws_bin=""
-    for ws_cand in \
-        "${L2_RUNNERS_DIR}/wine-11.22-staging-amd64/bin/wineserver" \
-        "${L2_RUNNERS_DIR}/wine-11.22-staging-amd64-wow64/bin/wineserver" \
-        "${L2_RUNNERS_DIR}/current/bin/wineserver"; do
-        if [[ -x "${ws_cand}" ]]; then
-            ws_bin="${ws_cand}"
-            break
-        fi
-    done
-
-    if [[ -n "${ws_bin}" ]]; then
-        local p_dir
-        for p_dir in "${prefix_targets[@]}"; do
-            if [[ -d "${p_dir}" && -f "${p_dir}/system.reg" ]]; then
-                if WINEPREFIX="${p_dir}" "${ws_bin}" -k >/dev/null 2>&1; then
-                    log_info "wineserver detenido limpiamente para prefijo: $(basename "${p_dir}")"
-                    killed_any=true
-                fi
+    # Shutdown only L2-managed wineservers scoped strictly by WINEPREFIX (never global pkill), each with the
+    # wineserver of its own runner. Lines: "PREFIX_DIR RUNNER" (runner may be empty).
+    local p_dir p_runner ws_bin
+    while read -r p_dir p_runner; do
+        [[ -n "${p_dir}" ]] || continue
+        for p_dir in "${p_dir}" "${p_dir}-wow64"; do
+            [[ -d "${p_dir}" && -f "${p_dir}/system.reg" ]] || continue
+            if ! ws_bin=$(prefix_wineserver "${p_dir}" "${p_runner}"); then
+                log_warn "No hay wineserver para el prefijo $(basename "${p_dir}") (runner '${p_runner:-current}')."
+                continue
+            fi
+            # -k also fails when no server runs for the prefix, which is the usual case: not reported
+            if WINEPREFIX="${p_dir}" "${ws_bin}" -k >/dev/null 2>&1; then
+                log_info "wineserver detenido limpiamente para prefijo: $(basename "${p_dir}")"
+                killed_any=true
             fi
         done
-    fi
+    done < <(python3 -c '
+import json, os, sys
+cfg_path, root, prefixes, target = sys.argv[1:5]
+with open(cfg_path, "r", encoding="utf-8") as f:
+    servers = json.load(f).get("servers", {})
+if target == "all":
+    for s in servers.values():
+        if s.get("prefix_dir"):
+            print(os.path.join(root, s["prefix_dir"]), s.get("runner", ""))
+else:
+    print(os.path.join(prefixes, target), servers.get(target, {}).get("runner", ""))
+' "${L2_CONFIG_DIR}/servers.json" "${L2_PROJECT_ROOT}" "${L2_PREFIXES_DIR}" "${target}" 2>/dev/null || true)
 
     local i
     for i in "${!launchers[@]}"; do
@@ -1415,7 +1420,9 @@ with open(sys.argv[1], "r", encoding="utf-8") as f:
         relay_prefix="${relay_prefix%.pid}"
         if [[ "${target}" == "all" || "${relay_prefix}" == "${target}" || "${relay_prefix}" == "${target}-wow64" ]]; then
             (
-                command -v flock >/dev/null 2>&1 && flock -w 5 8
+                if command -v flock >/dev/null 2>&1 && ! flock -w 5 8; then
+                    log_warn "launch.lock sigue ocupado tras 5 s: se libera el relay sin él."
+                fi
                 dualbox_relay_release "${dualbox_dir}" "${relay_prefix}"
             ) 8>"${dualbox_dir}/launch.lock"
         fi

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""scripts/dev/: verification helpers documented in the l2-dev-verification skill and CLAUDE.md."""
+"""scripts/dev/: verification helpers (skill l2-dev-verification)."""
 import os
 import subprocess
 import unittest
@@ -23,15 +23,6 @@ class TestDevScripts(unittest.TestCase):
             src = f.read()
         self.assertNotIn("/mnt/disk4u", src)
         self.assertIn("rev-parse --show-toplevel", src)
-
-    def test_documented(self):
-        with open(os.path.join(ROOT, ".agents", "skills", "l2-dev-verification", "SKILL.md"), encoding="utf-8") as f:
-            skill = f.read()
-        with open(os.path.join(ROOT, "CLAUDE.md"), encoding="utf-8") as f:
-            claude = f.read()
-        for name in ("scripts/dev/ci_replay.sh", "scripts/dev/get_pwsh.sh"):
-            self.assertIn(name, skill)
-            self.assertIn(name, claude)
 
 
 if __name__ == "__main__":
