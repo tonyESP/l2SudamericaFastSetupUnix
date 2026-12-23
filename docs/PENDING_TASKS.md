@@ -9,6 +9,17 @@ Orden recomendado: **P0 → P1 → P2**. Dentro de cada prioridad, de arriba aba
 
 ## ▶ Próxima sesión
 
+- **Review duro 2026-12-23: lote 4 (arquitectura), pendiente.** Lotes 1–3 hechos (ver "Hechas"). Informe completo en Engram (`review/2026-12-23-hard-review`, #847). Orden acordado, cada paso con TDD y verificación según la skill `l2-dev-verification`:
+  1. **Ampliar el harness** (`tests/launcher_tree.py`) para comprobar el entorno real que recibe wine y sustituir los tests que hacen grep del código: orden de capas `vkbasalt/xdg64:lsfg_vk/xdg:mangohud/xdg`, LSFG nunca en `VK_INSTANCE_LAYERS`, `DXVK_CONFIG` con depth, `WINEDLLOVERRIDES` de `--wined3d`.
+  2. **`scripts/l2config.py`**: esquema de `servers.json` validado (claves conocidas, tipos, rutas de plantillas), valores por defecto y `extends`, y **una sola** resolución perfil+modo. Hoy la mezcla está en 4 sitios (`run_modes.config_lines`, `patch_option_ini.load_server_overrides`, `apply_tuning.sh`, `setup_windows.ps1`).
+  3. **Protocolo `CLAVE=VALOR`** en vez del `read` posicional de 18 líneas en `cmd_run` (`run_modes.py config`).
+  4. **Partir `cmd_run`** (~875 líneas) en `scripts/lib/run_*.sh`: `free_port`, `wait_listen`, `shim_preload`, `install_if_changed`, capas Vulkan, red y telemetría. Arregla de paso los SC2337.
+  5. `render_template.py` y `lsfg_conf.py`; placeholder neutro `@L2_ROOT@` en vez de `/mnt/disk4u/L2` en las plantillas.
+  6. **CI**: mypy y compilación de shaders con `fxc` (hoy los tests de shaders se saltan siempre en CI).
+  7. AGENTS.md reducido a invariantes, con las decisiones y mediciones en `docs/DECISIONS.md`; renombrar o quitar la opción `nvidia_af_16x` (su nombre ya no describe lo que hace).
+  - Al terminar: prueba con el juego real (pedir al usuario que lo cierre antes).
+- **Restos menores del review**: texel de bloom/GI (abajo, sesión visual). En Windows faltan dual-box y la cadena de efectos (vkBasalt solo existe en Linux), y no se ha comprobado a mano en un PC de jugador el acceso directo y `-ErrorBox` (el CI no puede abrir ventanas).
+
 - **God rays `l2rays` descartados con capturas reales** (`SHADER_ROADMAP.md` §6.4): 9 escenas (luna, amanecer, día con flare), siempre velo o halo y ningún haz; el cielo ya trae rayos pintados y el flare `Sun01` se dibuja encima de todo. Idea derivada, más barata: gradación nocturna (caras iluminadas por la luna en frío, antorchas en cálido).
 - Alternativas: **T1** (FPS en Giran) o **T4b** (relays huérfanos).
 - **Margen de calidad restante** (evaluado 2026-12-23): el postprocesado está cerca de su techo (lo limitan los assets de 2004: texturas, mallas, luz plana; más detalle medido ≠ perceptible, como con `l2ws`). Orden recomendado:
@@ -87,7 +98,8 @@ Orden recomendado: **P0 → P1 → P2**. Dentro de cada prioridad, de arriba aba
 - **Primer paso**: reproducir saliendo en Giran con `WINEDEBUG=+seh` y guardar la traza. Comprobar si salir desde una zona vacía (o tras `/unstuck`) lo evita. Valorar si afecta a la persistencia de `Option.ini`/UI (el cliente guarda al salir).
 - **Hecho cuando**: se entiende la causa y, o bien hay mitigación ban-safe, o se documenta que es inocuo (no pierde configuración).
 
-### T4b. Relays `l2_auth_proxy` huérfanos
+### T4b. Relays `l2_auth_proxy` huérfanos — **casi hecho (2026-12-23, `a67588e`)**
+- Hoy el relay es del prefijo (`relay_<prefijo>.pid`): lo para el último lanzador que sale, y `stop` suelta los que queden de lanzadores forzados (test `TestSharedRelay`). Queda abierto: relays de antes de este cambio, sin fichero, siguen siendo invisibles para `stop`.
 - **Evidencia (2026-12-22)**: tras salidas forzadas (rc=137) quedaron 9 relays en 21060–21068 y `l2_ctl.sh stop all` no los veía; el siguiente login se quedaba colgado (cuenta aún "online"). Se mataron a mano por PID.
 - **Primer paso (TDD)**: test de que `stop all` detecta y termina relays sin `L2.exe` asociado; `trap` en `l2_ctl.sh run` que mate su relay al salir el cliente con cualquier código.
 
@@ -125,6 +137,11 @@ Orden recomendado: **P0 → P1 → P2**. Dentro de cada prioridad, de arriba aba
 - **Medición**: detalle medido ≠ perceptible (lección de la Fase D). Para decidir, A/B in-game del usuario más métricas perceptuales (T3).
 
 ## Hechas
+
+- **Review duro, lote 1** (2026-12-23, `cf4d561`): cambio de slot de `Option.ini` a prueba de cortes, `apply_tuning`/`quick_setup` respetan el modo, `stop` solo toca su perfil y deja limpiar al lanzador, una señal durante la preparación termina sin arrancar el juego, dual-box con su propio directorio en los tests.
+- **Mapa de catacumbas en el diario** (2026-12-23, `8e9b606`): `qol_overlay` declarativo con MD5 fijado (decisión del usuario; excepción ban-safe declarada).
+- **Review duro, lote 2** (2026-12-23, `a67588e`): relay de login por prefijo y lock no heredado por procesos auxiliares, `--asedio` hereda la pantalla, `--wined3d` con carga moderada, sincronización según lo que soporta el runner (Wine 11.22 staging: solo ntsync; GE: solo esync/fsync), cadenas A/B en sanitize y LUT, `visual_guard` con modo y overlay, documentación al día.
+- **Review duro, lote 3** (2026-12-23, `f3caee8`…`4dd4893`): instalador de Windows con slots por modo (mismo contrato que Linux, test diferencial), errores visibles, reinstalación que conserva ajustes, `-RemoveDxvk`, Program Files/VirtualStore, copia en `%LOCALAPPDATA%`; CI con acciones fijadas por SHA y una anotación por test fallido.
 
 - **T0** (2026-12-22): trabajo de Fase D, A/B en caliente y bucle de capturas commiteado.
 - **T3 parcial** (2026-12-22): `l2gi` en producción (`6e883b0`), `scripts/ab_cost.py` (`951a1ab`, `965561b`), Giran CPU-bound documentado (`b33c7e0`).

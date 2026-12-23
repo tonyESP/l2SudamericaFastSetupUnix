@@ -33,10 +33,10 @@ jobs:
           sudo apt-get install -y --no-install-recommends gcc shellcheck iproute2
 
       - name: Bash syntax check
-        run: bash -n quick_setup.sh scripts/*.sh scripts/lib/*.sh tools/relay/setup_vps.sh
+        run: bash -n quick_setup.sh scripts/*.sh scripts/lib/*.sh scripts/dev/*.sh tools/relay/setup_vps.sh
 
       - name: ShellCheck (errors)
-        run: shellcheck --severity=error quick_setup.sh scripts/*.sh scripts/lib/*.sh tools/relay/setup_vps.sh
+        run: shellcheck --severity=error quick_setup.sh scripts/*.sh scripts/lib/*.sh scripts/dev/*.sh tools/relay/setup_vps.sh
 
       - name: Compile hardened network shim (64-bit)
         run: |

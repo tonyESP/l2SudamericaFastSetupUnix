@@ -97,7 +97,23 @@ Para terminar de forma segura instancias colgadas sin dejar sockets huérfanos n
 # O detener un perfil específico
 ./scripts/l2_ctl.sh stop l2suda-optimizado
 ```
-El comando purga los PIDs en `/tmp/l2_dualbox_${UID}/slot_*.pid`, libera `launch.lock` y mata los procesos huérfanos con SIGTERM y SIGKILL si no responden.
+Qué hace (desde 2026-12-23, `scripts/lib/dualbox.sh`):
+- Solo toca los lanzadores del perfil pedido (`slot_<N>.pid` = `PID PERFIL SLOT PREFIJO`).
+- Cierra `L2.exe` (TERM, a los 5 s -9) y el wineserver del prefijo, y **deja que el lanzador limpie solo**: proxy, MSN, telemetría y prewarm. Solo si no sale lo fuerza.
+- Suelta los relays `relay_<prefijo>.pid` que hayan quedado.
+- **Nunca borra `launch.lock`**: un inode nuevo dejaría a dos lanzadores en la fase de arranque a la vez.
+- Un PID reutilizado no cuenta como lanzador: se exige `l2_ctl.sh` en su línea de comandos.
+
+### Dos clientes en un prefijo: el login de la segunda ventana
+- **Síntoma**: con dual-box en el mismo prefijo, la segunda ventana no loguea, o se queda sin login al cerrar la primera.
+- **Causa**: los dos `L2.exe` comparten wineserver, y en Wine 11.22 el wineserver hace el `connect()` de los sockets asíncronos con el entorno del **primer** cliente. El relay propio de la segunda instancia nunca se usaba.
+- **Solución**: el relay es del prefijo. El segundo lanzador reutiliza el puerto del primero y el último que sale lo para.
+- **Requisito**: los procesos auxiliares se lanzan con `9>&-`. Si heredan el fd de `launch.lock`, el candado queda tomado toda la partida.
+
+### Sincronización NT: qué soporta cada runner (medido en sus binarios, 2026-12-23)
+- `wine-11.22-staging` (Kron4ek): **solo ntsync** (`wineserver` abre `/dev/ntsync`). `WINEESYNC`/`WINEFSYNC` no hacen nada: no aparecen en su `ntdll.so`.
+- `lutris-GE-Proton8`: **solo esync/fsync**, sin ntsync.
+- `scripts/lib/wine_sync.sh` elige según el runner y lo dice en el log. Si ve `[WARN] Sincronización NT: en el wineserver (lenta)`, cargue `ntsync` (`./scripts/enable_ntsync_hwe.sh`) o use un runner que lo soporte.
 
 ## 9. Análisis Forense de Crashes (`logs/last_run_*.log` y `systemd-coredump`)
 
