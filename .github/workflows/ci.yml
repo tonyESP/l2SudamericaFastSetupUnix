@@ -45,3 +45,26 @@ jobs:
 
       - name: Run unit tests
         run: python3 -m unittest discover -s tests -p "test_*.py" -v
+
+  windows:
+    # setup_windows.ps1 on a real Windows with Windows PowerShell 5.1 (the one every Windows 10/11 has)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Parse setup_windows.ps1 with Windows PowerShell 5.1
+        shell: powershell
+        run: |
+          $errors = $null
+          [void][System.Management.Automation.Language.Parser]::ParseFile("$PWD\setup_windows.ps1", [ref]$null, [ref]$errors)
+          if ($errors) { $errors | ForEach-Object { Write-Error $_.ToString() }; exit 1 }
+          "PowerShell $($PSVersionTable.PSVersion): no parse errors"
+
+      - name: Installer tests (unattended, fake client, real DXVK download)
+        run: python -m unittest tests.test_windows_setup -v
