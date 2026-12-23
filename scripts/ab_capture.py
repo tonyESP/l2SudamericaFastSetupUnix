@@ -19,12 +19,14 @@ from __future__ import annotations
 
 import argparse
 import ctypes
+import glob
 import json
 import os
+import re
 import sys
 import time
 from dataclasses import dataclass
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Sequence
 
 PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 DEFAULT_CONF = os.path.join(PROJECT_ROOT, "tools", "vkbasalt", "vkBasalt.ab.conf")
@@ -284,6 +286,34 @@ class X11:
 
 # --------------------------------------------------------------------------- main
 
+_PROFILE_RE = re.compile(r"[/\\]clients[/\\]([^/\\]+)[/\\]system[/\\]L2\.exe(\s|$)", re.IGNORECASE)
+
+
+def profile_from_cmdline(cmd: str) -> Optional[str]:
+    """Profile id of a running client from its command line (clients/<id>/system/L2.exe), None otherwise."""
+    mt = _PROFILE_RE.search(cmd)
+    return mt.group(1) if mt else None
+
+
+def resolve_profile(explicit: Optional[str], cmdlines: Sequence[str]) -> str:
+    """--profile if given; else the one running client's profile; else (none or ambiguous) DEFAULT_PROFILE."""
+    if explicit:
+        return explicit
+    found = {p for p in (profile_from_cmdline(c) for c in cmdlines) if p}
+    return found.pop() if len(found) == 1 else DEFAULT_PROFILE
+
+
+def running_cmdlines() -> List[str]:
+    out = []
+    for d in glob.glob("/proc/[0-9]*/cmdline"):
+        try:
+            with open(d, "rb") as f:
+                out.append(f.read().replace(b"\0", b" ").decode(errors="replace"))
+        except OSError:
+            continue
+    return out
+
+
 def loaded_conf(conf: Dict[str, str], log_path: str) -> Dict[str, str]:
     try:
         with open(log_path, encoding="utf-8", errors="replace") as f:
@@ -350,12 +380,13 @@ def main(argv: Optional[List[str]] = None) -> int:
     p.add_argument("--interval", type=float, default=0.4, help="segundos entre capturas del mismo modo")
     p.add_argument("--settle", type=float, default=0.5, help="espera tras cambiar de modo antes de capturar")
     p.add_argument("--conf", default=DEFAULT_CONF, help="config vkBasalt A/B desplegada")
-    p.add_argument("--profile", default=DEFAULT_PROFILE)
+    p.add_argument("--profile", default=None, help="perfil (default: el del L2.exe en marcha)")
     p.add_argument("--log", default=None, help="log del cliente (default logs/last_run_<profile>.log)")
     p.add_argument("--out", default=DEFAULT_OUT)
     p.add_argument("--window", default=WINDOW_NAME, help="título de la ventana a capturar")
     p.add_argument("--window-id", default=None, help="id X11 de la ventana (pruebas con ventanas sin título, p.ej. vkcube)")
     args = p.parse_args(argv)
+    args.profile = resolve_profile(args.profile, running_cmdlines())
     if args.log is None:
         args.log = os.path.join(PROJECT_ROOT, "logs", f"last_run_{args.profile}.log")
     try:

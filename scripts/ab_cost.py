@@ -236,12 +236,13 @@ def main(argv: Optional[List[str]] = None) -> int:
     p.add_argument("--fps", type=float, default=60.0, help="tope de FPS del perfil (d3d9.maxFrameRate)")
     p.add_argument("--scene", default="", help="etiqueta opcional para el archivo de resultados")
     p.add_argument("--conf", default=abc.DEFAULT_CONF)
-    p.add_argument("--profile", default=abc.DEFAULT_PROFILE)
+    p.add_argument("--profile", default=None, help="perfil (default: el del L2.exe en marcha)")
     p.add_argument("--log", default=None)
     p.add_argument("--out", default=DEFAULT_OUT)
     p.add_argument("--window", default=abc.WINDOW_NAME)
     args = p.parse_args(argv)
     if args.log is None:
+        args.profile = abc.resolve_profile(args.profile, abc.running_cmdlines())
         args.log = os.path.join(abc.PROJECT_ROOT, "logs", f"last_run_{args.profile}.log")
     return run(args)
 

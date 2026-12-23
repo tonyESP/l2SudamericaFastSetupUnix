@@ -72,7 +72,7 @@ class TestConfigParsing(unittest.TestCase):
         chains = self.m.variant_chains(self.conf)
         self.assertEqual(sorted(chains), [1, 2, 3])
         labels = {v: self.m.variant_label(chains[1], c) for v, c in chains.items()}
-        self.assertEqual(labels, {1: "prod", 2: "sin-l2gi", 3: "l2dp"})
+        self.assertEqual(labels, {1: "prod", 2: "mxaoab", 3: "l2dp"})
 
     def test_parse_conf_strips_comments_and_quotes(self):
         conf = self.m.parse_conf('# c\nlutFile = "/x/y.cube"  # tail\neffects = a:b\n')
@@ -186,6 +186,32 @@ class TestHygiene(unittest.TestCase):
     def test_default_output_under_captures(self):
         m = _load()
         self.assertTrue(m.DEFAULT_OUT.endswith(os.path.join("captures", "ab")))
+
+
+class TestProfileDetection(unittest.TestCase):
+    """Why (2026-12-23): the A/B tools defaulted to the -plus profile log while l2suda-optimizado was running, so
+    every switch timed out ("variant 1 not in the log") and ab_cost aborted twice. The profile now comes from the
+    running client's path (clients/<id>/system/L2.exe); --profile still wins."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.m = _load()
+
+    def test_profile_from_cmdline(self):
+        f = self.m.profile_from_cmdline
+        self.assertEqual(f("/mnt/disk4u/L2/clients/l2suda-optimizado/system/L2.exe"), "l2suda-optimizado")
+        self.assertEqual(f("C:\\x\\clients\\l2suda-asedio\\system\\L2.exe -x"), "l2suda-asedio")
+        self.assertEqual(f("/a/clients/l2suda-optimizado-plus/system/l2.exe"), "l2suda-optimizado-plus")
+        self.assertIsNone(f("/fake/L2.exe"))
+        self.assertIsNone(f("python3 something"))
+
+    def test_resolve_profile(self):
+        r = self.m.resolve_profile
+        self.assertEqual(r("explicit", ["/x/clients/other/system/L2.exe"]), "explicit")
+        self.assertEqual(r(None, ["/bin/bash", "/x/clients/l2suda-optimizado/system/L2.exe"]), "l2suda-optimizado")
+        self.assertEqual(r(None, []), self.m.DEFAULT_PROFILE)
+        # two different clients running (dual box): ambiguous -> the default, never a guess
+        self.assertEqual(r(None, ["/x/clients/a/system/L2.exe", "/x/clients/b/system/L2.exe"]), self.m.DEFAULT_PROFILE)
 
 
 if __name__ == "__main__":
