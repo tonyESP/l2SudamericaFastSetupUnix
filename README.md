@@ -1,5 +1,7 @@
 # L2 Linux Core — Lineage 2 Interlude (Sudamérica) Reproducible Setup
 
+[![CI](https://github.com/tonyESP/l2SudamericaFastSetupUnix/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/tonyESP/l2SudamericaFastSetupUnix/actions/workflows/ci.yml)
+
 Repositorio de ingeniería para aprovisionar, optimizar y ejecutar **Lineage 2 Interlude (C6)** con acabado **Remaster 2026**, soporte nativo para **Dual-Box** (2 cuentas simultáneas en ventana) y perfil dedicado **Ultra-FPS para Asedios**, de forma 100% *ban-safe* (sin modificar `.utx`, `l2.ini`, `L2.exe` ni `CliExt.dll`).
 
 ---
