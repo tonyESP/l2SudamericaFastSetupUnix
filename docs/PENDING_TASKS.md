@@ -94,10 +94,11 @@ Orden recomendado: **P0 → P1 → P2**. Dentro de cada prioridad, de arriba aba
 
 ## P2 — Estabilidad
 
-### T4. GPF al salir del juego en Giran
+### T4. SIGKILL (rc=137) al salir del juego (no solo en Giran)
 - 2026-12-23: dos salidas seguidas con `rc=137` (SIGKILL); en la segunda el cliente escribió `Option.ini` 1 s antes, así que algo mata el proceso tras el guardado normal. No quedaron relays huérfanos. La tercera salida del día (14:17, sesión `--ab`) fue limpia, `rc=0`: el fallo no es sistemático.
+- 2026-12-23 23:42: otra salida con `rc=137` desde **Timak Outpost** (zona de campo, no ciudad), sesión normal sin `--ab`; `Option.ini` guardado 1 s antes (23:42:58 → 23:42:59). **Descarta la hipótesis de ciudad densa**: el SIGKILL llega tras el guardado normal en cualquier zona. Llevamos 3 de 4 salidas de hoy con 137. Hipótesis nuevas que contrastar: el propio Wine/wineserver matando el proceso al cerrar (p. ej. un hilo colgado en la salida, `CliExt.dll`, la capa vkBasalt/MangoHud al destruir el swapchain). Inocuo para la configuración: se guarda antes.
 - **Estado**: solo silenciado (`ShowCrashDialog=0` en `user.reg`), no corregido. Diagnóstico previo: destrucción de muchos actores/mallas dinámicas al cerrar en ciudades densas (Engram, "Diagnosed Giran Exit GPF").
-- **Primer paso**: reproducir saliendo en Giran con `WINEDEBUG=+seh` y guardar la traza. Comprobar si salir desde una zona vacía (o tras `/unstuck`) lo evita. Valorar si afecta a la persistencia de `Option.ini`/UI (el cliente guarda al salir).
+- **Primer paso**: salir una vez con `WINEDEBUG=+seh,+process` (cualquier zona) y guardar la traza; otra vez con `--no-vkbasalt` y `MANGOHUD=0` para descartar las capas Vulkan. Valorar si afecta a la persistencia de `Option.ini`/UI (el cliente guarda al salir).
 - **Hecho cuando**: se entiende la causa y, o bien hay mitigación ban-safe, o se documenta que es inocuo (no pierde configuración).
 
 ### T4b. Relays `l2_auth_proxy` huérfanos — **casi hecho (2026-12-23, `a67588e`)**
