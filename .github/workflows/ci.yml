@@ -67,4 +67,12 @@ jobs:
           "PowerShell $($PSVersionTable.PSVersion): no parse errors"
 
       - name: Installer tests (unattended, fake client, real DXVK download)
-        run: python -m unittest tests.test_windows_setup -v
+        shell: pwsh
+        run: |
+          python -m unittest tests.test_windows_setup -v 2>&1 | Tee-Object -FilePath installer-tests.log
+          if ($LASTEXITCODE -ne 0) {
+            # as an annotation, so the failure is readable without signing in
+            $m = (Get-Content -Raw installer-tests.log) -replace '%', '%25' -replace "`r", '' -replace "`n", '%0A'
+            Write-Output "::error title=Installer tests::$m"
+            exit 1
+          }

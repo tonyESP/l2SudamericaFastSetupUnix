@@ -64,7 +64,7 @@ function Read-Text([string]$Path) { return $Latin1.GetString([IO.File]::ReadAllB
 function Write-TextAtomic([string]$Path, [string]$Text) {
     $tmp = "$Path.tmp"
     [IO.File]::WriteAllBytes($tmp, $Latin1.GetBytes($Text))
-    Move-Item -LiteralPath $tmp -Destination $Path -Force
+    if (Test-Path -LiteralPath $Path) { [IO.File]::Replace($tmp, $Path, [NullString]::Value) } else { [IO.File]::Move($tmp, $Path) }
 }
 
 function Get-OptionPlan([string]$ProfileId) {
@@ -128,16 +128,16 @@ function Set-IniValues([string]$Path, $Plan) {
         if ($null -ne $cur -and $want.ContainsKey($cur) -and $line.Trim() -ne '') { $want[$cur].End = $out.Count }
     }
 
-    $inserts = @()
+    $inserts = New-Object System.Collections.Generic.List[object]
     $appended = New-Object System.Collections.Generic.List[string]
     foreach ($sec in $Plan.Keys) {
         $w = $want[$sec.ToLowerInvariant()]
         $missing = @(foreach ($k in $Plan[$sec].Keys) { if (-not $w.Found.ContainsKey($k.ToLowerInvariant())) { "$k=$($Plan[$sec][$k])" } })
         if ($missing.Count -eq 0) { continue }
-        if ($w.End -ge 0) { $inserts += , @($w.End, $missing) }
+        if ($w.End -ge 0) { $inserts.Add([pscustomobject]@{ At = $w.End; Lines = [string[]]$missing }) }
         else { $appended.Add("[$($w.Name)]"); foreach ($m in $missing) { $appended.Add($m) } }
     }
-    foreach ($ins in ($inserts | Sort-Object { $_[0] } -Descending)) { $out.InsertRange($ins[0], [string[]]$ins[1]) }
+    foreach ($ins in ($inserts | Sort-Object At -Descending)) { $out.InsertRange($ins.At, $ins.Lines) }
     if ($appended.Count -gt 0) {
         if ($out.Count -gt 0 -and $out[$out.Count - 1] -ne '') { $out.Add('') }
         $out.AddRange($appended)
@@ -231,6 +231,9 @@ $client = Find-ClientDir
 $system = Join-Path $client 'system'
 $exe = Join-Path $system 'L2.exe'
 if (-not (Test-Path -LiteralPath $exe)) { Fail "No se encontro system\L2.exe en: $client" }
+$client = (Resolve-Path -LiteralPath $client).ProviderPath  # .NET file calls resolve relative paths elsewhere
+$system = Join-Path $client 'system'
+$exe = Join-Path $system 'L2.exe'
 $p = $Profiles[$Perfil]
 $optionIni = Join-Path $system 'Option.ini'
 

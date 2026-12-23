@@ -142,9 +142,21 @@ class TestBehaviour(unittest.TestCase):
         raw = b"[Video]\nPostProc=1\n\n[Game]\nA=1\n[Video]\nX=2\n[L2WaterEffect]\nIsUseEffect=False"
         self.assert_run_matches_python(raw)
 
+    def test_run_matches_python_when_one_section_needs_inserts(self):
+        self.assert_run_matches_python(b"[Video]\r\nPostProc=1\r\n", "asedio", "l2suda-asedio")
+
     def test_run_siege_applies_only_crash_guards(self):
         raw = read(os.path.join(ROOT, "config", "Option.siege.ini.template")).replace(b"PostProc=0", b"PostProc=1")
         self.assert_run_matches_python(raw, "asedio", "l2suda-asedio")
+
+    def test_relative_client_dir_works(self):
+        with open(self.ini(), "wb") as f:
+            f.write(b"[Video]\nPostProc=1\n")
+        res = subprocess.run([powershell(), "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", PS1, "-NonInteractive",
+                              "-Run", "-ClientDir", os.path.basename(self.client)],
+                             cwd=self.tmp, capture_output=True, text=True, timeout=300)
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertIn(b"PostProc=0", read(self.ini()))
 
     def test_missing_client_fails_cleanly(self):
         shutil.rmtree(self.system)
