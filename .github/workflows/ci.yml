@@ -17,6 +17,10 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Install Python test dependencies
+        # offline image models and their tests (gi, bloom, atmos, depth_probe, colour LUT) use Pillow
+        run: python -m pip install "pillow>=10"
+
       - name: Install build and lint tools
         run: |
           sudo apt-get update
