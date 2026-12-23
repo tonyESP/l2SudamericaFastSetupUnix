@@ -8,6 +8,8 @@ source "${SCRIPT_DIR}/env.sh"
 source "${SCRIPT_DIR}/lib/lsfg_common.sh"
 source "${SCRIPT_DIR}/lib/dualbox.sh"
 source "${SCRIPT_DIR}/lib/client.sh"
+# shellcheck source=lib/wine_sync.sh
+source "${SCRIPT_DIR}/lib/wine_sync.sh"
 
 cmd_list() {
     echo -e "${C_CYAN}=== SERVIDORES CONFIGURADOS EN EL BANCO DE PRUEBAS ===${C_RESET}\n"
@@ -79,7 +81,14 @@ cmd_doctor() {
     if command -v vulkaninfo >/dev/null 2>&1; then
         local vk_ver
         vk_ver=$(vulkaninfo --summary 2>/dev/null | grep -m1 "Vulkan Instance Version" | awk '{print $NF}' || true)
-        echo -e "${C_GREEN}Disponible (Vulkan ${vk_ver:-1.3})${C_RESET}"
+        # DXVK 3.2.1 necesita Vulkan 1.3; no se inventa la versión si vulkaninfo no la da
+        if [[ -z "${vk_ver}" ]]; then
+            echo -e "${C_YELLOW}vulkaninfo no informa versión (¿sin driver Vulkan o sin GPU accesible?)${C_RESET}"
+        elif [[ "${vk_ver}" =~ ^1\.([3-9]|[1-9][0-9])(\.|$) ]]; then
+            echo -e "${C_GREEN}Disponible (Vulkan ${vk_ver})${C_RESET}"
+        else
+            echo -e "${C_RED}Vulkan ${vk_ver}: DXVK 3.2.1 exige 1.3 o superior (usa --wined3d o actualiza el driver)${C_RESET}"
+        fi
     else
         echo -e "${C_YELLOW}vulkaninfo no encontrado${C_RESET}"
     fi
@@ -446,14 +455,17 @@ cmd_run() {
 
     _L2_RUN_SERVER_ID="${s_id}"
     _L2_AUTH_PROXY_PID=""
+    _L2_RELAY_PREFIX=""
     _L2_MSN_BRIDGE_PID=""
     _L2_PREWARM_PID=""
     _L2_NETLOG_PID=""
     _L2_NETLOG_FILE="${L2_PROJECT_ROOT}/net_telemetry.log"
     _L2_SLOT_PID_FILE=""
     _L2_CLEANUP_DONE=0
-    local _dualbox_dir
+    local _dualbox_dir _prefix_name
     _dualbox_dir="$(dualbox_dir)"
+    _prefix_name="$(basename "${prefix_path}")"
+    _L2_DUALBOX_DIR="${_dualbox_dir}"
     mkdir -p "${_dualbox_dir}" "${L2_LOGS_DIR}" "${DXVK_STATE_CACHE_PATH}"
     local _instance_slot=1
 
@@ -489,13 +501,28 @@ cmd_run() {
             return 0
         fi
         _L2_CLEANUP_DONE=1
-        for _pid in "${_L2_AUTH_PROXY_PID:-}" "${_L2_MSN_BRIDGE_PID:-}" "${_L2_PREWARM_PID:-}" "${_L2_NETLOG_PID:-}"; do
+        for _pid in "${_L2_MSN_BRIDGE_PID:-}" "${_L2_PREWARM_PID:-}" "${_L2_NETLOG_PID:-}"; do
             if [[ -n "${_pid}" ]] && kill -0 "${_pid}" 2>/dev/null; then
                 kill "${_pid}" 2>/dev/null || true
                 wait "${_pid}" 2>/dev/null || true
             fi
         done
         dualbox_release_slot "${_L2_SLOT_PID_FILE:-}"
+        # The auth relay belongs to the Wine prefix: stopped only when no other launcher of the prefix is left.
+        if [[ -n "${_L2_RELAY_PREFIX:-}" ]]; then
+            if [[ "${_L2_IN_LAUNCH_LOCK:-0}" == "1" ]]; then
+                dualbox_relay_release "${_L2_DUALBOX_DIR}" "${_L2_RELAY_PREFIX}"  # this shell already holds it
+            else
+                (
+                    command -v flock >/dev/null 2>&1 && flock -w 5 8
+                    dualbox_relay_release "${_L2_DUALBOX_DIR}" "${_L2_RELAY_PREFIX}"
+                ) 8>"${_L2_DUALBOX_DIR}/launch.lock"
+            fi
+        fi
+        if [[ -n "${_L2_AUTH_PROXY_PID:-}" ]] && kill -0 "${_L2_AUTH_PROXY_PID}" 2>/dev/null \
+                && ! dualbox_relay_port "${_L2_DUALBOX_DIR}" "${_L2_RELAY_PREFIX:-}" >/dev/null; then
+            kill "${_L2_AUTH_PROXY_PID}" 2>/dev/null || true  # started by us and not recorded as a shared relay
+        fi
         if [[ -n "${_L2_NETLOG_FILE:-}" && -f "${_L2_NETLOG_FILE}" ]]; then
             (
                 if command -v flock >/dev/null 2>&1; then
@@ -516,6 +543,7 @@ cmd_run() {
         if command -v flock >/dev/null 2>&1; then
             flock -w 5 9 || true
         fi
+        _L2_IN_LAUNCH_LOCK=1
         local slot1_file="${_dualbox_dir}/slot_1.pid"
         local slot1_pid="" _slot_rest
         if [[ -f "${slot1_file}" ]]; then
@@ -544,7 +572,7 @@ cmd_run() {
             log_error "Hay otra sesión de ${s_id} abierta en modo '${_active_slot}'; ciérrala antes de usar el modo '${mode_option_slot}'."
             exit 1
         fi
-        dualbox_write_slot "${_L2_SLOT_PID_FILE}" "${s_id}" "${mode_option_slot}"
+        dualbox_write_slot "${_L2_SLOT_PID_FILE}" "${s_id}" "${mode_option_slot}" "${_prefix_name}"
         local -a _slot_tpl=()
         if [[ -n "${mode_option_template}" ]]; then
             _slot_tpl=(--template "${L2_CONFIG_DIR}/${mode_option_template}")
@@ -554,14 +582,14 @@ cmd_run() {
         if [[ "${_slot_res}" != "unchanged" ]]; then
             log_info "Option.ini del modo '${mode_option_slot}' activo (${_slot_res})."
         fi
+        # La pantalla es la misma en todos los modos: el Option.ini del modo toma la del diario (adapt_display)
+        if [[ "${mode_option_slot}" != "diario" && -f "${client_system_dir}/Option.diario.ini" ]]; then
+            python3 "${SCRIPT_DIR}/adapt_display.py" --option-ini "${client_system_dir}/Option.ini" \
+                --like-option-ini "${client_system_dir}/Option.diario.ini" \
+                || log_warn "No se pudo copiar la pantalla del diario al Option.ini del modo '${mode_option_slot}'."
+        fi
 
         if [[ -n "${proxy_host}" ]]; then
-            local listen_port="${L2_AUTH_PROXY_PORT:-21060}"
-            if [[ -z "${L2_AUTH_PROXY_PORT:-}" ]] && command -v ss >/dev/null 2>&1; then
-                while ss -tln 2>/dev/null | grep -qE ":${listen_port}[[:space:]]"; do
-                    listen_port=$((listen_port + 1))
-                done
-            fi
             local shim_so="${L2_PROJECT_ROOT}/tools/shims/l2_auth_redir.so"
             local shim_32="${L2_PROJECT_ROOT}/tools/shims/lib/i386-linux-gnu/l2_auth_redir.so"
             local shim_64="${L2_PROJECT_ROOT}/tools/shims/lib/x86_64-linux-gnu/l2_auth_redir.so"
@@ -569,27 +597,41 @@ cmd_run() {
                 log_error "Falta shim de red: ${shim_so}"
                 exit 1
             fi
-            python3 "${SCRIPT_DIR}/l2_auth_proxy.py" \
-                --listen-port "${listen_port}" \
-                --target-host "${proxy_host}" \
-                --target-port "${proxy_port}" &
-            _L2_AUTH_PROXY_PID=$!
-            if command -v ss >/dev/null 2>&1; then
-                local _w=0
-                while (( _w < 40 )); do
+            _L2_RELAY_PREFIX="${_prefix_name}"
+            local listen_port
+            if listen_port=$(dualbox_relay_port "${_dualbox_dir}" "${_prefix_name}"); then
+                log_info "Auth relay compartido con la otra instancia del prefijo ${_prefix_name} (puerto ${listen_port})."
+            else
+                listen_port="${L2_AUTH_PROXY_PORT:-21060}"
+                if [[ -z "${L2_AUTH_PROXY_PORT:-}" ]] && command -v ss >/dev/null 2>&1; then
+                    while ss -tln 2>/dev/null | grep -qE ":${listen_port}[[:space:]]"; do
+                        listen_port=$((listen_port + 1))
+                    done
+                fi
+                # 9>&-: a helper must not inherit launch.lock, or the lock stays taken for as long as it lives
+                python3 "${SCRIPT_DIR}/l2_auth_proxy.py" \
+                    --listen-port "${listen_port}" \
+                    --target-host "${proxy_host}" \
+                    --target-port "${proxy_port}" 9>&- &
+                _L2_AUTH_PROXY_PID=$!
+                dualbox_relay_claim "${_dualbox_dir}" "${_prefix_name}" "${_L2_AUTH_PROXY_PID}" "${listen_port}"
+                if command -v ss >/dev/null 2>&1; then
+                    local _w=0
+                    while (( _w < 40 )); do
+                        if ! kill -0 "${_L2_AUTH_PROXY_PID}" 2>/dev/null; then
+                            log_error "l2_auth_proxy.py terminó prematuramente (puerto ${listen_port} ocupado o error de red)."
+                            exit 1
+                        fi
+                        if ss -tln 2>/dev/null | grep -qE ":${listen_port}[[:space:]]"; then
+                            break
+                        fi
+                        sleep 0.05
+                        _w=$((_w + 1))
+                    done
                     if ! kill -0 "${_L2_AUTH_PROXY_PID}" 2>/dev/null; then
-                        log_error "l2_auth_proxy.py terminó prematuramente (puerto ${listen_port} ocupado o error de red)."
+                        log_error "l2_auth_proxy.py no pudo iniciar en 127.0.0.1:${listen_port}."
                         exit 1
                     fi
-                    if ss -tln 2>/dev/null | grep -qE ":${listen_port}[[:space:]]"; then
-                        break
-                    fi
-                    sleep 0.05
-                    _w=$((_w + 1))
-                done
-                if ! kill -0 "${_L2_AUTH_PROXY_PID}" 2>/dev/null; then
-                    log_error "l2_auth_proxy.py no pudo iniciar en 127.0.0.1:${listen_port}."
-                    exit 1
                 fi
             fi
             export L2_AUTH_PROXY_PORT="${listen_port}"
@@ -700,7 +742,7 @@ cmd_run() {
                 --tls-cert "${msn_ca_cert}" \
                 --tls-key "${msn_ca_key}" \
                 --project-root "${L2_PROJECT_ROOT}" \
-                --log-file "${msn_log}" &
+                --log-file "${msn_log}" 9>&- &
             _L2_MSN_BRIDGE_PID=$!
             if command -v ss >/dev/null 2>&1; then
                 local _mw=0
@@ -725,6 +767,7 @@ cmd_run() {
         else
             unset L2_MSN_BRIDGE L2_MSN_PORT L2_MSN_TARGET_PORT L2_MSN_PASSPORT_PORT
         fi
+        _L2_IN_LAUNCH_LOCK=0
     } 9>"${_dualbox_dir}/launch.lock"
 
     if command -v ss >/dev/null 2>&1; then
@@ -819,9 +862,16 @@ cmd_run() {
     export DXVK_CONFIG_FILE="${client_system_dir}/dxvk.conf"
     if [[ -n "${mode_dxvk_template}" ]]; then
         # dxvk.conf propio del modo, desplegado desde su plantilla en cada arranque
+        # con el límite de FPS del dxvk.conf diario, que adapt_display ajustó a la pantalla
         local _mode_dxvk="${client_system_dir}/dxvk.${cli_mode}.conf"
-        if ! cmp -s "${L2_CONFIG_DIR}/${mode_dxvk_template}" "${_mode_dxvk}"; then
-            cp -f "${L2_CONFIG_DIR}/${mode_dxvk_template}" "${_mode_dxvk}.tmp.$$"
+        cp -f "${L2_CONFIG_DIR}/${mode_dxvk_template}" "${_mode_dxvk}.tmp.$$"
+        if [[ -f "${client_system_dir}/dxvk.conf" ]]; then
+            python3 "${SCRIPT_DIR}/adapt_display.py" --dxvk-conf "${_mode_dxvk}.tmp.$$" \
+                --like-dxvk-conf "${client_system_dir}/dxvk.conf" || true
+        fi
+        if cmp -s "${_mode_dxvk}.tmp.$$" "${_mode_dxvk}"; then
+            rm -f "${_mode_dxvk}.tmp.$$"
+        else
             mv -f "${_mode_dxvk}.tmp.$$" "${_mode_dxvk}"
         fi
         export DXVK_CONFIG_FILE="${_mode_dxvk}"
@@ -831,30 +881,32 @@ cmd_run() {
     export WINEDEBUG="${WINEDEBUG:--all,err+seh,err+virtual,err+vulkan,err+winediag}"
     export PULSE_LATENCY_MSEC="${PULSE_LATENCY_MSEC:-60}"
     if [[ "${opt_dxvk}" != "1" ]]; then
-        export __GL_THREADED_OPTIMIZATIONS="${__GL_THREADED_OPTIMIZATIONS:-1}"
+        # WineD3D ya hace su propio hilo de comandos (CSMT); el de NVIDIA encima es fuente conocida de cuelgues
+        export __GL_THREADED_OPTIMIZATIONS="${__GL_THREADED_OPTIMIZATIONS:-0}"
     fi
 
     if [[ "${opt_tcp_nodelay}" == "1" ]]; then
         export L2_TCP_NODELAY=1
         log_info "Red TCP: TCP_NODELAY + QUICKACK + Thin-Stream + Wi-Fi QoS (DSCP EF) activos por socket."
     fi
-    if [[ -r /dev/ntsync && -w /dev/ntsync ]]; then
-        unset WINEESYNC WINEFSYNC
-        log_info "Sincronización NT: NTSYNC nativo (/dev/ntsync) activo."
-    else
-        log_info "Sincronización NT: /dev/ntsync no disponible (fallback Wine)."
-        if [[ "${opt_esync}" == "1" ]]; then
-            export WINEESYNC=1
-            export STAGING_SHARED_MEMORY=1
-        else
-            unset WINEESYNC
-        fi
-        if [[ "${opt_fsync}" == "1" ]]; then
-            export WINEFSYNC=1
-        else
-            unset WINEFSYNC
-        fi
-    fi
+    # Sincronización NT según lo que el runner soporta de verdad (scripts/lib/wine_sync.sh)
+    local _sync_dev=0 _sync_caps _sync
+    [[ -r /dev/ntsync && -w /dev/ntsync ]] && _sync_dev=1
+    _sync_caps="$(wine_sync_caps "${runner_bin}")"
+    _sync="$(wine_sync_choose "${_sync_caps}" "${_sync_dev}" "${opt_esync}" "${opt_fsync}")"
+    unset WINEESYNC WINEFSYNC
+    case "${_sync}" in
+        ntsync) log_info "Sincronización NT: NTSYNC nativo (/dev/ntsync)." ;;
+        fsync)  export WINEFSYNC=1; log_info "Sincronización NT: fsync (el runner no usa /dev/ntsync)." ;;
+        esync)  export WINEESYNC=1 STAGING_SHARED_MEMORY=1; log_info "Sincronización NT: esync." ;;
+        *)
+            if [[ "${_sync_dev}" == "0" && " ${_sync_caps} " == *" ntsync "* ]]; then
+                log_warn "Sincronización NT: en el wineserver (lenta); /dev/ntsync no disponible: ./scripts/enable_ntsync_hwe.sh"
+            else
+                log_warn "Sincronización NT: en el wineserver (lenta); el runner no soporta ntsync/esync/fsync activos."
+            fi
+            ;;
+    esac
     if [[ "${opt_af16x}" == "1" ]]; then
         export __GL_SHADER_DISK_CACHE=1
         export __GL_SHADER_DISK_CACHE_SKIP_CLEANUP=1
@@ -1016,17 +1068,15 @@ os.replace(tmp, out)
         vkb_conf="${L2_TOOLS_DIR}/vkbasalt/vkBasalt.ab.conf"
         # Las LUT candidatas se leen de PNG (config/l2fx/l2_lut.fxh): vkBasalt revienta si falta la textura,
         # así que se generan antes; si alguna falla, la sesión arranca con la config de producción.
-        local ab_grade ab_status
-        for ab_grade in prev; do
-            if ab_status=$(python3 "${SCRIPT_DIR}/gen_color_lut.py" png --grade "${L2_CONFIG_DIR}/color_grade.${ab_grade}.json" \
-                    --out "${L2_TOOLS_DIR}/vkbasalt/reshade-shaders/Textures/l2_grade_${ab_grade}.png" 2>&1); then
-                log_info "LUT A/B ${ab_grade}: ${ab_status}"
-            else
-                log_warn "LUT A/B ${ab_grade} no disponible (${ab_status}); arrancando sin --ab."
-                vkb_conf="${L2_TOOLS_DIR}/vkbasalt/vkBasalt.conf"
-                break
-            fi
-        done
+        # Solo las l2lut_<nombre> que alguna cadena usa (effects, effects2...).
+        local ab_status
+        if ab_status=$(python3 "${SCRIPT_DIR}/gen_color_lut.py" ab-pngs --vkbasalt-conf "${vkb_conf}" \
+                --grades-dir "${L2_CONFIG_DIR}" --out-dir "${L2_TOOLS_DIR}/vkbasalt/reshade-shaders/Textures" 2>&1); then
+            log_info "LUT A/B: ${ab_status}"
+        else
+            log_warn "LUT A/B no disponible (${ab_status}); arrancando sin --ab."
+            vkb_conf="${L2_TOOLS_DIR}/vkbasalt/vkBasalt.conf"
+        fi
         log_info "Modo A/B: ${vkb_conf}"
     fi
     # Ruta absoluta: la capa lee VKBASALT_CONFIG_FILE desde el cwd de Wine, no desde el del lanzador
@@ -1147,7 +1197,7 @@ os.replace(tmp, out)
 
 cmd_prewarm() {
     local s_id="${1:-l2suda-optimizado-plus}"
-    if [[ ! "${s_id}" =~ ^[a-zA-Z0-9._-]+$ ]]; then
+    if [[ ! "${s_id}" =~ ^[a-zA-Z0-9._-]+$ || "${s_id}" == "." || "${s_id}" == ".." ]]; then
         log_error "ID de servidor inválido: ${s_id}"
         exit 1
     fi
@@ -1354,6 +1404,20 @@ with open(sys.argv[1], "r", encoding="utf-8") as f:
             local _fpid _rest
             read -r _fpid _rest < <(dualbox_read_slot "${launcher_files[$i]}")
             [[ "${_fpid}" == "${pid}" ]] && rm -f "${launcher_files[$i]}"
+        fi
+    done
+
+    # Relays left behind by launchers that had to be forced (the last launcher of a prefix normally stops it)
+    local relay_f relay_prefix
+    for relay_f in "${dualbox_dir}"/relay_*.pid; do
+        [[ -f "${relay_f}" ]] || continue
+        relay_prefix="${relay_f##*/relay_}"
+        relay_prefix="${relay_prefix%.pid}"
+        if [[ "${target}" == "all" || "${relay_prefix}" == "${target}" || "${relay_prefix}" == "${target}-wow64" ]]; then
+            (
+                command -v flock >/dev/null 2>&1 && flock -w 5 8
+                dualbox_relay_release "${dualbox_dir}" "${relay_prefix}"
+            ) 8>"${dualbox_dir}/launch.lock"
         fi
     done
 

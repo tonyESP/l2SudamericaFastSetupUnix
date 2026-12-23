@@ -80,10 +80,12 @@ class TestCli(unittest.TestCase):
         self.assertIn("Actor=6.000000", text)
         self.assertIn("PostProc=0", text)
 
-    def test_wined3d_mode_keeps_daily_overrides(self):
+    def test_wined3d_mode_uses_its_lighter_overrides(self):
+        # the slowest backend should not get the heaviest load (review 2026-12-23)
         rc, text, _ = self._run("--mode", "wined3d")
         self.assertEqual(rc, 0)
-        self.assertIn("RenderActorLimited=6", text)
+        self.assertIn("RenderActorLimited=4", text)
+        self.assertIn("IsKeepMinFrameRate=False", text)
 
     def test_empty_mode_is_daily(self):
         self.assertIn("RenderActorLimited=6", self._run("--mode", "")[1])

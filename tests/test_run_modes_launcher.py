@@ -53,6 +53,19 @@ class TestLauncherModes(unittest.TestCase):
         self.ok("--asedio")
         self.assertIn("SiegeTweak=1", self.t.read("Option.ini"))
 
+    def test_asedio_follows_the_daily_display(self):
+        # quick_setup adapts the daily files to the screen; the siege templates are fixed at 1920x1008@60
+        self.t.write("dxvk.conf", "d3d9.maxFrameRate = 144\n")
+        daily = self.t.read("Option.ini").replace("GamePlayViewportX=1920", "GamePlayViewportX=1280")
+        daily = daily.replace("GamePlayViewportY=1008", "GamePlayViewportY=800")
+        self.t.write("Option.ini", daily)
+        self.ok("--asedio")
+        self.assertIn("GamePlayViewportX=1280", self.t.read("Option.ini"))
+        self.assertIn("GamePlayViewportY=800", self.t.read("Option.ini"))
+        self.assertIn("SkipAnim=1", self.t.read("Option.ini"), "still the siege file")
+        self.assertIn("d3d9.maxFrameRate = 144", self.t.read("dxvk.asedio.conf"))
+        self.assertIn("d3d9.samplerAnisotropy", self.t.read("dxvk.asedio.conf"), "rest of the siege template kept")
+
     def test_wined3d_uses_wine_dlls_and_daily_option_ini(self):
         res = self.ok("--wined3d")
         self.assertIn("WineD3D", res.stdout)

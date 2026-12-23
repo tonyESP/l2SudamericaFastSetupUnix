@@ -246,6 +246,13 @@ class TestEnsureCli(unittest.TestCase):
         self.assertEqual(res.returncode, 0, res.stderr)
         self.assertFalse(os.path.exists(self.lut))
 
+    def test_ensure_sees_lut_in_a_variant_chain(self):
+        # an A/B config may use lut only in effects2: without the .cube vkBasalt paints the screen white
+        self._conf(f"effects = smaa\neffects2 = smaa:lut\nlutFile = \"{self.lut}\"\n")
+        res = self._ensure()
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertTrue(os.path.isfile(self.lut))
+
     def test_ensure_fails_when_lut_effect_has_no_file(self):
         self._conf("effects = smaa:lut:cas\n")
         self.assertNotEqual(self._ensure().returncode, 0)
@@ -362,6 +369,40 @@ class TestRepoGradeKeepsCurrentLook(unittest.TestCase):
         # Warm white balance approved in-game 2026-12-21 (temp 0.5 was indistinguishable from no WB).
         wb = {k: v for k, v in p["white_balance"].items() if not k.startswith("_")}
         self.assertEqual(wb, {"temp": 0.8, "tint": 0.0, "protect_lo": 0.55, "protect_hi": 0.8})
+
+
+class TestAbPngs(unittest.TestCase):
+    """--ab LUT candidates are PNG strips read by l2lut_<name> effects; only those used in some chain are built."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        t = self.tmp.name
+        self.grades = os.path.join(t, "config")
+        os.makedirs(self.grades)
+        with open(os.path.join(self.grades, "color_grade.prev.json"), "w", encoding="utf-8") as f:
+            json.dump(NEUTRAL, f)
+        self.out = os.path.join(t, "Textures")
+        self.conf = os.path.join(t, "ab.conf")
+
+    def run_ab(self, text):
+        with open(self.conf, "w", encoding="utf-8") as f:
+            f.write(text)
+        return subprocess.run([sys.executable, GEN, "ab-pngs", "--vkbasalt-conf", self.conf, "--grades-dir",
+                               self.grades, "--out-dir", self.out], capture_output=True, text=True)
+
+    def test_builds_only_luts_used_in_a_chain(self):
+        res = self.run_ab("effects = smaa\neffects2 = l2lut_prev:smaa\n")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertTrue(os.path.isfile(os.path.join(self.out, "l2_grade_prev.png")))
+
+    def test_unused_lut_is_not_built(self):
+        res = self.run_ab("effects = smaa\neffects2 = smaa\nl2lut_prev = /x.fx\n")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertFalse(os.path.exists(self.out))
+
+    def test_missing_grade_fails(self):
+        self.assertNotEqual(self.run_ab("effects = l2lut_nope\n").returncode, 0)
 
 
 if __name__ == "__main__":

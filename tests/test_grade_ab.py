@@ -184,9 +184,10 @@ class TestAbWiring(unittest.TestCase):
             self.assertEqual(ab[f"l2lut_{name}"], f"/mnt/disk4u/L2/config/l2fx/l2_lut_{name}.fx")
 
     def test_launcher_ensures_pngs_before_ab(self):
-        src = open(L2CTL, encoding="utf-8").read()
-        self.assertIn('gen_color_lut.py" png --grade "${L2_CONFIG_DIR}/color_grade.${ab_grade}.json"', src)
-        self.assertIn("for ab_grade in prev; do", src)
+        # which PNGs get built is tested on behaviour (test_color_lut.TestAbPngs); here only that --ab asks for them
+        with open(L2CTL, encoding="utf-8") as f:
+            src = f.read()
+        self.assertIn('gen_color_lut.py" ab-pngs --vkbasalt-conf "${vkb_conf}"', src)
 
 
 if __name__ == "__main__":

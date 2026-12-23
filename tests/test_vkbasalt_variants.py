@@ -174,6 +174,17 @@ class TestWiring(unittest.TestCase):
         self.assertGreater(i_compat, -1)
         self.assertGreater(i_var, i_compat)
 
+    def test_setup_restores_pristine_sources_when_the_patch_set_changes(self):
+        # a tree patched with an older version of a patch neither reverse- nor forward-applies the new one: the
+        # forward `patch` failed and aborted the setup (review 2026-12-23)
+        src = _read(SETUP_VKB)
+        i_stamp = src.find('PATCH_STAMP="$(cat "${VKBASALT_PATCHES[@]}"')
+        i_reset = src.find('git -C "${VKBASALT_SRC}" reset -q --hard')
+        i_apply = src.find('patch -d "${VKBASALT_SRC}" -p1 --forward')
+        i_mark = src.find('printf \'%s\\n\' "${PATCH_STAMP}" > "${SRC_STAMP_FILE}"')
+        self.assertTrue(-1 < i_stamp < i_reset < i_apply < i_mark, (i_stamp, i_reset, i_apply, i_mark))
+        self.assertIn('!= "${PATCH_STAMP}" ]]; then', src[i_stamp:i_reset])
+
     def test_setup_builds_32bit_layer(self):
         src = _read(SETUP_VKB)
         self.assertIn("-m32", src)

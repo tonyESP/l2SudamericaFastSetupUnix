@@ -10,6 +10,7 @@ forwarding raw packets transparently to the remote AuthServer.
 """
 
 import argparse
+import errno
 import ipaddress
 import selectors
 import signal
@@ -18,13 +19,17 @@ import sys
 import threading
 import time
 from types import FrameType
-from typing import Optional
+from typing import Callable, Optional
 
 _TCP_THIN_LINEAR_TIMEOUTS = 16
 _TCP_THIN_DUPACK = 17
 _DSCP_EF_TOS = 0xB8
 _DEFAULT_MAX_CONNECTIONS = 64
-_DEFAULT_IDLE_TIMEOUT = 300.0
+# 0 = no idle limit: the login link stays quiet on the server-select screen; dead peers are found by keepalive.
+_DEFAULT_IDLE_TIMEOUT = 0.0
+# accept() errors that only mean "this one connection failed" or "out of resources for a moment"
+_TRANSIENT_ACCEPT_ERRORS = {errno.ECONNABORTED, errno.EMFILE, errno.ENFILE, errno.ENOBUFS, errno.ENOMEM,
+                            errno.EINTR, errno.EPROTO, errno.EPERM}
 
 
 def _validate_port(port: int, label: str) -> None:
@@ -60,8 +65,11 @@ def _relay_pair(
     client_sock: socket.socket,
     remote_sock: socket.socket,
     idle_timeout: float = _DEFAULT_IDLE_TIMEOUT,
+    poll_interval: float = 30.0,
 ) -> None:
-    """Forward bytes bidirectionally with selectors (supports FD > 1023) and half-close."""
+    """Forward bytes bidirectionally with selectors (supports FD > 1023) and half-close.
+
+    ``idle_timeout`` <= 0 keeps a quiet connection open for as long as both peers keep it."""
     quickack = getattr(socket, "TCP_QUICKACK", 12)
     selector = selectors.DefaultSelector()
     open_sides = {client_sock, remote_sock}
@@ -72,9 +80,10 @@ def _relay_pair(
         selector.register(remote_sock, selectors.EVENT_READ, data=client_sock)
 
         while open_sides:
-            events = selector.select(timeout=min(30.0, idle_timeout))
+            wait = min(poll_interval, idle_timeout) if idle_timeout > 0 else poll_interval
+            events = selector.select(timeout=wait)
             if not events:
-                if time.monotonic() - last_activity >= idle_timeout:
+                if idle_timeout > 0 and time.monotonic() - last_activity >= idle_timeout:
                     return
                 continue
             for key, _ in events:
@@ -122,7 +131,9 @@ def _handle_client(
     sem: threading.BoundedSemaphore,
     idle_timeout: float,
 ) -> None:
-    """Connect to the upstream AuthServer and relay traffic for one client."""
+    """Connect to the upstream AuthServer and relay traffic for one client.
+
+    Always closes both sockets and releases the connection slot, whatever fails."""
     remote_sock: Optional[socket.socket] = None
     try:
         _tune_tcp_socket(client_sock)
@@ -132,20 +143,46 @@ def _handle_client(
             )
             remote_sock.settimeout(None)
             _tune_tcp_socket(remote_sock)
-        except OSError as exc:
+        except (OSError, UnicodeError, ValueError) as exc:
             print(
                 f"[l2_auth_proxy] upstream connect failed {target_host}:{target_port}: {exc}",
                 file=sys.stderr,
                 flush=True,
             )
-            client_sock.close()
-            if remote_sock is not None:
-                remote_sock.close()
             return
-
         _relay_pair(client_sock, remote_sock, idle_timeout=idle_timeout)
     finally:
+        client_sock.close()
+        if remote_sock is not None:
+            remote_sock.close()
         sem.release()
+
+
+def _accept_loop(
+    server_sock,
+    handle: Callable[[socket.socket], None],
+    sem: threading.BoundedSemaphore,
+    stop: threading.Event,
+    retry_delay: float = 0.1,
+) -> None:
+    """Accept clients until ``stop`` is set; ``handle`` runs once per accepted socket (it owns the slot)."""
+    while not stop.is_set():
+        try:
+            client_sock, _ = server_sock.accept()
+        except socket.timeout:
+            continue
+        except OSError as exc:
+            if exc.errno in _TRANSIENT_ACCEPT_ERRORS:
+                print(f"[l2_auth_proxy] WARN: accept: {exc}; reintentando", file=sys.stderr, flush=True)
+                time.sleep(retry_delay)
+                continue
+            print(f"[l2_auth_proxy] accept error: {exc}", file=sys.stderr, flush=True)
+            return
+        if not sem.acquire(blocking=False):
+            print("[l2_auth_proxy] WARN: max connections reached; dropping client", file=sys.stderr, flush=True)
+            client_sock.close()
+            continue
+        handle(client_sock)
 
 
 def run_proxy(
@@ -192,25 +229,15 @@ def run_proxy(
 
     sem = threading.BoundedSemaphore(max_connections)
 
+    def _spawn(client_sock: socket.socket) -> None:
+        threading.Thread(
+            target=_handle_client,
+            args=(client_sock, target_host, target_port, connect_timeout, sem, idle_timeout),
+            daemon=True,
+        ).start()
+
     try:
-        while not local_stop.is_set():
-            try:
-                client_sock, _ = server_sock.accept()
-            except socket.timeout:
-                continue
-            except OSError as exc:
-                print(f"[l2_auth_proxy] accept error: {exc}", file=sys.stderr, flush=True)
-                break
-            if not sem.acquire(blocking=False):
-                print("[l2_auth_proxy] WARN: max connections reached; dropping client", file=sys.stderr, flush=True)
-                client_sock.close()
-                continue
-            worker = threading.Thread(
-                target=_handle_client,
-                args=(client_sock, target_host, target_port, connect_timeout, sem, idle_timeout),
-                daemon=True,
-            )
-            worker.start()
+        _accept_loop(server_sock, _spawn, sem, local_stop)
     finally:
         server_sock.close()
 

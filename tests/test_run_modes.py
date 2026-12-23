@@ -48,6 +48,16 @@ class TestDeclaration(unittest.TestCase):
         self.assertIs(m["vkbasalt"], False)
         self.assertNotIn("option_template", m, "wined3d shares the daily Option.ini")
 
+    def test_wined3d_mode_lightens_the_heaviest_overrides(self):
+        data = load()
+        daily = data["servers"]["l2suda-optimizado"]["option_overrides"]
+        w = data["modes"]["wined3d"]["option_overrides"]
+        self.assertLess(int(w["Video"]["RenderActorLimited"]), int(daily["Video"]["RenderActorLimited"]))
+        self.assertLess(int(w["Video"]["WeatherEffect"]), int(daily["Video"]["WeatherEffect"]))
+        self.assertLess(int(w["L2WaterEffect"]["EffectType"]), int(daily["L2WaterEffect"]["EffectType"]))
+        self.assertEqual(w["ClippingRange"], daily["ClippingRange"], "same view distance")
+        self.assertEqual(w["Video"]["IsKeepMinFrameRate"], "False", "not the engine's global low-quality mode")
+
     def test_mode_keys_are_known(self):
         allowed = set(run_modes.MODE_KEYS)
         for name, m in load()["modes"].items():

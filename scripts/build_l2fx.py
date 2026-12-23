@@ -24,6 +24,9 @@ import sys
 import tempfile
 from typing import Dict, List, Tuple
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import vkbasalt_conf  # noqa: E402
+
 BUILD_VERSION = "1"
 STAMP = ".l2fx-source-sha256"
 
@@ -127,13 +130,7 @@ def ensure(quint_dir: str, out_dir: str) -> str:
 def _parse(path: str) -> Tuple[List[str], Dict[str, str]]:
     with open(path, "r", encoding="utf-8") as f:
         lines = f.readlines()
-    kv: Dict[str, str] = {}
-    for raw in lines:
-        line = raw.strip()
-        if line and not line.startswith("#") and "=" in line:
-            k, v = line.split("=", 1)
-            kv[k.strip()] = v.strip().strip('"')
-    return lines, kv
+    return lines, vkbasalt_conf.read(path)
 
 
 def uses_depth(conf: str) -> bool:
@@ -142,19 +139,21 @@ def uses_depth(conf: str) -> bool:
 
 
 def sanitize(conf: str, out: str) -> str:
-    """Return a config path whose ReShade effects all exist; writes ``out`` only when something is dropped."""
+    """Return a config path whose ReShade effects all exist, in every chain (effects, effects2...); writes ``out``
+    only when something is dropped. depthCapture is turned off only when no chain keeps a depth effect."""
     lines, kv = _parse(conf)
-    effects = [e.strip() for e in kv.get("effects", "").split(":") if e.strip()]
-    keep = [e for e in effects if e in BUILTIN_EFFECTS or os.path.isfile(kv.get(e, ""))]
-    if keep == effects:
+    chains = vkbasalt_conf.chains(kv)
+    present = {e for e in vkbasalt_conf.all_effects(kv) if e in BUILTIN_EFFECTS or os.path.isfile(kv.get(e, ""))}
+    kept = {key: [e for e in chain if e in present] for key, chain in chains.items()}
+    if kept == chains:
         return conf
-    dropped = [e for e in effects if e not in keep]
-    depth_left = any(e not in BUILTIN_EFFECTS for e in keep)
+    dropped = sorted(vkbasalt_conf.all_effects(kv) - present)
+    depth_left = any(e not in BUILTIN_EFFECTS for chain in kept.values() for e in chain)
     new: List[str] = [f"# Generado por build_l2fx.py desde {conf}: sin {', '.join(dropped)} (archivo .fx ausente)\n"]
     for raw in lines:
         key = raw.split("=", 1)[0].strip() if "=" in raw and not raw.lstrip().startswith("#") else ""
-        if key == "effects":
-            new.append(f"effects = {':'.join(keep)}\n")
+        if key in kept:
+            new.append(f"{key} = {':'.join(kept[key])}\n")
         elif key == DEPTH_EFFECTS_KEY and not depth_left:
             new.append(f"{DEPTH_EFFECTS_KEY} = off\n")
         else:

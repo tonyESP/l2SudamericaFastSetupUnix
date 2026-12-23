@@ -152,3 +152,73 @@ class TestAuthProxy(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestAuthProxyRobustness(unittest.TestCase):
+    """Review 2026-12-23: one failed accept() ended the relay for the whole session, a login screen left alone
+    for 5 minutes was cut, and an upstream error other than OSError leaked the client socket."""
+
+    def setUp(self):
+        sys.path.insert(0, os.path.join(PROJECT_ROOT, "scripts"))
+        import l2_auth_proxy
+        self.p = l2_auth_proxy
+
+    def test_transient_accept_errors_do_not_stop_the_relay(self):
+        import errno
+        import threading
+        stop = threading.Event()
+        served = []
+
+        class FakeServer:
+            calls = 0
+
+            def accept(self):
+                FakeServer.calls += 1
+                if FakeServer.calls == 1:
+                    raise ConnectionAbortedError(errno.ECONNABORTED, "aborted")
+                if FakeServer.calls == 2:
+                    raise OSError(errno.EMFILE, "too many open files")
+                stop.set()
+                a, b = socket.socketpair()
+                b.close()
+                return a, ("127.0.0.1", 1)
+
+        self.p._accept_loop(FakeServer(), lambda sock: served.append(sock) or sock.close(),
+                            threading.BoundedSemaphore(4), stop, retry_delay=0)
+        self.assertEqual(len(served), 1, "the relay kept accepting after two transient errors")
+
+    def test_fatal_accept_error_ends_the_loop(self):
+        import errno
+        import threading
+
+        class Broken:
+            def accept(self):
+                raise OSError(errno.EBADF, "bad fd")
+
+        self.p._accept_loop(Broken(), lambda s: None, threading.BoundedSemaphore(1), threading.Event(), retry_delay=0)
+
+    def test_idle_connection_is_kept_by_default(self):
+        import threading
+        c_in, c_out = socket.socketpair()
+        r_in, r_out = socket.socketpair()
+        t = threading.Thread(target=self.p._relay_pair, args=(c_in, r_in),
+                             kwargs={"poll_interval": 0.05}, daemon=True)
+        t.start()
+        time.sleep(0.4)
+        c_out.sendall(b"still here")
+        r_out.settimeout(2)
+        self.assertEqual(r_out.recv(64), b"still here")
+        for s in (c_out, r_out):
+            s.close()
+        t.join(2)
+
+    def test_upstream_error_closes_the_client_and_frees_the_slot(self):
+        import threading
+        a, b = socket.socketpair()
+        sem = threading.BoundedSemaphore(1)
+        sem.acquire()
+        self.p._handle_client(a, "x" * 300, 2106, 1.0, sem, idle_timeout=0)  # IDNA label too long: UnicodeError
+        b.settimeout(2)
+        self.assertEqual(b.recv(8), b"", "client socket closed")
+        self.assertTrue(sem.acquire(blocking=False), "connection slot released")
+        b.close()

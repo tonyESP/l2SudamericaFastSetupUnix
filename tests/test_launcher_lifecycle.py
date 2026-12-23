@@ -34,17 +34,28 @@ class Base(unittest.TestCase):
         return sorted(n for n in os.listdir(self.t.dualbox) if n.startswith("slot_"))
 
     def start_run(self, *args, **extra):
+        # output to a file, not a pipe: helpers that outlive the launcher (a relay shared with another client)
+        # inherit it, and a pipe would never reach EOF
         env = self.t.env(**extra)
+        out = open(os.path.join(self.t.root, f"run_{len(os.listdir(self.t.root))}.log"), "w+")
+        self.addCleanup(out.close)
         proc = subprocess.Popen([os.path.join(self.t.root, "scripts", "l2_ctl.sh"), "run", self.t.profile, *args],
-                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env,
-                                cwd=self.t.root, start_new_session=True)
+                                stdout=out, stderr=subprocess.STDOUT, env=env, cwd=self.t.root,
+                                start_new_session=True)
+        proc.output = out
         self.addCleanup(self._reap, proc)
         return proc
+
+    def finish(self, proc, timeout=30):
+        """Wait for a launcher started with start_run; returns its output."""
+        proc.wait(timeout=timeout)
+        proc.output.seek(0)
+        return proc.output.read()
 
     def _reap(self, proc):
         if proc.poll() is None:
             os.killpg(proc.pid, signal.SIGKILL)
-        proc.communicate()
+            proc.wait()
 
     def wait_for(self, cond, timeout=30.0):
         end = time.monotonic() + timeout
@@ -63,8 +74,17 @@ class TestDualBoxSlots(Base):
         res = self.t.run()
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
         seen = self.t.slots_seen_by_wine()
-        self.assertEqual(seen[1:], [self.t.profile, "diario"], seen)
+        self.assertEqual(seen[1:], [self.t.profile, "diario", self.t.profile], seen)
         self.assertEqual(self.slot_files(), [], "slot released at exit")
+
+    def test_launch_lock_is_free_while_the_game_runs(self):
+        # helpers started inside the locked launch phase (auth relay, MSN bridge) inherited the lock fd and kept the
+        # lock taken for the whole session: a second launcher waited 5 s and then went on without it
+        import fcntl
+        self.start_run(FAKE_WINE_SLEEP="60")
+        self.assertTrue(self.wait_for(lambda: self.t.wine_env() != {}), "game never started")
+        with open(os.path.join(self.t.dualbox, "launch.lock")) as f:
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)  # raises BlockingIOError if still held
 
     def test_stale_slot_with_reused_pid_is_ignored(self):
         holder = self.t.hold(os.path.join(self.t.root, "not-a-launcher"))
@@ -95,6 +115,33 @@ class TestDualBoxSlots(Base):
         self.assertEqual(self.slot_files(), ["slot_1.pid"], "the other launcher's slot is left alone")
 
 
+class TestSharedRelay(Base):
+    """Two clients of one Wine prefix share a wineserver, which connects with the FIRST client's environment: the
+    auth relay belongs to the prefix and must outlive the first client while the second one still plays."""
+
+    def game_pids(self):
+        return sorted(self.t.tree_processes(r"bin/wine .*L2\.exe"))
+
+    def test_second_client_reuses_the_relay_and_it_outlives_the_first(self):
+        first = self.start_run(FAKE_WINE_SLEEP="60")
+        self.assertTrue(self.wait_for(lambda: len(self.game_pids()) == 1), "first game never started")
+        port = self.t.wine_env()["L2_AUTH_PROXY_PORT"]
+        second = self.start_run(FAKE_WINE_SLEEP="60")
+        self.assertTrue(self.wait_for(lambda: len(self.game_pids()) == 2), "second game never started")
+        self.assertEqual(self.t.wine_env()["L2_AUTH_PROXY_PORT"], port, "second client uses the same relay")
+        self.assertEqual(len(self.t.tree_processes("l2_auth_proxy.py")), 1)
+
+        os.kill(self.game_pids()[0], signal.SIGTERM)  # the first player quits
+        self.finish(first)
+        time.sleep(0.3)
+        self.assertEqual(len(self.t.tree_processes("l2_auth_proxy.py")), 1, "relay still serves the second client")
+
+        os.kill(self.game_pids()[0], signal.SIGTERM)
+        self.finish(second)
+        self.assertTrue(self.wait_for(lambda: self.t.tree_processes("l2_auth_proxy.py") == [], 5))
+        self.assertFalse([n for n in os.listdir(self.t.dualbox) if n.startswith("relay_")])
+
+
 class TestSignals(Base):
     def test_term_during_launch_phase_does_not_launch(self):
         # A slow `ss` (port probing for the auth relay) holds the launcher inside its launch phase.
@@ -105,7 +152,7 @@ class TestSignals(Base):
         proc = self.start_run()
         self.assertTrue(self.wait_for(lambda: self.slot_files() != [], 20), "launcher never claimed a slot")
         proc.send_signal(signal.SIGTERM)
-        out, _ = proc.communicate(timeout=30)
+        out = self.finish(proc)
         self.assertEqual(proc.returncode, 143, out)
         self.assertEqual(self.t.wine_env(), {}, "the game must not start after a SIGTERM:\n" + out)
         self.assertEqual(self.slot_files(), [])
@@ -119,7 +166,7 @@ class TestStop(Base):
         self.assertTrue(self.wait_for(lambda: self.t.wine_env() != {}), "game never started")
         res = self.t.script("l2_ctl.sh", "stop", self.t.profile)
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
-        out, _ = proc.communicate(timeout=30)
+        out = self.finish(proc)
         with open(os.path.join(self.t.root, "logs", f"last_run_{self.t.profile}.log")) as f:
             self.assertIn("=== L2 Exit", f.read())
         self.assertNotEqual(proc.returncode, -signal.SIGKILL, out)

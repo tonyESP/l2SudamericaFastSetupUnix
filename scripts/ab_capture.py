@@ -359,8 +359,8 @@ def run(args: argparse.Namespace) -> int:
                 time.sleep(args.interval)
             manifest["captures"][step.label] = files
             print(f"[AB] {step.label}: {len(files)} capturas", flush=True)
-    except Exception:
-        # never leave the player in a test mode
+    except BaseException:
+        # never leave the player in a test mode, Ctrl+C included
         try:
             xs.press(keys["variants"][1])
         except Exception:

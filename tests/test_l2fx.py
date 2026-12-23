@@ -170,6 +170,30 @@ class TestSanitize(unittest.TestCase):
         self.assertIn("depthCapture = off\n", text)
         self.assertIn("toggleKey = Right\n", text, "unrelated settings are kept")
 
+    def test_every_variant_chain_is_sanitized(self):
+        # --ab configs carry effects2/effects3 (vkbasalt-ab-variants.patch); vkBasalt aborts on any missing .fx
+        mxao_ab = os.path.join(self.tmp.name, "l2_mxao_ab.fx")
+        with open(self.conf, "a", encoding="utf-8") as f:
+            f.write(f"effects2 = mxaoab:smaa:lut\nmxaoab = \"{mxao_ab}\"\neffects3 = smaa\n")
+        open(self.fx, "w").close()  # production chain complete; only the variant misses its file
+        path = self._sanitize()
+        self.assertEqual(path, self.out)
+        with open(self.out, encoding="utf-8") as f:
+            text = f.read()
+        self.assertIn("effects = mxao:smaa:deband:lut:dls\n", text)
+        self.assertIn("effects2 = smaa:lut\n", text)
+        self.assertIn("depthCapture = on\n", text, "mxao in the first chain still needs depth")
+
+    def test_depth_stays_on_while_any_chain_needs_it(self):
+        gi = os.path.join(self.tmp.name, "l2_gi.fx")
+        open(gi, "w").close()
+        with open(self.conf, "a", encoding="utf-8") as f:
+            f.write(f"effects2 = l2gi:smaa\nl2gi = \"{gi}\"\n")
+        with open(self._sanitize(), encoding="utf-8") as f:
+            text = f.read()
+        self.assertIn("effects = smaa:deband:lut:dls\n", text)
+        self.assertIn("depthCapture = on\n", text, "effects2 still has a depth effect")
+
     def test_conf_uses_depth(self):
         self.assertTrue(b.uses_depth(self.conf))
         with open(self.conf, "w", encoding="utf-8") as f:

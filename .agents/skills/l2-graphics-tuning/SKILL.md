@@ -1,20 +1,20 @@
 ---
 name: l2-graphics-tuning
-description: Perfil gráfico seguro de máxima calidad en modo ventana para Lineage 2 bajo WineD3D y configuración de teclas F1-F12 en portátiles Linux.
+description: Perfil gráfico seguro de máxima calidad en modo ventana para Lineage 2 (DXVK + vkBasalt en producción, WineD3D como respaldo --wined3d) y configuración de teclas F1-F12 en portátiles Linux.
 ---
 
-# L2 Graphics & Input Tuning (WineD3D / Linux)
+# L2 Graphics & Input Tuning (DXVK + vkBasalt / Linux)
 
-Guía de configuración estable para obtener máxima nitidez y distancia de dibujado en Lineage 2 Interlude bajo WineD3D sin provocar crashes de shaders ni bloqueos de teclado en portátil.
+Guía de configuración estable para obtener máxima nitidez y distancia de dibujado en Lineage 2 Interlude sin provocar crashes de shaders ni bloqueos de teclado en portátil. Producción: DXVK + vkBasalt (sección 3). WineD3D solo como respaldo (`--wined3d`). Fuente de verdad de valores: `config/servers.json` (`option_overrides`), `config/vkBasalt.conf.template`, `config/color_grade.json` y `tests/test_visual_baseline.py`; esta guía no repite cifras que cambian.
 
 ## 1. Perfil seguro de máxima calidad en `system/Option.ini`
 
-Bajo **WineD3D** (cuando `d3d9` nativo/DXVK no es compatible con el binario del servidor), se pueden subir al máximo texturas, modelos y distancia de dibujado, pero **hay que evitar** las opciones de shader/postprocesado que rompen `D3DDrv.dll`:
+Con cualquier backend (DXVK o el respaldo WineD3D) se pueden subir al máximo texturas, modelos y distancia de dibujado, pero **hay que evitar** las opciones de shader/postprocesado que rompen `D3DDrv.dll`:
 
 - **Seguras al máximo**:
   - `TextureDetail=0` (máxima resolución de texturas)
   - `ModelDetail=0` (máximo detalle de modelos)
-  - `TerrainClippingRange` y `PawnClippingRange` altos
+  - `[ClippingRange]` `Terrain=8` (máximo del motor: con 10 el cliente descarta la sección entera), `Actor/StaticMesh/StaticMeshLod=8`
   - `UseTrilinear=True`, `UseSpecular=True`
 - **Modo ventana 1080p**:
   - `StartupFullScreen=False`
@@ -39,24 +39,25 @@ Bajo **WineD3D** (cuando `d3d9` nativo/DXVK no es compatible con el binario del 
 Para llevar el cliente más allá de WineD3D sin tocar `l2.ini` (cifrado RSA) ni paquetes `.utx`:
 
 - **DXVK (`dxvk.conf`)**:
-  - `d3d9.maxFrameRate = 60` (ajustado al panel real `60.06 Hz` para evitar *thermal throttling*).
-  - `d3d9.presentInterval = 0`, `d3d9.maxFrameLatency = 1`, `dxvk.latencySleep = True`.
+  - `d3d9.maxFrameRate` = Hz del panel (60–144, lo ajusta `scripts/adapt_display.py`; `--asedio` hereda el mismo límite).
+  - Ritmo de presentación y latencia: ver `config/dxvk.conf.template` (`dxvk.latencySleep` ya no existe en DXVK 3.x; Reflex experimental con `--reflex`).
   - `dxvk.allowFse = False`, `d3d9.deviceLossOnFocusLoss = False` (mantiene el dispositivo D3D9 activo y evita pantallas negras irrecuperables al pulsar la tecla Windows/Super o hacer Alt-Tab; complementado con `UseTakeFocus=N` en Wine X11 Driver).
   - `d3d9.samplerAnisotropy = 16`, `d3d9.samplerLodBias = -0.375`, `d3d9.clampNegativeLodBias = False`, `d3d9.seamlessCubes = True`, `dxvk.numCompilerThreads = 4` (evita *shimmer*/trama en DXT de 2006 y contención de hilos en dual-box).
 - **Sistema y Red (`l2_ctl.sh`, `l2_auth_redir.so`, `l2_auth_proxy.py`)**:
   - Perfil diario `l2suda-optimizado` (DXVK + cadena vkBasalt, `AF=16x`) y modos de arranque sobre el mismo cliente (`servers.json` `modes`, `scripts/run_modes.py`):
-    1. `--wined3d`: respaldo sin Vulkan (WineD3D).
+    1. `--wined3d`: respaldo sin Vulkan (WineD3D, carga moderada: `RenderActorLimited=4`, `WeatherEffect=1`, agua `EffectType=1`).
     2. `--asedio`: días de asedio / Mass PvP Ultra-FPS (`vkbasalt=false`, DXVK `AF=4x`/`LOD=0.0`, `ModelDetail=1`, `SkipAnim=1`, `PawnShadow=False`, `RenderDeco=False`, `WeatherEffect=0`, `RenderActorLimited=2`, `L2WaterEffect.IsUseEffect=False`, `Pawn=3.0`, `[Audio]` sin música/voz `.ogg`, `[Damage]` sin `HP+/MP+/CP+/EXP+`).
   - **Ergonomía Dual-Box y Escritorio**:
     - `--asedio` tiene su propio `Option.ini` (`system/Option.<modo>.ini` + `.l2_option_mode`); `WindowsInfo.ini`, `iwo/*` y `crest/*` se comparten porque es el mismo cliente.
     - Silenciado automático de audio en 2.ª instancia (`winepulse.drv=d;winealsa.drv=d` cuando `has_active_l2=1`).
+    - Las dos instancias de un mismo prefijo comparten un único auth relay (el wineserver conecta con el entorno de la primera); lo para el último lanzador que sale.
     - Aceleración de ratón Wine desactivada (`MouseSpeed=0`, `MouseThreshold1=0`, `MouseThreshold2=0` en `prefixes/*/user.reg`) para giro de cámara lineal 1:1.
     - Lanzadores `.desktop` e icono [l2-icon.png](file:///mnt/disk4u/L2/config/l2-icon.png) en `config/` (`l2suda-optimizado.desktop`; `l2suda-asedio.desktop` lanza `--asedio`).
-  - Pinning Dual-Box automático (`taskset` + `WINE_CPU_TOPOLOGY`): 1.ª instancia en hilos primarios (`0..7`), 2.ª instancia en hilos SMT (`8..15`), puerto del auth relay auto-incrementado (`21060`, `21061`, ...), omisión de `ram_prewarm` redundante si ya hay `L2.exe` activo, `gamemoderun` y `MangoHud` con `fps_metrics=0.01`.
+  - Pinning Dual-Box automático (`taskset` + `WINE_CPU_TOPOLOGY`): 1.ª instancia en hilos primarios (`0..7`), 2.ª instancia en hilos SMT (`8..15`), un auth relay por prefijo (`21060`; otro prefijo toma el siguiente puerto libre), omisión de `ram_prewarm` redundante si ya hay `L2.exe` activo, `gamemoderun` y `MangoHud` con `fps_metrics=0.01`.
   - Red por socket sin privilegios (`L2_TCP_NODELAY=1`, en 32 y 64 bits con `$LIB`): `TCP_NODELAY` blindado en `setsockopt`, `TCP_QUICKACK`, `TCP_THIN_LINEAR_TIMEOUTS`, `TCP_THIN_DUPACK` e `IP_TOS=0xb8` (DSCP EF / Wi-Fi WMM Voz `AC_VO`) tanto en `l2_auth_redir.so` como en `l2_auth_proxy.py`.
 - **Post-procesado Vulkan 32-bit (`vkBasalt` en `l2suda-optimizado`)**:
   - **Perfil anterior (backup `vkBasalt.conf.bak-remaster`)**: `effects = deband:smaa:vibrance:curves:cas` (`Vibrance=0.38`, `Contrast=0.45`, `casSharpness=0.65`).
-  - **Perfil Remaster Extreme actual (`l2suda-optimizado`)**: `effects = mxao:smaa:deband:lut:dls` (gradación `Tonemap` `Gamma=0.96`/`Exposure=0.04`/`Saturation=0.08` + `Vibrance=0.34` + `Curves` `Contrast=0.32` horneada en LUT 64³ por `scripts/gen_color_lut.py` desde `config/color_grade.json`, emparejada con `Gamma=1.000000` neutro en `Option.ini`; `dlsSharpness=0.30`, `dlsDenoise=0.20`, `smaaThreshold=0.10`; toggle en vivo con la flecha derecha `Right`).
-  - **Motor UE2.5 (`clients/l2suda-optimizado/system/Option.ini`, backup `Option.ini.bak-pre-grad`)**: `Gamma=1.000000`, `PostProc=0`, `L2WaterEffect.EffectType=2`, `[ClippingRange]` ampliado (`Terrain=10`, `Actor=8`, `StaticMesh=8`, `StaticMeshLod=8`, `Pawn=6`).
+  - **Perfil Remaster actual (`l2suda-optimizado`)**: `effects = mxao:smaa:l2gi:l2bloom:deband:lut:dls` (gradación de `config/color_grade.json` —balance de blancos, gamut map, tonemap, vibrance, curvas— horneada en LUT 64³ por `scripts/gen_color_lut.py`, emparejada con `Gamma=1.000000` neutro en `Option.ini`; `l2gi`/`l2bloom` son shaders propios en `config/l2fx/`; valores exactos en las plantillas; toggle en vivo con la flecha derecha `Right`).
+  - **Motor UE2.5 (`clients/l2suda-optimizado/system/Option.ini`, backup `Option.ini.bak-pre-grad`)**: `Gamma=1.000000`, `PostProc=0`, `L2WaterEffect.EffectType=2`, `[ClippingRange]` re-impuesto en cada arranque (`Terrain=8`, `Actor=8`, `StaticMesh=8`, `StaticMeshLod=8`; `Pawn` queda al slider in-game).
   - Mantener `AntiAliasing=0`, `UseAGP=False`, `GPUAnimation=False` y `PostProc=0` en `Option.ini` (con `GPUAnimation=True` crashea en Gatekeeper/ciudad; `PostProc>0`, especialmente `PostProc=3` / HDR, provoca GPF en `FD3DRenderInterface::SetPixelShaderConstant <- UHDREffect::PostRender`; `AntiAliasing>0` puede bloquear `depthCapture` en Vulkan/DXVK). `l2_ctl.sh` sanea automáticamente `UseAGP=False`, `GPUAnimation=False` y `PostProc=0` antes de cada arranque.
 

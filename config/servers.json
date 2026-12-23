@@ -169,11 +169,33 @@
       "option_overrides": {}
     },
     "wined3d": {
-      "description": "Respaldo sin Vulkan: WineD3D (OpenGL), sin DXVK, vkBasalt, MangoHud ni frame generation",
+      "description": "Respaldo sin Vulkan: WineD3D (OpenGL), sin DXVK, vkBasalt, MangoHud ni frame generation; carga moderada (300 actores, clima x0.5, agua sin reflejo completo)",
       "dxvk": false,
       "vkbasalt": false,
       "mangohud": false,
-      "lsfg": false
+      "lsfg": false,
+      "option_overrides": {
+        "Video": {
+          "RenderActorLimited": "4",
+          "WeatherEffect": "1",
+          "IsKeepMinFrameRate": "False",
+          "TextureDetail": "0",
+          "ModelDetail": "0",
+          "SkipAnim": "0",
+          "PawnShadow": "True",
+          "RenderDeco": "True"
+        },
+        "L2WaterEffect": {
+          "IsUseEffect": "True",
+          "EffectType": "1"
+        },
+        "ClippingRange": {
+          "Terrain": "8.000000",
+          "Actor": "8.000000",
+          "StaticMesh": "8.000000",
+          "StaticMeshLod": "8.000000"
+        }
+      }
     }
   }
 }

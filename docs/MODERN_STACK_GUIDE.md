@@ -79,9 +79,11 @@ Notas técnicas de `scripts/enable_ntsync_hwe.sh`:
    ```
 
 ### Comportamiento en `scripts/l2_ctl.sh`
-Cuando `/dev/ntsync` es legible:
-- Hace `unset WINEESYNC WINEFSYNC` para evitar heredar variables antiguas de `scripts/env.sh`.
-- Registra `[INFO] Sincronización NT: NTSYNC nativo (/dev/ntsync) activo.`
+El método sale de lo que el runner soporta de verdad (`scripts/lib/wine_sync.sh`, leído de sus binarios; medido 2026-12-23: `wine-11.22-staging` solo trae ntsync, `lutris-GE-Proton8` solo esync/fsync):
+- Siempre hace `unset WINEESYNC WINEFSYNC` (no heredar variables antiguas de `scripts/env.sh`) y exporta solo la que aplique.
+- `/dev/ntsync` disponible y runner con ntsync → `[INFO] Sincronización NT: NTSYNC nativo (/dev/ntsync).`
+- Runner GE → fsync/esync aunque exista `/dev/ntsync`.
+- Nada aplicable → `[WARN]` con la causa (sincronización lenta en el wineserver).
 
 ### Verificación real
 ```bash
@@ -189,7 +191,7 @@ python3 -m unittest discover -s tests -p "test_*.py" -v
 ```
 
 ### Notas adicionales conocidas
-- **`vkBasalt` con `deband` SPIR-V nativo**: `config/vkBasalt.conf.template` usa `effects = mxao:smaa:deband:lut:dls` (`debandAvgdiff = 2.4`, `debandMaxdiff = 5.0`, `debandMiddiff = 2.2`, `debandRange = 14.0`, `debandIterations = 3`) para eliminar el *banding* de 8 bits en cielos/niebla **antes** de la LUT de color y el afilado `dls` sin suavizar texto de UI. La gradación (antes `tonemap`+`vibrance`+`curves`) se hornea en una LUT 64³ (`scripts/gen_color_lut.py` ← `config/color_grade.json`, regenerada por `l2_ctl.sh run`/`apply_tuning.sh`): una sola cuantización de 8 bits en vez de tres. A/B contra la cadena anterior: `L2_VKBASALT_CONF=tools/vkbasalt/vkBasalt.phaseA.conf ./scripts/l2_ctl.sh run <id>`.
+- **`vkBasalt` con `deband` SPIR-V nativo**: `config/vkBasalt.conf.template` usa `effects = mxao:smaa:l2gi:l2bloom:deband:lut:dls` (`debandAvgdiff = 1.2`, `debandMaxdiff = 5.0`, `debandMiddiff = 1.1`, `debandRange = 14.0`, `debandIterations = 3`) para eliminar el *banding* de 8 bits en cielos/niebla **antes** de la LUT de color y el afilado `dls` sin suavizar texto de UI. La gradación (antes `tonemap`+`vibrance`+`curves`) se hornea en una LUT 64³ (`scripts/gen_color_lut.py` ← `config/color_grade.json`, regenerada por `l2_ctl.sh run`/`apply_tuning.sh`): una sola cuantización de 8 bits en vez de tres. A/B contra la cadena anterior: `L2_VKBASALT_CONF=tools/vkbasalt/vkBasalt.phaseA.conf ./scripts/l2_ctl.sh run <id>`.
 - **Soporte dual `lsfg-vk` (`--v1` / `--v2`)**: `./scripts/setup_lsfg.sh --v2` instala `lsfg-vk v2.0.0` (pipeline *bindless*, ~70% menos VRAM, `allow_fp16`, `conf.toml`, `lsfg-vk-cli`, manifiesto `DISABLE_LSFGVK=1`), y `--v1` restaura `v1.0.0` de forma atómica sin manifiestos duplicados. **Nota importante**: `v2.0.0` exige la rama beta **`lsfg-vk`** de *Lossless Scaling* en Steam (el DLL de la rama estable falla con `Unable to find base shader 'mipmaps' in DLL`); si tu Steam sigue en la rama estable, mantén `--v1`.
   - Con `v2.0.0` activo, `scripts/l2_ctl.sh` genera automáticamente `tools/lsfg_vk/conf.toml`, exporta `LSFGVK_CONFIG`, `LSFGVK_PROFILE=L2` y `LSFGVK_DLL_PATH`, y permite ajustar FP16 con `L2_LSFG_FP16=0|1`.
 - **`sched_ext` (`scx_bpfland` / `scx_lavd`) y `sysctl` reversible**:

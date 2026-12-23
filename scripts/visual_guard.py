@@ -3,7 +3,8 @@
 
 Checks, per installed client declared in config/servers.json:
   * dxvk      -> clients/<id>/system/dxvk.conf == config/<dxvk_template> (default dxvk.conf.template)
-  * option_ini-> clients/<id>/system/Option.ini satisfies option_overrides (restored on next launch)
+  * option_ini-> the daily Option.ini (Option.diario.ini while another mode is active) satisfies option_overrides
+  * qol       -> the declared qol_overlay files (catacomb map) match their MD5
 and globally:
   * vkbasalt  -> tools/vkbasalt/vkBasalt.conf == config/vkBasalt.conf.template (root-relocated)
 
@@ -77,6 +78,30 @@ def _values_equal(a: str, b: str) -> bool:
         return a.strip().lower() == b.strip().lower()
 
 
+def _active_option_slot(sysdir: str) -> str:
+    """Mode whose Option.ini is active (system/.l2_option_mode, written by run_modes.py); 'diario' by default."""
+    marker = _read(os.path.join(sysdir, ".l2_option_mode"))
+    slot = (marker or "").strip()
+    return slot if re.fullmatch(r"[a-z0-9_-]+", slot) else "diario"
+
+
+def _qol_findings(root: str, sid: str, srv: dict) -> List[Finding]:
+    """The declared QoL overlay (catacomb map) must be in place: an update or a repair may have reverted it."""
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import qol_overlay  # noqa: E402
+
+    try:
+        overlay = qol_overlay.parse({"client_dir": os.path.join("clients", sid), **srv})
+    except ValueError as exc:
+        return [{"server": sid, "kind": "config", "detail": f"qol_overlay inválido: {exc}"}]
+    report = qol_overlay.apply(overlay, root, dry_run=True)
+    if not report.missing:
+        return []
+    return [{"server": sid, "kind": "qol",
+             "detail": "archivos QoL ausentes o distintos del MD5 declarado: " + ", ".join(report.missing)
+                       + f" (./scripts/qol_overlay.py apply {sid}; se reaplica en cada 'l2_ctl.sh run')"}]
+
+
 def audit(root: str) -> List[Finding]:
     findings: List[Finding] = []
     cfg = os.path.join(root, "config")
@@ -105,8 +130,10 @@ def audit(root: str) -> List[Finding]:
                     "detail": f"dxvk.conf difiere de {tmpl_name} (./scripts/apply_tuning.sh {sid})",
                 })
 
+        # The overrides belong to the daily Option.ini: while another mode's file is active it is Option.diario.ini
         overrides = srv.get("option_overrides") or {}
-        opt = _read(os.path.join(sysdir, "Option.ini"))
+        opt_name = "Option.ini" if _active_option_slot(sysdir) == "diario" else "Option.diario.ini"
+        opt = _read(os.path.join(sysdir, opt_name))
         if overrides and opt is not None:
             ini = _parse_ini(opt)
             drift = []
@@ -118,8 +145,10 @@ def audit(root: str) -> List[Finding]:
             if drift:
                 findings.append({
                     "server": sid, "kind": "option_ini",
-                    "detail": "; ".join(drift) + " — se restaura en el próximo 'l2_ctl.sh run'",
+                    "detail": f"{opt_name}: " + "; ".join(drift) + " — se restaura en el próximo 'l2_ctl.sh run'",
                 })
+
+        findings.extend(_qol_findings(root, sid, srv))
 
     vk_dir = os.path.join(root, "tools", "vkbasalt")
     if any(s.get("vkbasalt") for s in servers.values()) and os.path.isdir(vk_dir):

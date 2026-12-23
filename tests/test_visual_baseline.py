@@ -538,6 +538,32 @@ class TestVisualGuardAudit(unittest.TestCase):
         os.unlink(os.path.join(self.root, "tools", "vkbasalt", "vkBasalt.conf"))
         self.assertTrue(any(f["kind"] == "vkbasalt" for f in self.vg.audit(self.root)))
 
+    def test_option_ini_of_another_mode_is_not_drift(self):
+        # with --asedio active, Option.ini is the siege file and the daily one waits as Option.diario.ini
+        self._w("clients/p1/system/.l2_option_mode", "asedio\n")
+        self._w("clients/p1/system/Option.ini", "[ClippingRange]\r\nTerrain=4.000000\r\n")
+        self._w("clients/p1/system/Option.diario.ini", "[ClippingRange]\r\nTerrain=10.000000\r\n")
+        self.assertEqual(self.vg.audit(self.root), [])
+        self._w("clients/p1/system/Option.diario.ini", "[ClippingRange]\r\nTerrain=8.000000\r\n")
+        hit = [f for f in self.vg.audit(self.root) if f["kind"] == "option_ini"]
+        self.assertEqual(len(hit), 1)
+        self.assertIn("Option.diario.ini", hit[0]["detail"])
+
+    def test_qol_overlay_missing_or_reverted_is_reported(self):
+        import hashlib
+        data = b"catacomb map"
+        self.servers["servers"]["p1"]["client_dir"] = "clients/p1"
+        self.servers["servers"]["p1"]["qol_overlay"] = {
+            "files": {"system\\zonename-e.dat": hashlib.md5(data).hexdigest().upper()}}
+        self._w("config/servers.json", json.dumps(self.servers))
+        self._w("clients/p1/system/zonename-e.dat", "official")
+        hit = [f for f in self.vg.audit(self.root) if f["kind"] == "qol"]
+        self.assertEqual(len(hit), 1, hit)
+        self.assertIn("zonename-e.dat", hit[0]["detail"])
+        with open(os.path.join(self.root, "clients/p1/system/zonename-e.dat"), "wb") as f:
+            f.write(data)
+        self.assertEqual(self.vg.audit(self.root), [])
+
     def test_cli_exit_code_and_json(self):
         res = subprocess.run([sys.executable, GUARD, "--root", self.root, "--json"],
                              capture_output=True, text=True)

@@ -133,5 +133,16 @@ class TestWinePrefixes(unittest.TestCase):
                 self.assertIn('"UseTakeFocus"="N"', content)
 
 
+class TestProvisionWritesRegistryKeys(unittest.TestCase):
+    def test_registry_keys_go_through_wine_reg_add(self):
+        # appending "[Software\\Wine\\X11 Driver]" was skipped whenever the prefix already had that section, so
+        # UseTakeFocus=N (black screen on Alt-Tab/Super) never landed there (review 2026-12-23)
+        with open(os.path.join(PROJECT_ROOT, "scripts", "provision_prefix.sh"), encoding="utf-8") as f:
+            script = f.read()
+        self.assertIn("reg add 'HKCU\\Software\\Wine\\X11 Driver' /v UseTakeFocus /t REG_SZ /d N /f", script)
+        self.assertIn("reg add 'HKCU\\Software\\Wine\\WineDbg' /v ShowCrashDialog /t REG_DWORD /d 0 /f", script)
+        self.assertNotIn('>> "${PREFIX_PATH}/user.reg"', script)
+
+
 if __name__ == "__main__":
     unittest.main()

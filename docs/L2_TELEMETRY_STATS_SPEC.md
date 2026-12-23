@@ -1,5 +1,7 @@
 # Especificación de Ingeniería: L2 Fair-Play Telemetry & Stats Engine (PvE + PvP)
 
+> **NO IMPLEMENTADO.** Documento de diseño: ninguno de los componentes descritos aquí existe todavía en `scripts/`. Lo único en marcha es la telemetría técnica del lanzador (HUD de DXVK, MangoHud, log de red por sesión).
+
 Documento de diseño técnico y hoja de ruta para el sistema de estadísticas y telemetría **100% fair-play y ban-safe** de **L2 Linux Core** (`l2SudamericaFastSetupUnix`).
 
 ---

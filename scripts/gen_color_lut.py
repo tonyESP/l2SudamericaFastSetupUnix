@@ -35,6 +35,9 @@ import sys
 import tempfile
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import vkbasalt_conf  # noqa: E402
+
 RGB = Tuple[float, float, float]
 Params = Mapping[str, Any]
 
@@ -279,18 +282,6 @@ def sample_trilinear(cube: Sequence[Tuple[int, int, int]], n: int, c: Sequence[f
     return (acc[0], acc[1], acc[2])
 
 
-def _read_conf(path: str) -> Dict[str, str]:
-    out: Dict[str, str] = {}
-    with open(path, "r", encoding="utf-8") as f:
-        for raw in f:
-            line = raw.strip()
-            if not line or line.startswith("#") or "=" not in line:
-                continue
-            k, v = line.split("=", 1)
-            out[k.strip()] = v.strip().strip('"')
-    return out
-
-
 def current_digest(path: str) -> Optional[str]:
     try:
         with open(path, "r", encoding="ascii", errors="replace") as f:
@@ -303,20 +294,19 @@ def current_digest(path: str) -> Optional[str]:
     return None
 
 
-def ensure(vkbasalt_conf: str, grade_json: str, forbid_lut: Optional[str] = None) -> str:
+def ensure(vkbasalt_conf_path: str, grade_json: str, forbid_lut: Optional[str] = None) -> str:
     """Make sure the LUT a vkBasalt config uses exists and matches the grade. Returns a status.
 
     ``forbid_lut``: a LUT path that must never be written (compared after resolving symlinks).
     """
-    conf = _read_conf(vkbasalt_conf)
-    effects = [e.strip() for e in conf.get("effects", "").split(":") if e.strip()]
-    if "lut" not in effects:
+    conf = vkbasalt_conf.read(vkbasalt_conf_path)
+    if "lut" not in vkbasalt_conf.all_effects(conf):
         return "lut no usado"
     lut = conf.get("lutFile")
     if not lut:
-        raise ValueError(f"{vkbasalt_conf}: effect 'lut' sin lutFile")
+        raise ValueError(f"{vkbasalt_conf_path}: effect 'lut' sin lutFile")
     if forbid_lut and os.path.realpath(lut) == os.path.realpath(forbid_lut):
-        raise ValueError(f"{vkbasalt_conf}: lutFile apunta a la LUT protegida {forbid_lut}; "
+        raise ValueError(f"{vkbasalt_conf_path}: lutFile apunta a la LUT protegida {forbid_lut}; "
                          "usa una config vkBasalt con su propio lutFile para un grade alternativo")
     with open(grade_json, "r", encoding="utf-8") as f:
         params = json.load(f)
@@ -370,6 +360,18 @@ def ensure_png(grade_json: str, out: str) -> str:
     return "generado"
 
 
+def ensure_ab_pngs(vkbasalt_conf_path: str, grades_dir: str, out_dir: str) -> List[str]:
+    """Build the PNG of every ``l2lut_<name>`` effect some chain uses, from ``<grades_dir>/color_grade.<name>.json``
+    into ``<out_dir>/l2_grade_<name>.png``. Returns one status line per LUT."""
+    used = sorted(e for e in vkbasalt_conf.all_effects(vkbasalt_conf.read(vkbasalt_conf_path)) if e.startswith("l2lut_"))
+    status = []
+    for effect in used:
+        name = effect[len("l2lut_"):]
+        out = os.path.join(out_dir, f"l2_grade_{name}.png")
+        status.append(f"{name}: {ensure_png(os.path.join(grades_dir, f'color_grade.{name}.json'), out)}")
+    return status
+
+
 def main(argv: List[str]) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -380,6 +382,10 @@ def main(argv: List[str]) -> int:
     e.add_argument("--vkbasalt-conf", required=True)
     e.add_argument("--grade", required=True)
     e.add_argument("--forbid-lut", help="LUT path that must never be rewritten (A/B sessions)")
+    ab = sub.add_parser("ab-pngs")
+    ab.add_argument("--vkbasalt-conf", required=True)
+    ab.add_argument("--grades-dir", required=True)
+    ab.add_argument("--out-dir", required=True)
     pn = sub.add_parser("png")
     pn.add_argument("--grade", required=True)
     pn.add_argument("--out", required=True)
@@ -389,6 +395,8 @@ def main(argv: List[str]) -> int:
             with open(a.grade, "r", encoding="utf-8") as f:
                 write_cube(a.out, json.load(f))
             print(f"generado: {a.out}")
+        elif a.cmd == "ab-pngs":
+            print("; ".join(ensure_ab_pngs(a.vkbasalt_conf, a.grades_dir, a.out_dir)) or "sin LUT candidatas")
         elif a.cmd == "png":
             print(f"{ensure_png(a.grade, a.out)}: {a.out}")
         else:

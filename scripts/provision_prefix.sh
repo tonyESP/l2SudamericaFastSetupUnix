@@ -151,25 +151,21 @@ fi
 if [[ -f "${PREFIX_PATH}/user.reg" ]]; then
     sed -i -E 's/^"MouseSpeed"=.*/"MouseSpeed"="0"/; s/^"MouseThreshold1"=.*/"MouseThreshold1"="0"/; s/^"MouseThreshold2"=.*/"MouseThreshold2"="0"/' "${PREFIX_PATH}/user.reg"
     log_info "Aceleración de ratón desactivada en user.reg (giro 1:1)."
-
-    if ! grep -q '\[Software\\\\Wine\\\\WineDbg\]' "${PREFIX_PATH}/user.reg"; then
-        cat << 'EOF' >> "${PREFIX_PATH}/user.reg"
-
-[Software\\Wine\\WineDbg]
-"ShowCrashDialog"=dword:00000000
-EOF
-        log_info "Ventanas emergentes de crash desactivadas en WineDbg."
-    fi
-
-    if ! grep -q '\[Software\\\\Wine\\\\X11 Driver\]' "${PREFIX_PATH}/user.reg"; then
-        cat << 'EOF' >> "${PREFIX_PATH}/user.reg"
-
-[Software\\Wine\\X11 Driver]
-"UseTakeFocus"="N"
-EOF
-        log_info "UseTakeFocus=N configurado en X11 Driver (evita bloqueos de foco con GNOME/Super)."
-    fi
 fi
+
+# Registry keys through `wine reg add`, not appended to user.reg: an appended section is skipped when the prefix
+# already has one with that name (another X11 Driver setting), and the key never lands. `reg add` is idempotent.
+if "${WINE}" reg add 'HKCU\Software\Wine\WineDbg' /v ShowCrashDialog /t REG_DWORD /d 0 /f >/dev/null 2>&1; then
+    log_info "Ventanas emergentes de crash desactivadas en WineDbg."
+else
+    log_warn "No se pudo escribir ShowCrashDialog en el registro de Wine."
+fi
+if "${WINE}" reg add 'HKCU\Software\Wine\X11 Driver' /v UseTakeFocus /t REG_SZ /d N /f >/dev/null 2>&1; then
+    log_info "UseTakeFocus=N configurado en X11 Driver (evita bloqueos de foco con GNOME/Super)."
+else
+    log_warn "No se pudo escribir UseTakeFocus=N: Alt-Tab o la tecla Super pueden dejar la pantalla en negro."
+fi
+"${WINESERVER}" -w
 
 # Copy DXVK config template if available
 if [[ -f "${L2_CONFIG_DIR}/dxvk.conf.template" ]]; then

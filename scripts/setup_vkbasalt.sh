@@ -177,6 +177,18 @@ else
     log_warn "No se pudo construir tools/vkbasalt/l2fx; el lanzador omitirá MXAO."
 fi
 
+# Stamp of the patch set: a library built from other patches (or upstream) is rebuilt automatically.
+PATCH_STAMP="$(cat "${VKBASALT_PATCHES[@]}" | sha256sum | cut -c1-64)"
+
+# A source tree patched with an older version of a patch neither reverse- nor forward-applies the new one:
+# go back to the pristine upstream tag first, then apply the current set.
+SRC_STAMP_FILE="${VKBASALT_SRC}/.l2-patches-sha256"
+if [[ "$(cat "${SRC_STAMP_FILE}" 2>/dev/null || true)" != "${PATCH_STAMP}" ]]; then
+    log_info "El set de parches cambió: restaurando las fuentes de vkBasalt ${VKBASALT_TAG} antes de parchear..."
+    git -C "${VKBASALT_SRC}" reset -q --hard
+    git -C "${VKBASALT_SRC}" clean -q -fdx
+fi
+
 # Apply patches idempotently and in order (variants patch depends on the compat patch)
 for vkb_patch in "${VKBASALT_PATCHES[@]}"; do
     if patch -d "${VKBASALT_SRC}" -p1 -R --dry-run -s < "${vkb_patch}" >/dev/null 2>&1; then
@@ -186,9 +198,7 @@ for vkb_patch in "${VKBASALT_PATCHES[@]}"; do
         patch -d "${VKBASALT_SRC}" -p1 --forward < "${vkb_patch}"
     fi
 done
-
-# Stamp of the patch set: a library built from other patches (or upstream) is rebuilt automatically.
-PATCH_STAMP="$(cat "${VKBASALT_PATCHES[@]}" | sha256sum | cut -c1-64)"
+printf '%s\n' "${PATCH_STAMP}" > "${SRC_STAMP_FILE}"
 needs_build() {
     local lib="$1"
     [[ "${FORCE}" == "1" || ! -f "${lib}" || "$(cat "${lib}.patches-sha256" 2>/dev/null || true)" != "${PATCH_STAMP}" ]]

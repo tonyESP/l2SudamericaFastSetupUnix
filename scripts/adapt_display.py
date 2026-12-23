@@ -10,7 +10,7 @@ import os
 import re
 import subprocess
 import sys
-from typing import Optional, Tuple
+from typing import Dict, List, Optional, Tuple
 
 TASKBAR_MARGIN_PX = 72
 
@@ -48,92 +48,117 @@ def detect_display_xrandr() -> Tuple[int, int, int, bool]:
     return width, height, hz, borderless
 
 
+DISPLAY_KEYS = ("GamePlayViewportX", "GamePlayViewportY", "StartupResolutionX", "StartupResolutionY", "RefreshRate")
+FRAME_CAP_KEY = "d3d9.maxFrameRate"
+
+
 def _atomic_write_bytes(path: str, data: bytes) -> None:
     tmp = f"{path}.tmp.{os.getpid()}"
-    with open(tmp, "wb") as f:
-        f.write(data)
-    os.replace(tmp, path)
+    try:
+        with open(tmp, "wb") as f:
+            f.write(data)
+        os.replace(tmp, path)
+    finally:
+        if os.path.exists(tmp):
+            os.remove(tmp)
 
 
-def patch_option_ini(
-    path: str, width: int, height: int, hz: int, borderless: bool
-) -> None:
+def _read_lines(path: str) -> Tuple[List[str], str]:
+    # surrogateescape: bytes that are not UTF-8 (Latin-1 text the client writes) round-trip untouched
     with open(path, "rb") as f:
         raw = f.read()
     eol = "\r\n" if b"\r\n" in raw else "\n"
-    text = raw.decode("utf-8", errors="replace")
-    lines = text.splitlines()
+    return raw.decode("utf-8", errors="surrogateescape").splitlines(), eol
 
-    vp_height = height if borderless else max(480, height - TASKBAR_MARGIN_PX)
-    updates = {
-        "GamePlayViewportX": str(width),
-        "GamePlayViewportY": str(vp_height),
-        "StartupResolutionX": str(width),
-        "StartupResolutionY": str(height),
-        "RefreshRate": str(hz),
-    }
 
-    out = []
-    seen = set()
-    in_video = False
-    video_found = False
+def _write_lines(path: str, lines: List[str], eol: str) -> None:
+    _atomic_write_bytes(path, (eol.join(lines) + eol).encode("utf-8", errors="surrogateescape"))
 
-    def flush_missing() -> None:
-        for k, v in updates.items():
-            if k not in seen:
-                out.append(f"{k}={v}")
-                seen.add(k)
+
+def read_ini_section(path: str, section: str, keys: Tuple[str, ...]) -> Dict[str, str]:
+    """Values of ``keys`` in [section] (case-insensitive), as written."""
+    wanted = {k.lower(): k for k in keys}
+    found: Dict[str, str] = {}
+    lines, _ = _read_lines(path)
+    in_section = False
+    for ln in lines:
+        s = ln.strip()
+        if s.startswith("[") and s.endswith("]"):
+            in_section = s[1:-1].strip().lower() == section.lower()
+        elif in_section and "=" in s:
+            k, v = s.split("=", 1)
+            if k.strip().lower() in wanted:
+                found[wanted[k.strip().lower()]] = v.strip()
+    return found
+
+
+def set_ini_section(path: str, section: str, updates: Dict[str, str]) -> None:
+    """Set keys in [section]: existing ones in place (keeping their case), missing ones at the section's end."""
+    lines, eol = _read_lines(path)
+    pending = {k.lower(): (k, v) for k, v in updates.items()}
+    out: List[str] = []
+    in_section = section_found = False
+
+    def flush() -> None:
+        for k, v in pending.values():
+            out.append(f"{k}={v}")
+        pending.clear()
 
     for ln in lines:
         s = ln.strip()
         if s.startswith("[") and s.endswith("]"):
-            if in_video:
-                flush_missing()
-            in_video = s.lower() == "[video]"
-            if in_video:
-                video_found = True
+            if in_section:
+                flush()
+            in_section = s[1:-1].strip().lower() == section.lower()
+            section_found = section_found or in_section
             out.append(ln)
             continue
-
-        if in_video and "=" in ln:
+        if in_section and "=" in ln:
             key = ln.split("=", 1)[0].strip()
-            if key in updates:
-                out.append(f"{key}={updates[key]}")
-                seen.add(key)
+            if key.lower() in pending:
+                out.append(f"{key}={pending.pop(key.lower())[1]}")
                 continue
         out.append(ln)
+    if in_section:
+        flush()
+    elif pending:
+        if not section_found:
+            out.append(f"[{section}]")
+        flush()
+    _write_lines(path, out, eol)
 
-    if in_video:
-        flush_missing()
-    elif not video_found:
-        out.append("[Video]")
-        flush_missing()
 
-    _atomic_write_bytes(path, (eol.join(out) + eol).encode("utf-8"))
+def read_conf_value(path: str, key: str) -> Optional[str]:
+    lines, _ = _read_lines(path)
+    for ln in lines:
+        s = ln.strip()
+        if not s.startswith("#") and "=" in s and s.split("=", 1)[0].strip() == key:
+            return s.split("=", 1)[1].strip()
+    return None
+
+
+def set_conf_value(path: str, key: str, value: str) -> None:
+    lines, eol = _read_lines(path)
+    out, found = [], False
+    for ln in lines:
+        s = ln.strip()
+        if not s.startswith("#") and "=" in s and s.split("=", 1)[0].strip() == key:
+            out.append(f"{key} = {value}")
+            found = True
+        else:
+            out.append(ln)
+    if not found:
+        out.append(f"{key} = {value}")
+    _write_lines(path, out, eol)
+
+
+def patch_option_ini(path: str, width: int, height: int, hz: int, borderless: bool) -> None:
+    vp_height = height if borderless else max(480, height - TASKBAR_MARGIN_PX)
+    set_ini_section(path, "Video", dict(zip(DISPLAY_KEYS, map(str, (width, vp_height, width, height, hz)))))
 
 
 def patch_dxvk_conf(path: str, max_fps: int) -> None:
-    with open(path, "rb") as f:
-        raw = f.read()
-    eol = "\r\n" if b"\r\n" in raw else "\n"
-    lines = raw.decode("utf-8", errors="replace").splitlines()
-
-    found = False
-    out = []
-    for ln in lines:
-        stripped = ln.strip()
-        if not stripped.startswith("#") and "=" in stripped:
-            key = stripped.split("=", 1)[0].strip()
-            if key == "d3d9.maxFrameRate":
-                out.append(f"d3d9.maxFrameRate = {max_fps}")
-                found = True
-                continue
-        out.append(ln)
-
-    if not found:
-        out.append(f"d3d9.maxFrameRate = {max_fps}")
-
-    _atomic_write_bytes(path, (eol.join(out) + eol).encode("utf-8"))
+    set_conf_value(path, FRAME_CAP_KEY, str(max_fps))
 
 
 def main() -> int:
@@ -151,12 +176,31 @@ def main() -> int:
         action="store_true",
         help="No descontar margen de barra de tareas (ideal para Steam Deck 1280x800)",
     )
+    parser.add_argument("--like-option-ini", metavar="SRC",
+                        help="Copiar la pantalla (viewport, resolución, Hz) de otro Option.ini (p. ej. el del diario)")
+    parser.add_argument("--like-dxvk-conf", metavar="SRC",
+                        help="Copiar d3d9.maxFrameRate de otro dxvk.conf (p. ej. el del diario)")
     parser.add_argument(
         "--detect-only",
         action="store_true",
         help="Solo muestra la resolución/Hz detectada y sale",
     )
     args = parser.parse_args()
+
+    if args.like_option_ini or args.like_dxvk_conf:
+        if args.like_option_ini:
+            if not args.option_ini:
+                parser.error("--like-option-ini requiere --option-ini")
+            values = read_ini_section(args.like_option_ini, "Video", DISPLAY_KEYS)
+            if values:
+                set_ini_section(args.option_ini, "Video", values)
+        if args.like_dxvk_conf:
+            if not args.dxvk_conf:
+                parser.error("--like-dxvk-conf requiere --dxvk-conf")
+            cap = read_conf_value(args.like_dxvk_conf, FRAME_CAP_KEY)
+            if cap is not None:
+                set_conf_value(args.dxvk_conf, FRAME_CAP_KEY, cap)
+        return 0
 
     det_w, det_h, det_hz, det_borderless = detect_display_xrandr()
     width = args.width or det_w

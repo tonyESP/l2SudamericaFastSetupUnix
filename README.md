@@ -31,8 +31,8 @@ más muestras…). Historial y mediciones: [`docs/SHADER_ROADMAP.md`](docs/SHADE
 
 **Estabilidad** — el lanzador impone en cada arranque los ajustes que evitan cuelgues del Unreal 2.5
 (`UseAGP=False`, `GPUAnimation=False`, `PostProc=0`, ventana en vez de pantalla completa, sin pantalla negra al
-alt-tab) y repara el `Option.ini` que el cliente reescribe. Dual-box: dos cuentas a la vez con núcleos de CPU,
-puerto de login y audio separados.
+alt-tab) y repara el `Option.ini` que el cliente reescribe. Dual-box: dos cuentas a la vez con núcleos de CPU
+separados; comparten el relay de login del prefijo y la 2.ª ventana arranca sin audio.
 
 **Red** — `l2_auth_proxy.py` + `l2_auth_redir.so` arreglan el login bajo Wine y ajustan cada socket del juego
 (`TCP_NODELAY`, `TCP_QUICKACK`, prioridad DSCP) sin tocar la configuración del sistema.
