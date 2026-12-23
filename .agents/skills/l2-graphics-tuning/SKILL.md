@@ -44,15 +44,14 @@ Para llevar el cliente más allá de WineD3D sin tocar `l2.ini` (cifrado RSA) ni
   - `dxvk.allowFse = False`, `d3d9.deviceLossOnFocusLoss = False` (mantiene el dispositivo D3D9 activo y evita pantallas negras irrecuperables al pulsar la tecla Windows/Super o hacer Alt-Tab; complementado con `UseTakeFocus=N` en Wine X11 Driver).
   - `d3d9.samplerAnisotropy = 16`, `d3d9.samplerLodBias = -0.375`, `d3d9.clampNegativeLodBias = False`, `d3d9.seamlessCubes = True`, `dxvk.numCompilerThreads = 4` (evita *shimmer*/trama en DXT de 2006 y contención de hilos en dual-box).
 - **Sistema y Red (`l2_ctl.sh`, `l2_auth_redir.so`, `l2_auth_proxy.py`)**:
-  - Catálogo de 3 perfiles operativos:
-    1. `l2sudamerica-interlude`: fallback seguro bajo WineD3D.
-    2. `l2suda-optimizado`: días normales (DXVK + vkBasalt Remaster Extreme, `Pawn=6.0`, `AF=16x`).
-    3. `l2suda-asedio`: días de asedio / Mass PvP Ultra-FPS (`vkbasalt=false`, DXVK `AF=4x`/`LOD=0.0`, `ModelDetail=1`, `SkipAnim=1`, `PawnShadow=False`, `RenderDeco=False`, `WeatherEffect=0`, `RenderActorLimited=2`, `L2WaterEffect.IsUseEffect=False`, `Pawn=3.0`, `[Audio]` sin música/voz `.ogg`, `[Damage]` sin `HP+/MP+/CP+/EXP+`).
+  - Perfil diario `l2suda-optimizado` (DXVK + cadena vkBasalt, `AF=16x`) y modos de arranque sobre el mismo cliente (`servers.json` `modes`, `scripts/run_modes.py`):
+    1. `--wined3d`: respaldo sin Vulkan (WineD3D).
+    2. `--asedio`: días de asedio / Mass PvP Ultra-FPS (`vkbasalt=false`, DXVK `AF=4x`/`LOD=0.0`, `ModelDetail=1`, `SkipAnim=1`, `PawnShadow=False`, `RenderDeco=False`, `WeatherEffect=0`, `RenderActorLimited=2`, `L2WaterEffect.IsUseEffect=False`, `Pawn=3.0`, `[Audio]` sin música/voz `.ogg`, `[Damage]` sin `HP+/MP+/CP+/EXP+`).
   - **Ergonomía Dual-Box y Escritorio**:
-    - Sincronización bidireccional automática (`cp -pu`) de `WindowsInfo.ini`, `iwo/*` y `crest/*` entre `l2suda-optimizado` y `l2suda-asedio` al arrancar.
+    - `--asedio` tiene su propio `Option.ini` (`system/Option.<modo>.ini` + `.l2_option_mode`); `WindowsInfo.ini`, `iwo/*` y `crest/*` se comparten porque es el mismo cliente.
     - Silenciado automático de audio en 2.ª instancia (`winepulse.drv=d;winealsa.drv=d` cuando `has_active_l2=1`).
     - Aceleración de ratón Wine desactivada (`MouseSpeed=0`, `MouseThreshold1=0`, `MouseThreshold2=0` en `prefixes/*/user.reg`) para giro de cámara lineal 1:1.
-    - Lanzadores `.desktop` e icono [l2-icon.png](file:///mnt/disk4u/L2/config/l2-icon.png) en `config/` (`l2suda-optimizado.desktop`, `l2suda-asedio.desktop`).
+    - Lanzadores `.desktop` e icono [l2-icon.png](file:///mnt/disk4u/L2/config/l2-icon.png) en `config/` (`l2suda-optimizado.desktop`; `l2suda-asedio.desktop` lanza `--asedio`).
   - Pinning Dual-Box automático (`taskset` + `WINE_CPU_TOPOLOGY`): 1.ª instancia en hilos primarios (`0..7`), 2.ª instancia en hilos SMT (`8..15`), puerto del auth relay auto-incrementado (`21060`, `21061`, ...), omisión de `ram_prewarm` redundante si ya hay `L2.exe` activo, `gamemoderun` y `MangoHud` con `fps_metrics=0.01`.
   - Red por socket sin privilegios (`L2_TCP_NODELAY=1`, en 32 y 64 bits con `$LIB`): `TCP_NODELAY` blindado en `setsockopt`, `TCP_QUICKACK`, `TCP_THIN_LINEAR_TIMEOUTS`, `TCP_THIN_DUPACK` e `IP_TOS=0xb8` (DSCP EF / Wi-Fi WMM Voz `AC_VO`) tanto en `l2_auth_redir.so` como en `l2_auth_proxy.py`.
 - **Post-procesado Vulkan 32-bit (`vkBasalt` en `l2suda-optimizado`)**:

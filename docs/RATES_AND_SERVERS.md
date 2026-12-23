@@ -7,8 +7,7 @@ Todos los perfiles activos apuntan a **Lineage 2 Sudamérica (Interlude C6)** co
 
 | Perfil (`server_id`) | Runner por defecto | Stack gráfico | Política de `update` | Uso recomendado |
 |---|---|---|---|---|
-| `l2sudamerica-interlude` | `wine-11.22-staging-amd64` | WineD3D clásico | Espejado (`mirror_with_primary: true`) | Fallback seguro / compatibilidad |
 | `l2suda-optimizado` | `wine-11.22-staging-amd64` | DXVK `v3.2.1` + `vkBasalt` 32-bit | Primario (`updater.primary: true`) | Juego diario Remaster 60 FPS |
-| `l2suda-optimizado-plus` | `wine-11.22-staging-amd64` (WoW64 en `--lsfg`) | DXVK `v3.2.1` (sin `vkBasalt`) | Espejado preservando QoL (`preserve_files`) | Juego diario con mapas/UI QoL y Frame Gen `--lsfg` |
-| `l2suda-asedio` | `wine-11.22-staging-amd64` | DXVK `v3.2.1` puro (`vkbasalt: false`) | Espejado (`mirror_with_primary: true`) | Asedios / Mass PvP Ultra-FPS |
-| `l2suda-clan-mod` | `wine-11.22-staging-amd64` | DXVK `v3.2.1` puro | Aislado (`mirror_with_primary: false`) | Laboratorio / sandbox independiente |
+| `l2suda-optimizado-plus` | `wine-11.22-staging-amd64` (WoW64 en `--lsfg`) | DXVK `v3.2.1` + `vkBasalt` | Espejado preservando QoL (`preserve_files`) | Juego diario con mapas/UI QoL y Frame Gen `--lsfg` |
+
+Modos de arranque sobre el mismo cliente (`"modes"` en `servers.json`): `--asedio` (DXVK puro, `vkbasalt: false`, `Option.ini` propio: asedios / Mass PvP Ultra-FPS) y `--wined3d` (WineD3D clásico: respaldo sin Vulkan).

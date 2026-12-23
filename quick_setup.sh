@@ -7,7 +7,7 @@
 # 2. Compilación y verificación de shims de red (l2_auth_redir.so)
 # 3. Descarga y configuración de Wine 11.22 Staging (Kron4ek) y DXVK 32-bit
 # 4. Detección, extracción y normalización del cliente L2 Sudamérica
-# 5. Generación de perfiles duales (Remaster Diario vs Asedio Ultra-FPS)
+# 5. Configuración del cliente diario (asedio y WineD3D son modos de arranque: --asedio, --wined3d)
 # 6. Aprovisionamiento de prefijos Wine 32-bit (ratón 1:1, crash-guard)
 # 7. Inyección de plantillas de tuning (dxvk.conf, Option.ini, vkBasalt)
 # 8. Creación de accesos directos en el menú de aplicaciones y en el escritorio
@@ -421,47 +421,9 @@ else
     fi
 fi
 
-# Mirror / hardlink shared heavy assets for siege and interlude profiles (0 duplicate disk space)
-if [[ -d "${OPTI_CLIENT_DIR}" && -d "${OPTI_CLIENT_DIR}/system" && ${DRY_RUN} -eq 0 ]]; then
-    # Remove incompatible legacy d3d9 wrapper if present
+# Remove incompatible legacy d3d9 wrapper if present
+if [[ -d "${OPTI_CLIENT_DIR}/system" && ${DRY_RUN} -eq 0 ]]; then
     rm -f "${OPTI_CLIENT_DIR}/system/d3d9_R21B.dll"
-    
-    # Prepare l2suda-asedio
-    ASEDIO_DIR="${L2_CLIENTS_DIR}/l2suda-asedio"
-    if [[ ! -d "${ASEDIO_DIR}/system" ]]; then
-        log_info "Creando perfil de Asedio (l2suda-asedio) mediante enlaces duros instantáneos..."
-        mkdir -p "${ASEDIO_DIR}"
-        if cp -al "${OPTI_CLIENT_DIR}"/* "${ASEDIO_DIR}/" 2>/dev/null || cp -rn "${OPTI_CLIENT_DIR}"/* "${ASEDIO_DIR}/"; then
-            # Ensure system directory in asedio is independent (stage before swap)
-            if cp -r "${OPTI_CLIENT_DIR}/system" "${ASEDIO_DIR}/system.tmp.$$"; then
-                rm -rf "${ASEDIO_DIR}/system"
-                mv "${ASEDIO_DIR}/system.tmp.$$" "${ASEDIO_DIR}/system"
-            else
-                rm -rf "${ASEDIO_DIR}/system.tmp.$$"
-                log_warn "No se pudo clonar system/ para l2suda-asedio; se conserva el existente."
-            fi
-        else
-            log_warn "Copia incompleta al crear l2suda-asedio; se omitió el reemplazo de system/."
-        fi
-    fi
-
-    # Prepare l2sudamerica-interlude fallback
-    INTERLUDE_DIR="${L2_CLIENTS_DIR}/l2sudamerica-interlude"
-    if [[ ! -d "${INTERLUDE_DIR}/system" ]]; then
-        log_info "Creando perfil fallback (l2sudamerica-interlude)..."
-        mkdir -p "${INTERLUDE_DIR}"
-        if cp -al "${OPTI_CLIENT_DIR}"/* "${INTERLUDE_DIR}/" 2>/dev/null || cp -rn "${OPTI_CLIENT_DIR}"/* "${INTERLUDE_DIR}/"; then
-            if cp -r "${OPTI_CLIENT_DIR}/system" "${INTERLUDE_DIR}/system.tmp.$$"; then
-                rm -rf "${INTERLUDE_DIR}/system"
-                mv "${INTERLUDE_DIR}/system.tmp.$$" "${INTERLUDE_DIR}/system"
-            else
-                rm -rf "${INTERLUDE_DIR}/system.tmp.$$"
-                log_warn "No se pudo clonar system/ para l2sudamerica-interlude; se conserva el existente."
-            fi
-        else
-            log_warn "Copia incompleta al crear l2sudamerica-interlude; se omitió el reemplazo de system/."
-        fi
-    fi
 fi
 
 # ------------------------------------------------------------------------------
@@ -470,7 +432,7 @@ fi
 log_info "Paso 5/7: Aprovisionando prefijos Wine aislados..."
 
 if [[ ${DRY_RUN} -eq 0 ]]; then
-    for s_id in l2suda-optimizado l2suda-asedio; do
+    for s_id in l2suda-optimizado; do
         if [[ ! -d "${L2_PREFIXES_DIR}/${s_id}/drive_c" ]]; then
             log_info "Aprovisionando prefijo para '${s_id}'..."
             "${SCRIPT_DIR}/scripts/provision_prefix.sh" "${s_id}" || {
@@ -485,10 +447,10 @@ fi
 # ------------------------------------------------------------------------------
 # PASO 6: Inyección de Tuning y Plantillas Gráficas Calibradas
 # ------------------------------------------------------------------------------
-log_info "Paso 6/7: Inyectando perfiles gráficos (Remaster vs Asedios)..."
+log_info "Paso 6/7: Inyectando la configuración gráfica calibrada..."
 
 if [[ ${DRY_RUN} -eq 0 ]]; then
-    for s_id in l2suda-optimizado l2suda-asedio; do
+    for s_id in l2suda-optimizado; do
         if [[ -d "${L2_CLIENTS_DIR}/${s_id}/system" ]]; then
             "${SCRIPT_DIR}/scripts/apply_tuning.sh" "${s_id}" --force
             if [[ ${WANT_ADAPT_DISPLAY} -eq 1 ]]; then
@@ -572,7 +534,7 @@ echo -e "\n${C_CYAN}Cómo jugar:${C_RESET}"
 echo -e "  1. Desde el Menú de Aplicaciones de tu Linux: busca ${C_GREEN}l2suda-optimizado${C_RESET}"
 echo -e "  2. O directamente desde terminal:"
 echo -e "     ${C_CYAN}./scripts/l2_ctl.sh run l2suda-optimizado${C_RESET}  (Juego diario Remaster 60 FPS)"
-echo -e "     ${C_CYAN}./scripts/l2_ctl.sh run l2suda-asedio${C_RESET}      (Asedios y Mass PvP Ultra-FPS)"
+echo -e "     ${C_CYAN}./scripts/l2_ctl.sh run l2suda-optimizado --asedio${C_RESET}  (Asedios y PvP masivo)"
 echo -e "     ${C_CYAN}./scripts/l2_ctl.sh update${C_RESET}                 (Sincronizar parches oficiales)"
 echo -e "\n${C_CYAN}Stack Moderno Opcional (NTSYNC + vkBasalt + Frame Generation WoW64):${C_RESET}"
 echo -e "  • ${C_CYAN}./scripts/enable_ntsync_hwe.sh --dry-run${C_RESET}   (Diagnostica / instala kernel HWE >= 6.14 para NTSYNC)"

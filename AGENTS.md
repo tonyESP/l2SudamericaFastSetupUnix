@@ -73,8 +73,8 @@ Si eres un modelo de IA (Antigravity, Cursor, Claude Code, Windsurf, Copilot, et
   `./scripts/l2_ctl.sh run l2suda-optimizado --reflex` (o `L2_NV_REFLEX=1`)
 - **Instalar / auditar stack moderno (DXVK `v3.2.1`, `NTSYNC`, `sched_ext`, `sysctl`, `MangoHud v0.8.4`, `vkBasalt 64-bit`, `lsfg-vk v1/v2`, pantalla)**:
   `./scripts/setup_dxvk.sh --force` | `./scripts/enable_ntsync_hwe.sh --dry-run` | `./scripts/setup_scx.sh --dry-run` | `./scripts/setup_sys_tuning.sh --dry-run` | `./scripts/setup_mangohud.sh` | `./scripts/setup_vkbasalt.sh` | `./scripts/setup_lsfg.sh [--v1|--v2]` | `./scripts/adapt_display.py --detect-only` (ver [`docs/MODERN_STACK_GUIDE.md`](docs/MODERN_STACK_GUIDE.md))
-- **Lanzar cliente Asedios / Mass PvP (Ultra-FPS)**:
-  `./scripts/l2_ctl.sh run l2suda-asedio`
+- **Lanzar en modo Asedios / Mass PvP (Ultra-FPS)**:
+  `./scripts/l2_ctl.sh run l2suda-optimizado --asedio` (sin Vulkan: `--wined3d`)
 - **Auditar parches oficiales sin modificar disco**:
   `./scripts/l2_ctl.sh update --check`
 - **Sincronizar parches oficiales del servidor (multi-perfil inteligente)**:
@@ -124,11 +124,12 @@ Si eres un modelo de IA (Antigravity, Cursor, Claude Code, Windsurf, Copilot, et
 
 ---
 
-## 4. MATRIZ DE SERVIDORES Y PERFILES (`config/servers.json`)
+## 4. PERFILES Y MODOS DE ARRANQUE (`config/servers.json`)
 
 - `l2suda-optimizado`: Perfil diario con DXVK (`d3d9.maxFrameRate=60`, `AF 16x`, `LOD -0.375`), vkBasalt (`mxao:smaa:l2gi:l2bloom:deband:lut:dls`; gradación horneada en LUT 64³ desde `config/color_grade.json`), y rango de visión expandido re-impuesto en cada arranque (`option_overrides`: `Terrain=8` (máximo del motor), `Actor/StaticMesh/StaticMeshLod=8`). Primario de actualización (`updater.primary: true`).
 - `l2suda-optimizado-plus`: Perfil diario con QoL ético (mapas de Catacumbas/Necrópolis en `L2Font-e.utx` y mejoras de visibilidad) + `vkBasalt` 32/64-bit (pre-LSFG en `--lsfg`). Se espeja automáticamente en `update` preservando `preserve_files`.
-- `l2suda-asedio`: Perfil Ultra-FPS para Mass PvP sin vkBasalt, sombras ni post-procesado (`Pawn=3.0`, `SkipAnim=1`, `ModelDetail=1`). Espejado automáticamente en `update`.
-- `l2sudamerica-interlude`: Perfil fallback bajo WineD3D clásico sin Vulkan. Espejado automáticamente en `update`.
-- `l2suda-clan-mod`: Laboratorio sandbox aislado (`mirror_with_primary: false`, solo se actualiza si se invoca explícitamente `./scripts/l2_ctl.sh update l2suda-clan-mod`).
+- Modos (`"modes"`, se superponen al perfil; `scripts/run_modes.py`, 2026-12-23: los perfiles `l2suda-asedio`, `l2sudamerica-interlude` y `l2suda-clan-mod` eran copias completas del cliente, ~40 GB, y solo se usaba el diario):
+  - `--asedio`: Ultra-FPS para Mass PvP sin vkBasalt, sombras ni post-procesado (`Option.siege.ini.template`: `Pawn=3.0`, `SkipAnim=1`, `ModelDetail=1`; `dxvk.siege.conf.template`). Tiene **su propio `Option.ini`**: al cambiar de modo el activo se guarda como `system/Option.<modo>.ini` (`diario`/`asedio`, marcador `system/.l2_option_mode`) y entra el del otro modo, así los ajustes in-game de un modo no pasan al otro. Con una sesión abierta del mismo cliente en el otro modo, el lanzador se niega. El dxvk.conf del modo se despliega en cada arranque como `system/dxvk.asedio.conf`.
+  - `--wined3d`: respaldo sin Vulkan (WineD3D/OpenGL; fuerza `d3d9=b;dxgi=b` porque `system/` lleva el `d3d9.dll` de DXVK). Comparte el `Option.ini` diario.
+  - Genérico: `--mode <nombre>`. Claves permitidas: `run_modes.MODE_KEYS` (test).
 

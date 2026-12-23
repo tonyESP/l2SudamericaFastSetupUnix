@@ -5,7 +5,7 @@ description: Protocolo de ingeniería para auditar, descargar y replicar parches
 
 # L2 Smart Multi-Profile Updater Runbook
 
-Skill operativa para sincronizar parches oficiales de **Lineage 2 Sudamérica** (`http://l2updates.com/sudamerica/updater/updater.ini`) sobre múltiples perfiles Linux (`l2suda-optimizado`, `l2suda-asedio`, `l2suda-optimizado-plus`, `l2sudamerica-interlude`) sin romper DXVK, sin perder mejoras éticas QoL y sin contaminar sandboxes aislados.
+Skill operativa para sincronizar parches oficiales de **Lineage 2 Sudamérica** (`http://l2updates.com/sudamerica/updater/updater.ini`) sobre los perfiles Linux (`l2suda-optimizado`, `l2suda-optimizado-plus`) sin romper DXVK, sin perder mejoras éticas QoL y sin contaminar perfiles aislados (`mirror_with_primary: false`).
 
 ---
 
@@ -58,14 +58,13 @@ Cada perfil en `config/servers.json` declara su bloque `"updater"` (Principio Op
 | Perfil | Rol en `update` | Archivos protegidos (`preserve_files`) |
 |---|---|---|
 | `l2suda-optimizado` | Primario (descarga desde `updater.ini`) | Ninguno (cliente oficial limpio + DXVK) |
-| `l2suda-asedio` | Espejo automático (`mirror_with_primary: true`) | Ninguno |
 | `l2suda-optimizado-plus` | Espejo automático (`mirror_with_primary: true`) | `systextures\L2Font-e.utx`, `system\zonename-e.dat`, `system\lineageeffect.u`, `system\l2ui.dll`, `system\l2ui.u` |
-| `l2sudamerica-interlude` | Espejo automático (`mirror_with_primary: true`) | Ninguno |
-| `l2suda-clan-mod` | Sandbox aislado (`mirror_with_primary: false`) | `systextures\L2Font-e.utx`, `system\skillgrp.dat`, `system\systemmsg-e.dat` |
 
-- Para actualizar un perfil aislado explícitamente (respetando sus `preserve_files`):
+Asedio y WineD3D son modos de arranque del mismo cliente (`--asedio`, `--wined3d`): no tienen copia que actualizar.
+
+- Un perfil aislado (`mirror_with_primary: false`) solo se actualiza explícitamente, respetando sus `preserve_files`:
   ```bash
-  ./scripts/l2_ctl.sh update l2suda-clan-mod
+  ./scripts/l2_ctl.sh update <perfil>
   ```
 
 ---
@@ -74,7 +73,7 @@ Cada perfil en `config/servers.json` declara su bloque `"updater"` (Principio Op
 
 1. **Escrituras atómicas obligatorias (`_atomic_write_bytes` + `os.replace`)**:
    - Varios clientes se aprovisionan con enlaces duros (`cp -al`).
-   - **Nunca** escribir sobre un destino con `open(target, "wb")` in-place: mutaría silenciosamente el inodo compartido de otros perfiles (como `l2suda-clan-mod`).
+   - **Nunca** escribir sobre un destino con `open(target, "wb")` in-place: mutaría silenciosamente el inodo compartido de otros perfiles (como `l2suda-optimizado-plus`).
    - Tanto las descargas como el parche binario de `D3DDrv.dll` (`patch_noagp`) deben escribir en archivo temporal del mismo directorio y reemplazar atómicamente con `os.replace()`, rompiendo cualquier enlace duro previo.
 2. **Deduplicación segura en espejos (`_atomic_mirror_file`)**:
    - Los assets de solo lectura (`.ukx`, `.utx`, `.unr`, `.usx`, `.dat`, `Engine.dll`) se espejan con `os.link(src, tmp)` + `os.replace(tmp, dst)` en el mismo sistema de archivos (0 GiB duplicados; *fallback* automático a `shutil.copy2` si cambia de dispositivo).

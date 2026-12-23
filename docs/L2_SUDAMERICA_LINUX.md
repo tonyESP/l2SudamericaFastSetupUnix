@@ -4,24 +4,21 @@ Este documento registra el diagnóstico completo, las optimizaciones gráficas, 
 
 ## 1. Perfiles de Cliente y Cadena de Montaje
 
-Se mantienen 5 perfiles declarativos en [`config/servers.json`](../config/servers.json) y [`config/downloads.json`](../config/downloads.json):
+Dos perfiles declarativos en [`config/servers.json`](../config/servers.json) y [`config/downloads.json`](../config/downloads.json), más modos de arranque sobre el mismo cliente:
 
-1. **`l2sudamerica-interlude` (Fallback Seguro / WineD3D)**:
-   - Base limpia de Interlude + sincronización oficial de `updater.ini`.
-   - Parche [`tools/patches/D3DDrv.dll.noagp`](../tools/patches/D3DDrv.dll.noagp) cuando aplica sobre `system/D3DDrv.dll` para suprimir el modal bloqueante de AGP desactivado.
-2. **`l2suda-optimizado` (Perfil Diario — Remaster Extreme)**:
+1. **`l2suda-optimizado` (Perfil Diario)**:
    - DXVK `v3.2.1` 32-bit (`d3d9.dll`, `dxgi.dll`, GPL `Auto`, `numCompilerThreads = 4`, `maxFrameRate = 60`, `presentInterval = 0`, `maxFrameLatency = 1`, `allowFse = False`, `deviceLossOnFocusLoss = False`, `samplerAnisotropy = 16`, `samplerLodBias = -0.375`; sin `d3d9.cachedWriteOnlyBuffers = True`).
-   - `vkBasalt` 32-bit en swapchain Vulkan (`effects = mxao:smaa:deband:lut:dls`, gradación en LUT 64³ desde `config/color_grade.json`, `dlsSharpness = 0.30`, toggle en vivo **flecha derecha** (`Right`)).
-   - `Option.ini`: `Gamma=1.000000`, `PostProc=0`, `GPUAnimation=False`, `AntiAliasing=0`, `L2WaterEffect.EffectType=2`, `[ClippingRange]` ampliado (`Terrain=10`, `Actor=8`, `StaticMesh=8`, `StaticMeshLod=8`, `Pawn=6`).
+   - `vkBasalt` 32-bit en swapchain Vulkan (`effects = mxao:smaa:l2gi:l2bloom:deband:lut:dls`, gradación en LUT 64³ desde `config/color_grade.json`, `dlsSharpness = 0.30`, toggle en vivo **flecha derecha** (`Right`)).
+   - `Option.ini`: `Gamma=1.000000`, `PostProc=0`, `GPUAnimation=False`, `AntiAliasing=0`, `L2WaterEffect.EffectType=2`, `[ClippingRange]` re-impuesto en cada arranque (`Terrain=8`, máximo del motor; `Actor/StaticMesh/StaticMeshLod=8`).
    - Primario del updater oficial (`updater.primary: true`).
-3. **`l2suda-optimizado-plus` (Perfil Diario + QoL Ético)**:
-   - DXVK `v3.2.1` sin `vkBasalt`, preservando `preserve_files` (mapas de Catacumbas/Necrópolis en `L2Font-e.utx` y mejoras de visibilidad). Espejado en `update`.
-   - Perfil recomendado para `--lsfg` (`lsfg-vk v1.0.0` implícito + Wine 11.22 WoW64 puro + `LSFG_EXPERIMENTAL_PRESENT_MODE=fifo`).
-4. **`l2suda-asedio` (Perfil Asedio / Mass PvP Ultra-FPS)**:
-   - DXVK puro (`vkbasalt: false`, `samplerAnisotropy = 4`, `samplerLodBias = 0.0`).
-   - `Option.ini` optimizado para eliminar el cuello de botella de animación/UI en CPU (`ModelDetail=1`, `SkipAnim=1`, `PawnShadow=False`, `RenderDeco=False`, `WeatherEffect=0`, `RenderActorLimited=2`, `L2WaterEffect.IsUseEffect=False`, `Pawn=3.0`, música/voz `.ogg` a `0.0`, y sin textos flotantes `HP+/MP+/CP+/EXP+`). Espejado en `update`.
-5. **`l2suda-clan-mod` (Laboratorio / Sandbox Aislado)**:
-   - Aislado (`mirror_with_primary: false`); solo se actualiza si se invoca explícitamente `./scripts/l2_ctl.sh update l2suda-clan-mod`.
+2. **`l2suda-optimizado-plus` (Perfil Diario + QoL Ético)**:
+   - Igual que el diario (DXVK + vkBasalt), preservando `preserve_files` (mapas de Catacumbas/Necrópolis en `L2Font-e.utx` y mejoras de visibilidad). Espejado en `update`; comparte el resto del cliente por enlaces duros.
+   - Admite `--lsfg` (`lsfg-vk` implícito + Wine 11.22 WoW64 puro + `LSFG_EXPERIMENTAL_PRESENT_MODE=fifo`).
+
+Modos (`"modes"` en `servers.json`, `scripts/run_modes.py`):
+
+- **`--asedio` (Asedio / Mass PvP Ultra-FPS)**: DXVK puro (`vkbasalt: false`, `dxvk.siege.conf.template`: `samplerAnisotropy = 4`, `samplerLodBias = 0.0`) y su propio `Option.ini` (`Option.siege.ini.template`: `ModelDetail=1`, `SkipAnim=1`, `PawnShadow=False`, `RenderDeco=False`, `WeatherEffect=0`, `RenderActorLimited=2`, `L2WaterEffect.IsUseEffect=False`, `Pawn=3.0`, música/voz `.ogg` a `0.0`, sin textos flotantes `HP+/MP+/CP+/EXP+`). Al cambiar de modo, el `Option.ini` activo se guarda como `system/Option.<modo>.ini`.
+- **`--wined3d` (Respaldo sin Vulkan)**: WineD3D clásico; fuerza `d3d9=b;dxgi=b`. El parche [`tools/patches/D3DDrv.dll.noagp`](../tools/patches/D3DDrv.dll.noagp) suprime el modal bloqueante de AGP desactivado.
 
 ### Hallazgos Críticos de Estabilidad (Verificados)
 - `PostProc=3` (HDR nativo UE2.5) provoca GPF en `FD3DRenderInterface::SetPixelShaderConstant <- UHDREffect::PostRender`.
@@ -51,7 +48,7 @@ Se mantienen 5 perfiles declarativos en [`config/servers.json`](../config/server
 ## 3. Dual-Box, Ergonomía e Instalador Reproducible
 
 - **Pinning de CPU y Dual-Box**: 1.ª instancia fijada a núcleos físicos primarios (`0..7`), 2.ª instancia a hilos SMT (`8..15`), puerto de auth relay auto-incrementado, omisión de `ram_prewarm` redundante y **silenciado automático de audio** en la 2.ª ventana (`winepulse.drv=d;winealsa.drv=d`).
-- **Sincronización de UI/Barras/Crests**: `l2_ctl.sh` sincroniza bidireccionalmente con `cp -pu` `WindowsInfo.ini`, `iwo/*` y `crest/*` entre `l2suda-optimizado` y `l2suda-asedio`.
+- **UI/Barras/Crests**: diario y asedio son el mismo cliente, así que comparten `WindowsInfo.ini`, `iwo/*` y `crest/*`; solo `Option.ini` es propio de cada modo.
 - **Ratón lineal 1:1**: `scripts/provision_prefix.sh` desactiva aceleración (`MouseSpeed=0`, `MouseThreshold1=0`, `MouseThreshold2=0` en `user.reg`).
 - **Lanzadores e Icono**: icono extraído de `L2.exe` en [`config/l2-icon.png`](../config/l2-icon.png) y accesos `.desktop` en `config/` para diario y asedios.
 - **Plantillas Git**: [`config/dxvk.conf.template`](../config/dxvk.conf.template), [`config/dxvk.siege.conf.template`](../config/dxvk.siege.conf.template), [`config/Option.optimized.ini.template`](../config/Option.optimized.ini.template), [`config/Option.siege.ini.template`](../config/Option.siege.ini.template) y [`config/vkBasalt.conf.template`](../config/vkBasalt.conf.template), inyectadas dinámicamente con [`scripts/apply_tuning.sh`](../scripts/apply_tuning.sh).
@@ -62,9 +59,9 @@ Se mantienen 5 perfiles declarativos en [`config/servers.json`](../config/server
 # Ejecutar tests automatizados
 python3 -m unittest discover -s tests -p "test_*.py" -v
 
-# Lanzar L2 Sudamérica (Diario Remaster / QoL+LSFG / Asedio / Fallback)
+# Lanzar L2 Sudamérica (Diario / QoL+LSFG / Asedio / Sin Vulkan)
 ./scripts/l2_ctl.sh run l2suda-optimizado
 ./scripts/l2_ctl.sh run l2suda-optimizado-plus --lsfg
-./scripts/l2_ctl.sh run l2suda-asedio
-./scripts/l2_ctl.sh run l2sudamerica-interlude
+./scripts/l2_ctl.sh run l2suda-optimizado --asedio
+./scripts/l2_ctl.sh run l2suda-optimizado --wined3d
 ```

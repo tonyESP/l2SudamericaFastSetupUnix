@@ -52,14 +52,8 @@ if [[ "${DXVK_TEMPLATE_NAME}" == */* || ! -f "${L2_CONFIG_DIR}/${DXVK_TEMPLATE_N
     exit 1
 fi
 DXVK_TEMPLATE="${L2_CONFIG_DIR}/${DXVK_TEMPLATE_NAME}"
-case "${SERVER_ID}" in
-    l2suda-asedio)
-        [[ -f "${L2_CONFIG_DIR}/Option.siege.ini.template" ]] && OPT_TEMPLATE="${L2_CONFIG_DIR}/Option.siege.ini.template"
-        ;;
-    l2suda-optimizado|l2suda-optimizado-plus|l2suda-clan-mod)
-        [[ -f "${L2_CONFIG_DIR}/Option.optimized.ini.template" ]] && OPT_TEMPLATE="${L2_CONFIG_DIR}/Option.optimized.ini.template"
-        ;;
-esac
+# El modo --asedio tiene su propio Option.ini y dxvk.conf, que l2_ctl.sh run crea desde sus plantillas
+[[ -f "${L2_CONFIG_DIR}/Option.optimized.ini.template" ]] && OPT_TEMPLATE="${L2_CONFIG_DIR}/Option.optimized.ini.template"
 
 # 1. Inyectar dxvk.conf de forma atómica
 cp -f "${DXVK_TEMPLATE}" "${CLIENT_SYSTEM_DIR}/dxvk.conf.tmp.$$"

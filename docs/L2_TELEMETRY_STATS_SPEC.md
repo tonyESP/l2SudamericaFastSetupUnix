@@ -219,7 +219,7 @@ Para visualizar y explorar las estadísticas de forma interactiva **sin framewor
 1. **Modo Exportación Estática Interactiva (`./scripts/l2_ctl.sh stats report`)**:
    - Genera un único archivo `logs/stats_report.html` auto-contenido (tema oscuro de telemetría) con los datos embebidos como JSON y gráficas interactivas (SVG/Canvas nativo, 100% offline sin CDN obligatorio).
    - **Filtros dinámicos en el navegador**:
-     - Rango temporal (`Hoy`, `7 días`, `30 días`, `Todo`), perfil (`l2suda-optimizado-plus`, `l2suda-asedio`, etc.) y vista (`Resumen`, `Red & FPS`, `PvE / Farm`, `PvP / Asedios`, `Mochila & Trazas`).
+     - Rango temporal (`Hoy`, `7 días`, `30 días`, `Todo`), perfil y modo (`l2suda-optimizado`, `l2suda-optimizado-plus`, `--asedio`) y vista (`Resumen`, `Red & FPS`, `PvE / Farm`, `PvP / Asedios`, `Mochila & Trazas`).
    - **Vistas clave**:
      - *KPI Cards*: horas jugadas, estabilidad (`%` salidas limpias), `avgRTT`/`p95`, `FPS 1% low`, `XP/h`, `DPS`, `K/D` PvP.
      - *Gráficas temporales*: serie de `RTT`/`Recv-Q` por sesión, evolución de `FPS`/`frametime`, y curva de daño/XP.

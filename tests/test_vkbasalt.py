@@ -72,10 +72,10 @@ class TestVkBasalt64AndLayerChain(unittest.TestCase):
 
     def test_servers_json_enables_vkbasalt_on_plus_not_asedio(self):
         with open(SERVERS_JSON, "r", encoding="utf-8") as f:
-            servers = json.load(f)["servers"]
+            data = json.load(f)
 
-        self.assertTrue(servers["l2suda-optimizado-plus"].get("vkbasalt"), "l2suda-optimizado-plus must enable vkbasalt")
-        self.assertFalse(servers["l2suda-asedio"].get("vkbasalt"), "l2suda-asedio must keep vkbasalt disabled")
+        self.assertTrue(data["servers"]["l2suda-optimizado-plus"].get("vkbasalt"), "l2suda-optimizado-plus must enable vkbasalt")
+        self.assertIs(data["modes"]["asedio"].get("vkbasalt"), False, "--asedio must keep vkbasalt disabled")
 
     def test_vkbasalt_xdg64_manifest_valid_when_installed(self):
         if not os.path.isfile(VKBASALT_XDG64_JSON):

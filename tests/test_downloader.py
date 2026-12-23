@@ -68,8 +68,9 @@ class TestClientDownloader(unittest.TestCase):
         res = subprocess.run([DOWNLOADER_SCRIPT, "list"], capture_output=True, text=True)
         self.assertEqual(res.returncode, 0, f"Failed: {res.stderr}")
         self.assertIn("l2suda-optimizado", res.stdout)
-        self.assertIn("l2suda-asedio", res.stdout)
-        self.assertIn("l2sudamerica-interlude", res.stdout)
+        self.assertIn("l2suda-optimizado-plus", res.stdout)
+        for gone in ("l2suda-asedio", "l2sudamerica-interlude", "l2suda-clan-mod"):  # now launch modes / removed
+            self.assertNotIn(gone, res.stdout)
         self.assertNotIn("l2frenzy-interlude", res.stdout)
 
     def test_06_cli_info_command(self):
@@ -82,7 +83,7 @@ class TestClientDownloader(unittest.TestCase):
 
     def test_07_cli_download_dry_run(self):
         """'download <server_id> --dry-run' simulates acquisition without outbound networking."""
-        res = subprocess.run([DOWNLOADER_SCRIPT, "download", "l2suda-asedio", "--dry-run"], capture_output=True, text=True)
+        res = subprocess.run([DOWNLOADER_SCRIPT, "download", "l2suda-optimizado", "--dry-run"], capture_output=True, text=True)
         self.assertEqual(res.returncode, 0, f"Dry-run failed: {res.stderr}")
         self.assertIn("[DRY-RUN]", res.stdout)
         self.assertIn("l2Sudamerica_fafureon_30.rar", res.stdout)

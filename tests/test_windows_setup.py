@@ -46,8 +46,8 @@ def ps_env():
     return env
 
 
-def server_overrides(server_id):
-    return patch_option_ini.load_server_overrides(os.path.join(ROOT, "config", "servers.json"), server_id)
+def server_overrides(server_id, mode=""):
+    return patch_option_ini.load_server_overrides(os.path.join(ROOT, "config", "servers.json"), server_id, mode)
 
 
 def dxvk_archive():
@@ -81,14 +81,17 @@ class TestStatic(unittest.TestCase):
     def test_profiles_point_to_existing_templates_and_servers(self):
         src = read(PS1).decode("ascii")
         with open(os.path.join(ROOT, "config", "servers.json")) as f:
-            servers = json.load(f)["servers"]
-        entries = re.findall(r"Id = '([^']+)'; Option = '([^']+)'; Dxvk = '([^']+)'", src)
-        self.assertEqual({e[0] for e in entries}, {"l2suda-optimizado", "l2suda-asedio"})
-        for sid, opt, dx in entries:
-            self.assertIn(sid, servers)
+            data = json.load(f)
+        entries = re.findall(r"Id = '([^']+)'; Mode = '([^']*)'; Option = '([^']+)'; Dxvk = '([^']+)'", src)
+        self.assertEqual({(e[0], e[1]) for e in entries}, {("l2suda-optimizado", ""), ("l2suda-optimizado", "asedio")})
+        for sid, mode, opt, dx in entries:
+            self.assertIn(sid, data["servers"])
             self.assertTrue(os.path.isfile(os.path.join(ROOT, "config", opt)), opt)
             self.assertTrue(os.path.isfile(os.path.join(ROOT, "config", dx)), dx)
-            self.assertEqual(servers[sid].get("dxvk_template", "dxvk.conf.template"), dx)
+            decl = data["modes"][mode] if mode else data["servers"][sid]
+            self.assertEqual(decl.get("dxvk_template", "dxvk.conf.template"), dx)
+            if mode:
+                self.assertEqual(decl["option_template"], opt)
 
     def test_no_cmdlets_from_utility_module_for_hashing(self):
         self.assertNotIn("Get-FileHash -", read(PS1).decode("ascii"))
@@ -127,19 +130,19 @@ class TestBehaviour(unittest.TestCase):
     def ini(self):
         return os.path.join(self.system, "Option.ini")
 
-    def python_reference(self, raw, server_id):
+    def python_reference(self, raw, server_id, mode=""):
         path = os.path.join(self.tmp, "ref.ini")
         with open(path, "wb") as f:
             f.write(raw)
-        patch_option_ini.patch_option_ini(path, server_overrides(server_id))
+        patch_option_ini.patch_option_ini(path, server_overrides(server_id, mode))
         return read(path)
 
-    def assert_run_matches_python(self, raw, perfil="optimizado", server_id="l2suda-optimizado"):
+    def assert_run_matches_python(self, raw, perfil="optimizado", mode=""):
         with open(self.ini(), "wb") as f:
             f.write(raw)
         res = self.ps("-Run", "-Perfil", perfil)
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
-        self.assertEqual(read(self.ini()), self.python_reference(raw, server_id))
+        self.assertEqual(read(self.ini()), self.python_reference(raw, "l2suda-optimizado", mode))
 
     def test_run_matches_python_on_template(self):
         self.assert_run_matches_python(read(os.path.join(ROOT, "config", "Option.optimized.ini.template")))
@@ -154,11 +157,11 @@ class TestBehaviour(unittest.TestCase):
         self.assert_run_matches_python(raw)
 
     def test_run_matches_python_when_one_section_needs_inserts(self):
-        self.assert_run_matches_python(b"[Video]\r\nPostProc=1\r\n", "asedio", "l2suda-asedio")
+        self.assert_run_matches_python(b"[Video]\r\nPostProc=1\r\n", "asedio", "asedio")
 
     def test_run_siege_applies_only_crash_guards(self):
         raw = read(os.path.join(ROOT, "config", "Option.siege.ini.template")).replace(b"PostProc=0", b"PostProc=1")
-        self.assert_run_matches_python(raw, "asedio", "l2suda-asedio")
+        self.assert_run_matches_python(raw, "asedio", "asedio")
 
     def test_relative_client_dir_works(self):
         with open(self.ini(), "wb") as f:

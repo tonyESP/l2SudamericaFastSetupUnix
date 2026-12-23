@@ -28,7 +28,7 @@ class TestAuthProxy(unittest.TestCase):
     def test_servers_json_declares_auth_proxy_and_runner(self):
         with open(CONFIG_FILE, "r", encoding="utf-8") as f:
             data = json.load(f)
-        srv = data["servers"]["l2sudamerica-interlude"]
+        srv = data["servers"]["l2suda-optimizado"]
         self.assertEqual(srv.get("runner"), "wine-11.22-staging-amd64")
         proxy = srv.get("auth_proxy")
         self.assertIsInstance(proxy, dict)

@@ -279,20 +279,29 @@ class TestL2Updater(unittest.TestCase):
         self.assertEqual(target_preserve, set())
 
         mirror_by_name = {os.path.basename(m.path): m for m in mirrors}
-        self.assertIn("l2suda-asedio", mirror_by_name)
-        self.assertIn("l2suda-optimizado-plus", mirror_by_name)
-        self.assertIn("l2sudamerica-interlude", mirror_by_name)
-        self.assertNotIn("l2suda-clan-mod", mirror_by_name)
+        self.assertEqual(sorted(mirror_by_name), ["l2suda-optimizado-plus"])
         self.assertIn("systextures\\l2font-e.utx", mirror_by_name["l2suda-optimizado-plus"].preserve_files)
 
-        clan_dir, clan_preserve, clan_mirrors = l2_updater.load_update_plan(
-            config_path, PROJECT_ROOT, "l2suda-clan-mod"
-        )
-        self.assertEqual(clan_dir, os.path.join(PROJECT_ROOT, "clients", "l2suda-clan-mod"))
-        self.assertEqual(clan_mirrors, [])
-        self.assertIn("systextures\\l2font-e.utx", clan_preserve)
-        self.assertIn("system\\skillgrp.dat", clan_preserve)
-        self.assertIn("system\\systemmsg-e.dat", clan_preserve)
+    def test_load_update_plan_isolated_profile_is_not_mirrored(self):
+        # a profile with mirror_with_primary false is updated only on request, keeping its preserve_files
+        import json
+        import l2_updater
+
+        cfg = {"servers": {
+            "base": {"client_dir": "clients/base", "updater": {"primary": True}},
+            "lab": {"client_dir": "clients/lab",
+                    "updater": {"mirror_with_primary": False, "preserve_files": ["system\\SkillGrp.dat"]}},
+        }}
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "servers.json")
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump(cfg, f)
+            _, _, mirrors = l2_updater.load_update_plan(path, d, "base")
+            self.assertEqual(mirrors, [])
+            lab_dir, lab_preserve, lab_mirrors = l2_updater.load_update_plan(path, d, "lab")
+        self.assertEqual(lab_dir, os.path.join(d, "clients", "lab"))
+        self.assertEqual(lab_mirrors, [])
+        self.assertEqual(lab_preserve, {"system\\skillgrp.dat"})
 
     def test_updater_rejects_path_traversal_and_normalizes_bypass_variants(self):
         import l2_updater

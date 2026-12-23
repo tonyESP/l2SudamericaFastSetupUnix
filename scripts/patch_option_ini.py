@@ -145,13 +145,16 @@ def patch_option_ini(path: str, overrides: Optional[Overrides] = None) -> bool:
     return True
 
 
-def load_server_overrides(servers_json: str, server_id: str) -> Overrides:
-    """Read ``option_overrides`` for a server; raises KeyError if the server is unknown."""
+def load_server_overrides(servers_json: str, server_id: str, mode: str = "") -> Overrides:
+    """``option_overrides`` of a profile, or of its launch mode when the mode declares them (servers.json "modes").
+
+    Raises KeyError if the profile or the mode is unknown."""
     with open(servers_json, "r", encoding="utf-8") as f:
-        servers = json.load(f)["servers"]
-    if server_id not in servers:
-        raise KeyError(server_id)
-    return servers[server_id].get("option_overrides", {}) or {}
+        data = json.load(f)
+    srv = data["servers"][server_id]
+    if mode:
+        srv = {**srv, **data.get("modes", {})[mode]}
+    return srv.get("option_overrides", {}) or {}
 
 
 def main(argv: List[str]) -> int:
@@ -159,6 +162,7 @@ def main(argv: List[str]) -> int:
     parser.add_argument("ini", help="Path to Option.ini")
     parser.add_argument("--servers-json", help="config/servers.json with per-profile option_overrides")
     parser.add_argument("--server", help="Server/profile id whose option_overrides are enforced")
+    parser.add_argument("--mode", default="", help="Launch mode (servers.json modes) whose option_overrides win")
     parser.add_argument("--skip-section", action="append", default=[],
                         help="A/B: leave this override section to the client (repeatable)")
     parser.add_argument("--set", action="append", default=[], metavar="SECTION.KEY=VALUE",
@@ -170,9 +174,9 @@ def main(argv: List[str]) -> int:
         if not args.servers_json:
             parser.error("--server requires --servers-json")
         try:
-            overrides = load_server_overrides(args.servers_json, args.server)
+            overrides = load_server_overrides(args.servers_json, args.server, args.mode)
         except KeyError:
-            print(f"[patch_option_ini] unknown server id: {args.server}", file=sys.stderr)
+            print(f"[patch_option_ini] unknown server id or mode: {args.server} {args.mode}".rstrip(), file=sys.stderr)
             return 2
     try:
         if args.skip_section or args.set:

@@ -27,7 +27,7 @@ python3 -m unittest discover -s tests -p "test_*.py" -v
 - Auto A/B capture loop:      `./scripts/ab_capture.py --scene <name>` *(client launched with `--ab`, character parked; only spare XF86Launch keys, no game input)*
 - PvP Reflex A/B (no LSFG):  `./scripts/l2_ctl.sh run l2suda-optimizado --reflex` *(experimental `VK_NV_low_latency2`)*
 - RAM Page-Cache Pre-Warm:   `./scripts/l2_ctl.sh prewarm l2suda-optimizado-plus`
-- Siege / Ultra-FPS:         `./scripts/l2_ctl.sh run l2suda-asedio`
+- Siege / Ultra-FPS:         `./scripts/l2_ctl.sh run l2suda-optimizado --asedio` *(own Option.ini per mode; no Vulkan: `--wined3d`)*
 - Audit Official Updates:    `./scripts/l2_ctl.sh update --check`
 - Sync Official Updates:     `./scripts/l2_ctl.sh update`
 - Modern Stack Setup:        `./scripts/setup_dxvk.sh --force` | `./scripts/enable_ntsync_hwe.sh` | `./scripts/setup_scx.sh --dry-run` | `./scripts/setup_sys_tuning.sh --dry-run` | `./scripts/setup_mangohud.sh` | `./scripts/setup_vkbasalt.sh` | `./scripts/setup_lsfg.sh [--v1|--v2]` | `./scripts/adapt_display.py --detect-only` (see `docs/MODERN_STACK_GUIDE.md`)

@@ -200,7 +200,7 @@ class TestProfileDetection(unittest.TestCase):
     def test_profile_from_cmdline(self):
         f = self.m.profile_from_cmdline
         self.assertEqual(f("/mnt/disk4u/L2/clients/l2suda-optimizado/system/L2.exe"), "l2suda-optimizado")
-        self.assertEqual(f("C:\\x\\clients\\l2suda-asedio\\system\\L2.exe -x"), "l2suda-asedio")
+        self.assertEqual(f("C:\\x\\clients\\l2suda-optimizado-plus\\system\\L2.exe -x"), "l2suda-optimizado-plus")
         self.assertEqual(f("/a/clients/l2suda-optimizado-plus/system/l2.exe"), "l2suda-optimizado-plus")
         self.assertIsNone(f("/fake/L2.exe"))
         self.assertIsNone(f("python3 something"))

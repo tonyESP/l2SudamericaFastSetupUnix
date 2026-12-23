@@ -2,35 +2,6 @@
   "version": "1.4.0",
   "default_runner": "wine-11.22-staging-amd64",
   "servers": {
-    "l2sudamerica-interlude": {
-      "id": "l2sudamerica-interlude",
-      "name": "L2 Sudamerica (Interlude x10 - Safe WineD3D)",
-      "chronicle": "Interlude (C6)",
-      "rates": {
-        "exp": "x10",
-        "sp": "x10",
-        "adena": "x7",
-        "drop": "x7",
-        "spoil": "x7"
-      },
-      "style": "Hispano LATAM: Comunidad activa / PvP / Interface 3.0 (Perfil Seguro)",
-      "website": "https://l2sudamerica.com",
-      "anticheat": "Win32 Estándar (Compatible Wine)",
-      "linux_status": "Verified / Excellent",
-      "client_dir": "clients/l2sudamerica-interlude",
-      "prefix_dir": "prefixes/l2sudamerica-interlude",
-      "executable": "system/L2.exe",
-      "runner": "wine-11.22-staging-amd64",
-      "auth_proxy": {
-        "host": "l2.lineage2sudamerica.com",
-        "port": 2106
-      },
-      "updater": {
-        "mirror_with_primary": true,
-        "preserve_files": []
-      },
-      "winetricks": ["corefonts", "tahoma", "d3dx9", "vcrun2008", "msxml4"]
-    },
     "l2suda-optimizado": {
       "id": "l2suda-optimizado",
       "name": "L2 Sudamerica (Interlude x10 - Optimized)",
@@ -69,7 +40,13 @@
         "mirror_with_primary": false,
         "preserve_files": []
       },
-      "winetricks": ["corefonts", "tahoma", "d3dx9", "vcrun2008", "msxml4"],
+      "winetricks": [
+        "corefonts",
+        "tahoma",
+        "d3dx9",
+        "vcrun2008",
+        "msxml4"
+      ],
       "option_overrides": {
         "Video": {
           "RenderActorLimited": "6",
@@ -136,7 +113,13 @@
           "system\\l2ui.u"
         ]
       },
-      "winetricks": ["corefonts", "tahoma", "d3dx9", "vcrun2008", "msxml4"],
+      "winetricks": [
+        "corefonts",
+        "tahoma",
+        "d3dx9",
+        "vcrun2008",
+        "msxml4"
+      ],
       "option_overrides": {
         "Video": {
           "RenderActorLimited": "6",
@@ -159,89 +142,22 @@
           "StaticMeshLod": "8.000000"
         }
       }
-    },
-    "l2suda-asedio": {
-      "id": "l2suda-asedio",
-      "name": "L2 Sudamerica (Interlude x10 - Siege / Mass PvP Ultra-FPS)",
-      "chronicle": "Interlude (C6)",
-      "rates": {
-        "exp": "x10",
-        "sp": "x10",
-        "adena": "x7",
-        "drop": "x7",
-        "spoil": "x7"
-      },
-      "style": "Hispano LATAM: Perfil Asedio / Mass PvP (DXVK Puro + CPU Low-Overhead + Red Baja Latencia)",
-      "website": "https://l2sudamerica.com",
-      "anticheat": "Win32 Estándar (Compatible Wine/DXVK)",
-      "linux_status": "Verified / Excellent",
-      "client_dir": "clients/l2suda-asedio",
-      "prefix_dir": "prefixes/l2suda-asedio",
-      "executable": "system/L2.exe",
-      "runner": "wine-11.22-staging-amd64",
-      "dxvk": true,
-      "mangohud": true,
+    }
+  },
+  "modes": {
+    "asedio": {
+      "description": "Asedios / PvP masivo: Option.ini propio (plantilla de asedio), DXVK de asedio, sin vkBasalt",
+      "option_template": "Option.siege.ini.template",
+      "dxvk_template": "dxvk.siege.conf.template",
       "vkbasalt": false,
-      "gamemode": true,
-      "cpu_pinning": true,
-      "tcp_nodelay": true,
-      "ram_prewarm": true,
-      "wine_esync": true,
-      "wine_fsync": true,
-      "nvidia_af_16x": true,
-      "auth_proxy": {
-        "host": "l2.lineage2sudamerica.com",
-        "port": 2106
-      },
-      "updater": {
-        "mirror_with_primary": true,
-        "preserve_files": []
-      },
-      "winetricks": ["corefonts", "tahoma", "d3dx9", "vcrun2008", "msxml4"],
-      "dxvk_template": "dxvk.siege.conf.template"
+      "option_overrides": {}
     },
-    "l2suda-clan-mod": {
-      "id": "l2suda-clan-mod",
-      "name": "L2 Sudamerica (Custom Clan Interface - Lab/Sandbox)",
-      "chronicle": "Interlude (C6)",
-      "rates": {
-        "exp": "x10",
-        "sp": "x10",
-        "adena": "x7",
-        "drop": "x7",
-        "spoil": "x7"
-      },
-      "style": "Hispano LATAM: Interface Silent Welinton / Neophron (Laboratorio Aislado 100%)",
-      "website": "https://l2sudamerica.com",
-      "anticheat": "Win32 Estándar (Modded Client Lab)",
-      "linux_status": "Experimental / Sandbox",
-      "client_dir": "clients/l2suda-clan-mod",
-      "prefix_dir": "prefixes/l2suda-clan-mod",
-      "executable": "system/L2.exe",
-      "runner": "wine-11.22-staging-amd64",
-      "dxvk": true,
-      "mangohud": true,
+    "wined3d": {
+      "description": "Respaldo sin Vulkan: WineD3D (OpenGL), sin DXVK, vkBasalt, MangoHud ni frame generation",
+      "dxvk": false,
       "vkbasalt": false,
-      "gamemode": true,
-      "cpu_pinning": true,
-      "tcp_nodelay": true,
-      "ram_prewarm": true,
-      "wine_esync": true,
-      "wine_fsync": true,
-      "nvidia_af_16x": true,
-      "auth_proxy": {
-        "host": "l2.lineage2sudamerica.com",
-        "port": 2106
-      },
-      "updater": {
-        "mirror_with_primary": false,
-        "preserve_files": [
-          "systextures\\L2Font-e.utx",
-          "system\\skillgrp.dat",
-          "system\\systemmsg-e.dat"
-        ]
-      },
-      "winetricks": ["corefonts", "tahoma", "d3dx9", "vcrun2008", "msxml4"]
+      "mangohud": false,
+      "lsfg": false
     }
   }
 }

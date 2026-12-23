@@ -44,8 +44,8 @@ $DxvkUrl = "https://github.com/doitsujin/dxvk/releases/download/v$DxvkVersion/dx
 $CrashGuards = [ordered]@{ UseAGP = 'False'; GPUAnimation = 'False'; PostProc = '0'; StartupFullScreen = 'False' }
 
 $Profiles = @{
-    optimizado = @{ Id = 'l2suda-optimizado'; Option = 'Option.optimized.ini.template'; Dxvk = 'dxvk.conf.template'; Label = 'L2 Sudamerica (optimizado)' }
-    asedio     = @{ Id = 'l2suda-asedio'; Option = 'Option.siege.ini.template'; Dxvk = 'dxvk.siege.conf.template'; Label = 'L2 Sudamerica (asedio)' }
+    optimizado = @{ Id = 'l2suda-optimizado'; Mode = ''; Option = 'Option.optimized.ini.template'; Dxvk = 'dxvk.conf.template'; Label = 'L2 Sudamerica (optimizado)' }
+    asedio     = @{ Id = 'l2suda-optimizado'; Mode = 'asedio'; Option = 'Option.siege.ini.template'; Dxvk = 'dxvk.siege.conf.template'; Label = 'L2 Sudamerica (asedio)' }
 }
 
 $RepoDir = $PSScriptRoot
@@ -75,13 +75,21 @@ function Write-TextAtomic([string]$Path, [string]$Text) {
     if (Test-Path -LiteralPath $Path) { [IO.File]::Replace($tmp, $Path, [NullString]::Value) } else { [IO.File]::Move($tmp, $Path) }
 }
 
-function Get-OptionPlan([string]$ProfileId) {
-    # Section -> ordered key/value plan: profile option_overrides, then crash-guards (always win).
+function Get-OptionPlan([string]$ProfileId, [string]$Mode) {
+    # Section -> ordered key/value plan: option_overrides of the launch mode if it declares them (servers.json
+    # "modes", as patch_option_ini.py --mode), else of the profile; then crash-guards (always win).
     $plan = [ordered]@{}
-    $servers = (Get-Content -Raw -LiteralPath (Join-Path $ConfigDir 'servers.json') | ConvertFrom-Json).servers
-    $entry = $servers.PSObject.Properties[$ProfileId]
-    if ($null -ne $entry -and $null -ne $entry.Value.PSObject.Properties['option_overrides'] -and $null -ne $entry.Value.option_overrides) {
-        foreach ($sec in $entry.Value.option_overrides.PSObject.Properties) {
+    $data = Get-Content -Raw -LiteralPath (Join-Path $ConfigDir 'servers.json') | ConvertFrom-Json
+    $source = $null
+    $entry = $data.servers.PSObject.Properties[$ProfileId]
+    if ($null -ne $entry) { $source = $entry.Value }
+    if ($Mode -ne '') {
+        $m = $data.modes.PSObject.Properties[$Mode]
+        if ($null -eq $m) { Fail "Modo desconocido en servers.json: $Mode" }
+        if ($null -ne $m.Value.PSObject.Properties['option_overrides']) { $source = $m.Value }
+    }
+    if ($null -ne $source -and $null -ne $source.PSObject.Properties['option_overrides'] -and $null -ne $source.option_overrides) {
+        foreach ($sec in $source.option_overrides.PSObject.Properties) {
             $keys = [ordered]@{}
             foreach ($kv in $sec.Value.PSObject.Properties) {
                 if ($sec.Name -eq 'Video' -and $CrashGuards.Contains($kv.Name)) {
@@ -246,7 +254,7 @@ $p = $Profiles[$Perfil]
 $optionIni = Join-Path $system 'Option.ini'
 
 if ($Run) {
-    if (Test-Path -LiteralPath $optionIni) { [void](Set-IniValues $optionIni (Get-OptionPlan $p.Id)) }
+    if (Test-Path -LiteralPath $optionIni) { [void](Set-IniValues $optionIni (Get-OptionPlan $p.Id $p.Mode)) }
     Start-Process -FilePath $exe -WorkingDirectory $system
     exit 0
 }
@@ -275,7 +283,7 @@ if ($Width -gt 0 -and $Height -gt 0) {
     Write-Step "Pantalla: ${Width}x$Height @ $hz Hz"
 }
 
-[void](Set-IniValues $optionIni (Get-OptionPlan $p.Id))
+[void](Set-IniValues $optionIni (Get-OptionPlan $p.Id $p.Mode))
 Write-Step 'Option.ini y dxvk.conf aplicados.'
 
 if (-not $NoShortcut) { New-Launcher $client }

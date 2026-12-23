@@ -76,22 +76,27 @@ ReShade).
 |---|---|
 | Jugar (perfil diario) | `./scripts/l2_ctl.sh run l2suda-optimizado` |
 | Jugar con mapas QoL | `./scripts/l2_ctl.sh run l2suda-optimizado-plus` |
-| Asedios / PvP masivo | `./scripts/l2_ctl.sh run l2suda-asedio` |
+| Asedios / PvP masivo | `./scripts/l2_ctl.sh run l2suda-optimizado --asedio` |
+| Sin Vulkan (GPU antigua) | `./scripts/l2_ctl.sh run l2suda-optimizado --wined3d` |
 | Actualizar el cliente | `./scripts/l2_ctl.sh update` (solo comprobar: `--check`) |
 | Cerrar todo | `./scripts/l2_ctl.sh stop all` |
 | Comparar efectos en partida | `./scripts/l2_ctl.sh run l2suda-optimizado --ab` (↑ producción · ↓ variante · → todo apagado) |
 
 En partida: flecha derecha activa/desactiva los efectos; `Shift_R+F12` muestra MangoHud.
 
-## Perfiles (`config/servers.json`)
+## Perfiles y modos (`config/servers.json`)
 
 | Perfil | Para qué |
 |---|---|
 | `l2suda-optimizado` | Diario: DXVK + cadena vkBasalt completa + rango de visión ampliado |
 | `l2suda-optimizado-plus` | Igual, con mapas de Catacumbas/Necrópolis; admite *frame generation* (`--lsfg`, requiere Lossless Scaling) |
-| `l2suda-asedio` | Máximos FPS: sin efectos ni sombras, animación y mallas reducidas |
-| `l2sudamerica-interlude` | Respaldo con WineD3D, sin Vulkan |
-| `l2suda-clan-mod` | Laboratorio aislado; solo se actualiza a mano |
+
+Los modos cambian cómo arranca el mismo cliente, sin copiarlo:
+
+| Modo | Para qué |
+|---|---|
+| `--asedio` | Máximos FPS: sin efectos ni sombras, animación y mallas reducidas. Tiene su propio `Option.ini`: lo que ajustes en asedio no cambia el diario |
+| `--wined3d` | Respaldo con WineD3D, sin Vulkan |
 
 ## Estado y límites conocidos
 

@@ -55,13 +55,14 @@ class TestTuningTemplates(unittest.TestCase):
         self.assertTrue(os.path.isfile(icon_path), f"Missing L2 icon: {icon_path}")
         self.assertGreater(os.path.getsize(icon_path), 500, "L2 icon appears empty")
 
-        for profile in ("l2suda-optimizado", "l2suda-asedio"):
-            desktop_path = os.path.join(PROJECT_ROOT, "config", f"{profile}.desktop")
+        launchers = {"l2suda-optimizado": "run l2suda-optimizado\n", "l2suda-asedio": "run l2suda-optimizado --asedio\n"}
+        for name, run in launchers.items():
+            desktop_path = os.path.join(PROJECT_ROOT, "config", f"{name}.desktop")
             self.assertTrue(os.path.isfile(desktop_path), f"Missing desktop entry: {desktop_path}")
             with open(desktop_path, "r", encoding="utf-8") as f:
                 d_content = f.read()
-            self.assertIn(f"Name={profile}\n", d_content)
-            self.assertIn(f"Exec=/mnt/disk4u/L2/scripts/l2_ctl.sh run {profile}", d_content)
+            self.assertIn(f"Name={name}\n", d_content)
+            self.assertIn(f"Exec=/mnt/disk4u/L2/scripts/l2_ctl.sh {run}", d_content)
             # The repo .desktop files are templates with the canonical /mnt/disk4u/L2 prefix (like Exec above):
             # quick_setup.sh render_desktop rewrites it to the real checkout. Comparing with PROJECT_ROOT broke CI.
             self.assertIn("Icon=/mnt/disk4u/L2/config/l2-icon.png", d_content)
@@ -107,7 +108,9 @@ class TestTuningTemplates(unittest.TestCase):
         with open(apply_path, "r", encoding="utf-8") as f:
             apply_content = f.read()
         self.assertIn("--force", apply_content)
-        self.assertIn("l2suda-optimizado-plus", apply_content)
+        # every profile gets the daily template; the siege one belongs to the --asedio mode (run_modes.py)
+        self.assertIn("Option.optimized.ini.template", apply_content)
+        self.assertNotIn("case \"${SERVER_ID}\" in", apply_content)
 
         for tmpl in ("dxvk.conf.template", "dxvk.siege.conf.template"):
             with open(os.path.join(PROJECT_ROOT, "config", tmpl), "r", encoding="utf-8") as f:

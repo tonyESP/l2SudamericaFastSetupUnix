@@ -250,6 +250,21 @@ cmd_setup() {
     log_success "Entorno para '${s_id}' completamente preparado."
 }
 
+# True if an L2.exe of exactly this client directory is running (Unix path or Wine's Z:\ form, any case)
+_client_in_use() {
+    local dir="${1,,}" pid cmd win
+    win="z:${dir//\//\\}"
+    command -v pgrep >/dev/null 2>&1 || return 1
+    for pid in $(pgrep -fi 'L2\.exe' 2>/dev/null); do
+        cmd=$(tr '\0' ' ' < "/proc/${pid}/cmdline" 2>/dev/null) || continue
+        cmd="${cmd,,}"
+        if [[ "${cmd}" == *"${dir}/system/l2.exe"* || "${cmd}" == *"${win}\\system\\l2.exe"* ]]; then
+            return 0
+        fi
+    done
+    return 1
+}
+
 cmd_run() {
     local s_id="${1:-}"
     if [[ -z "${s_id}" ]]; then
@@ -266,8 +281,26 @@ cmd_run() {
     local cli_reflex=0
     local cli_msn=0
     local cli_ab=0
+    local cli_mode=""
     while [[ $# -gt 0 ]]; do
         case "$1" in
+            --asedio)
+                cli_mode="asedio"
+                ;;
+            --wined3d)
+                cli_mode="wined3d"
+                ;;
+            --mode)
+                if [[ $# -lt 2 ]]; then
+                    log_error "--mode requiere un nombre (modes en config/servers.json)."
+                    exit 1
+                fi
+                shift
+                cli_mode="$1"
+                ;;
+            --mode=*)
+                cli_mode="${1#--mode=}"
+                ;;
             --ab)
                 cli_ab=1
                 ;;
@@ -324,35 +357,19 @@ cmd_run() {
         exit 1
     fi
 
-    local cfg_json
-    cfg_json=$(python3 -c '
-import json, sys
-with open(sys.argv[1], "r", encoding="utf-8") as f:
-    srv = json.load(f)["servers"].get(sys.argv[2])
-if not srv:
-    sys.exit(1)
-proxy = srv.get("auth_proxy") or {}
-print(srv.get("executable", "system/l2.exe"))
-print(srv.get("runner", ""))
-print(proxy.get("host", ""))
-print(proxy.get("port", 2106))
-print("1" if srv.get("dxvk") else "0")
-print("1" if srv.get("mangohud") else "0")
-print("1" if srv.get("wine_esync") else "0")
-print("1" if srv.get("wine_fsync") else "0")
-print("1" if srv.get("nvidia_af_16x") else "0")
-print("1" if srv.get("gamemode") else "0")
-print("1" if srv.get("cpu_pinning") else "0")
-print("1" if srv.get("tcp_nodelay") else "0")
-print("1" if srv.get("ram_prewarm") else "0")
-print("1" if srv.get("vkbasalt") else "0")
-print("1" if srv.get("lsfg") else "0")
-' "${L2_CONFIG_DIR}/servers.json" "${s_id}") || {
-        log_error "Servidor no encontrado en servers.json: ${s_id}"
+    # Perfil + modo (servers.json "modes": --asedio, --wined3d) resueltos por run_modes.py
+    local cfg_json _cfg_rc=0
+    cfg_json=$(python3 "${SCRIPT_DIR}/run_modes.py" config "${L2_CONFIG_DIR}/servers.json" "${s_id}" "${cli_mode}") || _cfg_rc=$?
+    if (( _cfg_rc == 2 )); then
+        log_error "Perfil no encontrado en servers.json: ${s_id}"
         exit 1
-    }
+    elif (( _cfg_rc != 0 )); then
+        log_error "Modo de arranque no válido: '${cli_mode}'."
+        exit 1
+    fi
 
     local exe_rel runner_name proxy_host proxy_port opt_dxvk opt_mangohud opt_esync opt_fsync opt_af16x opt_gamemode opt_cpu_pinning opt_tcp_nodelay opt_ram_prewarm opt_vkbasalt opt_lsfg
+    local mode_option_slot mode_option_template mode_dxvk_template
     {
         read -r exe_rel
         read -r runner_name
@@ -369,7 +386,14 @@ print("1" if srv.get("lsfg") else "0")
         read -r opt_ram_prewarm
         read -r opt_vkbasalt
         read -r opt_lsfg
+        read -r mode_option_slot
+        # sin modo, las plantillas van vacías al final y $(...) se come esos saltos de línea: read llega a EOF
+        read -r mode_option_template || mode_option_template=""
+        read -r mode_dxvk_template || mode_dxvk_template=""
     } <<< "${cfg_json}"
+    if [[ -n "${cli_mode}" ]]; then
+        log_info "Modo de arranque: ${cli_mode}"
+    fi
 
     local client_dir="${L2_CLIENTS_DIR}/${s_id}"
     local client_system_dir="${client_dir}/system"
@@ -433,8 +457,6 @@ print("1" if srv.get("lsfg") else "0")
     fi
 
     _L2_RUN_SERVER_ID="${s_id}"
-    _L2_RUN_CLIENT_DIR="${client_dir}"
-    _L2_RUN_SYSTEM_DIR="${client_system_dir}"
     _L2_AUTH_PROXY_PID=""
     _L2_MSN_BRIDGE_PID=""
     _L2_PREWARM_PID=""
@@ -443,8 +465,6 @@ print("1" if srv.get("lsfg") else "0")
     _L2_SLOT_PID_FILE=""
     _L2_CLEANUP_DONE=0
     local _dualbox_dir="/tmp/l2_dualbox_${UID}"
-    # Global copy: sync_ui_state also runs from the EXIT trap, after this function's locals are gone (set -u)
-    _L2_DUALBOX_DIR="${_dualbox_dir}"
     mkdir -p "${_dualbox_dir}" "${L2_LOGS_DIR}" "${DXVK_STATE_CACHE_PATH}"
     local _instance_slot=1
 
@@ -475,29 +495,6 @@ print("1" if srv.get("lsfg") else "0")
         done
     }
 
-    sync_ui_state() {
-        local peer_dir=""
-        if [[ "${_L2_RUN_SERVER_ID:-}" == "l2suda-optimizado" ]]; then
-            peer_dir="${L2_CLIENTS_DIR}/l2suda-asedio"
-        elif [[ "${_L2_RUN_SERVER_ID:-}" == "l2suda-asedio" ]]; then
-            peer_dir="${L2_CLIENTS_DIR}/l2suda-optimizado"
-        fi
-        if [[ -n "${peer_dir}" && -d "${peer_dir}" && -n "${_L2_RUN_CLIENT_DIR:-}" && -n "${_L2_RUN_SYSTEM_DIR:-}" ]]; then
-            (
-                if command -v flock >/dev/null 2>&1; then
-                    flock -w 3 9 || exit 0
-                fi
-                mkdir -p "${_L2_RUN_CLIENT_DIR}/iwo" "${_L2_RUN_CLIENT_DIR}/crest"
-                [[ -f "${peer_dir}/system/WindowsInfo.ini" ]] && cp -pu "${peer_dir}/system/WindowsInfo.ini" "${_L2_RUN_SYSTEM_DIR}/WindowsInfo.ini" 2>/dev/null || true
-                cp -pu "${peer_dir}/iwo/"* "${_L2_RUN_CLIENT_DIR}/iwo/" 2>/dev/null || true
-                cp -pu "${peer_dir}/crest/"* "${_L2_RUN_CLIENT_DIR}/crest/" 2>/dev/null || true
-                [[ -f "${_L2_RUN_SYSTEM_DIR}/WindowsInfo.ini" ]] && cp -pu "${_L2_RUN_SYSTEM_DIR}/WindowsInfo.ini" "${peer_dir}/system/WindowsInfo.ini" 2>/dev/null || true
-                cp -pu "${_L2_RUN_CLIENT_DIR}/iwo/"* "${peer_dir}/iwo/" 2>/dev/null || true
-                cp -pu "${_L2_RUN_CLIENT_DIR}/crest/"* "${peer_dir}/crest/" 2>/dev/null || true
-            ) 9>"${_L2_DUALBOX_DIR:-/tmp/l2_dualbox_${UID}}/ui_sync.lock"
-        fi
-    }
-
     cleanup_run() {
         if [[ "${_L2_CLEANUP_DONE:-0}" == "1" ]]; then
             return 0
@@ -509,7 +506,6 @@ print("1" if srv.get("lsfg") else "0")
                 wait "${_pid}" 2>/dev/null || true
             fi
         done
-        sync_ui_state
         if [[ -n "${_L2_SLOT_PID_FILE:-}" && -f "${_L2_SLOT_PID_FILE}" ]] && [[ "$(cat "${_L2_SLOT_PID_FILE}" 2>/dev/null || true)" == "$$" ]]; then
             rm -f "${_L2_SLOT_PID_FILE}"
         fi
@@ -774,6 +770,25 @@ print("1" if srv.get("lsfg") else "0")
 
     _break_runtime_hardlinks "${client_system_dir}"
 
+    # Option.ini propio por modo (run_modes.py): lo que se ajusta en asedio no pasa al diario ni al revés
+    local _active_slot="diario"
+    if [[ -f "${client_system_dir}/.l2_option_mode" ]]; then
+        _active_slot=$(tr -d '[:space:]' < "${client_system_dir}/.l2_option_mode")
+    fi
+    if [[ "${_active_slot:-diario}" != "${mode_option_slot}" ]] && _client_in_use "${client_dir}"; then
+        log_error "Hay otra sesión de ${s_id} abierta en modo '${_active_slot}'; ciérrala antes de usar el modo '${mode_option_slot}'."
+        exit 1
+    fi
+    local -a _slot_tpl=()
+    if [[ -n "${mode_option_template}" ]]; then
+        _slot_tpl=(--template "${L2_CONFIG_DIR}/${mode_option_template}")
+    fi
+    local _slot_res
+    _slot_res=$(python3 "${SCRIPT_DIR}/run_modes.py" option "${client_system_dir}" "${mode_option_slot}" "${_slot_tpl[@]}")
+    if [[ "${_slot_res}" != "unchanged" ]]; then
+        log_info "Option.ini del modo '${mode_option_slot}' activo (${_slot_res})."
+    fi
+
     if [[ -f "${client_system_dir}/Option.ini" ]]; then
         # Crash-guards siempre. Además, re-impone el baseline visual declarado (option_overrides en
         # servers.json): el cliente reescribe Option.ini in-world (sliders de Opciones) y degradaba
@@ -791,15 +806,22 @@ print("1" if srv.get("lsfg") else "0")
             # shellcheck disable=SC2086
             for _kv in ${L2_OPTION_SET:-}; do _opt_ab+=(--set "${_kv}"); done
             python3 "${SCRIPT_DIR}/patch_option_ini.py" "${client_system_dir}/Option.ini" \
-                --servers-json "${L2_CONFIG_DIR}/servers.json" --server "${s_id}" "${_opt_ab[@]}"
+                --servers-json "${L2_CONFIG_DIR}/servers.json" --server "${s_id}" --mode "${cli_mode}" "${_opt_ab[@]}"
         fi
     fi
-
-    sync_ui_state
 
     export WINE="${runner_bin}"
     export WINEPREFIX="${prefix_path}"
     export DXVK_CONFIG_FILE="${client_system_dir}/dxvk.conf"
+    if [[ -n "${mode_dxvk_template}" ]]; then
+        # dxvk.conf propio del modo, desplegado desde su plantilla en cada arranque
+        local _mode_dxvk="${client_system_dir}/dxvk.${cli_mode}.conf"
+        if ! cmp -s "${L2_CONFIG_DIR}/${mode_dxvk_template}" "${_mode_dxvk}"; then
+            cp -f "${L2_CONFIG_DIR}/${mode_dxvk_template}" "${_mode_dxvk}.tmp.$$"
+            mv -f "${_mode_dxvk}.tmp.$$" "${_mode_dxvk}"
+        fi
+        export DXVK_CONFIG_FILE="${_mode_dxvk}"
+    fi
     export DXVK_LOG_LEVEL="${DXVK_LOG_LEVEL:-error}"
     export DXVK_LOG_PATH="${L2_LOGS_DIR}"
     export WINEDEBUG="${WINEDEBUG:--all,err+seh,err+virtual,err+vulkan,err+winediag}"
@@ -854,6 +876,10 @@ print("1" if srv.get("lsfg") else "0")
         export DXVK_STATE_CACHE_PATH="${L2_TOOLS_DIR}/dxvk_cache"
         export WINEDLLOVERRIDES="d3d9=n,b;dxgi=n,b${WINEDLLOVERRIDES:+;${WINEDLLOVERRIDES}}"
         log_info "Backend gráfico: DXVK (Vulkan) + State Cache activo."
+    elif [[ "${opt_dxvk}" != "1" ]]; then
+        # El cliente tiene el d3d9.dll de DXVK en system/: forzar las DLL propias de Wine
+        export WINEDLLOVERRIDES="d3d9=b;dxgi=b${WINEDLLOVERRIDES:+;${WINEDLLOVERRIDES}}"
+        log_info "Backend gráfico: WineD3D (OpenGL), sin DXVK."
     fi
 
     if [[ "${cli_reflex}" == "1" || "${L2_NV_REFLEX:-0}" == "1" ]]; then
@@ -1309,7 +1335,7 @@ with open(sys.argv[1], "r", encoding="utf-8") as f:
 }
 
 usage() {
-    echo "Uso: $0 {list|doctor|prewarm [server_id]|download <args>|update [id|all] [--check]|setup <server_id>|run <server_id> [--lsfg] [--no-vkbasalt] [--reflex] [--msn] [--ab]|stop [server_id|all]}"
+    echo "Uso: $0 {list|doctor|prewarm [server_id]|download <args>|update [id|all] [--check]|setup <server_id>|run <server_id> [--asedio|--wined3d|--mode M] [--lsfg] [--no-vkbasalt] [--reflex] [--msn] [--ab]|stop [server_id|all]}"
     echo ""
     echo "Comandos:"
     echo "  list                     Lista los servidores y el estado de clientes y prefijos"
@@ -1319,6 +1345,7 @@ usage() {
     echo "  update [id|all] [--check] Sincroniza parches oficiales, espeja perfiles preservando QoL y re-parchea D3DDrv.dll"
     echo "  setup <server_id>        Aprovisiona de forma desatendida el prefijo Wine y aplica el fine-tuning"
     echo "  run <server_id> [--lsfg] Lanza el juego con aceleración NVIDIA y DXVK (opcional: --lsfg [--lsfg-mult N] [--no-vkbasalt] [--reflex] [--msn] [--ab])"
+    echo "                           Modos: --asedio (máximos FPS, Option.ini propio), --wined3d (sin Vulkan)"
     echo "  stop [server_id|all]     Detiene limpiamente las instancias de L2 y libera bloqueos dual-box"
     echo ""
 }

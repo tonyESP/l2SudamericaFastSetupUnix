@@ -34,7 +34,7 @@ Para desplegar de forma atómica (rompiendo posibles *hardlinks* compartidos ent
 - `scripts/l2_ctl.sh run <perfil>` actualiza automáticamente el `system/` del perfil al arrancar si difiere.
 - Si deseas pre-desplegar en todos los perfiles DXVK:
   ```bash
-  for p in l2suda-optimizado l2suda-optimizado-plus l2suda-asedio l2suda-clan-mod; do
+  for p in l2suda-optimizado l2suda-optimizado-plus; do
     cp -f tools/dxvk_32/d3d9.dll "clients/$p/system/d3d9.dll.tmp" && mv -f "clients/$p/system/d3d9.dll.tmp" "clients/$p/system/d3d9.dll"
     cp -f tools/dxvk_32/dxgi.dll "clients/$p/system/dxgi.dll.tmp" && mv -f "clients/$p/system/dxgi.dll.tmp" "clients/$p/system/dxgi.dll"
   done

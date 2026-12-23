@@ -46,7 +46,7 @@ Para permitir perfiles gráficos, QoL y pruebas de sandbox sin conflictos de con
 │   └── shims/                    <── l2_auth_redir.c (binarios .so locales, gitignored)
 │
 ├── prefixes/                     <── Prefijos Wine aislados (<id> y <id>-wow64)
-└── clients/                      <── Perfiles de cliente (l2suda-*, l2sudamerica-interlude)
+└── clients/                      <── Clientes (l2suda-optimizado, l2suda-optimizado-plus)
 ```
 
 ---

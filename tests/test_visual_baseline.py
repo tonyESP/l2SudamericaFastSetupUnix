@@ -196,7 +196,9 @@ class TestOptionOverridesPatcher(unittest.TestCase):
 class TestDeclaredVisualBaseline(unittest.TestCase):
     def setUp(self):
         with open(SERVERS_JSON, "r", encoding="utf-8") as f:
-            self.servers = json.load(f)["servers"]
+            _data = json.load(f)
+        self.servers = _data["servers"]
+        self.modes = _data["modes"]
 
     def test_visual_profiles_enforce_clipping_floors(self):
         for sid in VISUAL_PROFILES:
@@ -260,7 +262,7 @@ class TestDeclaredVisualBaseline(unittest.TestCase):
 
     def test_siege_profile_does_not_inherit_quality_locks(self):
         # Siege deliberately runs ModelDetail=1 / SkipAnim=1 / no pawn shadows / no water effect.
-        ov = self.servers["l2suda-asedio"].get("option_overrides", {})
+        ov = self.modes["asedio"].get("option_overrides", {})
         self.assertNotIn("L2WaterEffect", ov)
         for key in VIDEO_QUALITY_LOCKS:
             if key != "IsKeepMinFrameRate":
@@ -268,7 +270,7 @@ class TestDeclaredVisualBaseline(unittest.TestCase):
 
     def test_siege_profile_keeps_cpu_cheap_video_settings(self):
         tmpl = _kv(_read(os.path.join(CONFIG_DIR, "Option.siege.ini.template")).split("[Video]", 1)[1].split("[", 1)[0])
-        ov = self.servers["l2suda-asedio"].get("option_overrides", {}).get("Video", {})
+        ov = self.modes["asedio"].get("option_overrides", {}).get("Video", {})
         for key, ceiling in SIEGE_VIDEO_CEILINGS.items():
             self.assertLessEqual(int(tmpl[key]), ceiling, f"siege template {key}")
             if key in ov:
@@ -430,11 +432,11 @@ class TestEnforcementWiring(unittest.TestCase):
     def test_exit_trap_helpers_do_not_use_function_locals(self):
         # Regression 2026-12-21: cleanup_run runs from the EXIT trap after run_server returned, so the
         # function-local _dualbox_dir was gone and `set -u` aborted with "variable sin asignar" (exit 1),
-        # skipping the WindowsInfo.ini/iwo/crest sync between optimizado and asedio.
+        # skipping the rest of the cleanup.
         ctl = _read(os.path.join(SCRIPTS_DIR, "l2_ctl.sh"))
-        body = ctl.split("    sync_ui_state() {", 1)[1].split("\n    }\n", 1)[0]
-        self.assertNotIn("${_dualbox_dir}", body)
-        self.assertIn("_L2_DUALBOX_DIR", body)
+        body = ctl.split("    cleanup_run() {", 1)[1].split("\n    }\n", 1)[0]
+        for local in ("${_dualbox_dir}", "${client_dir}", "${client_system_dir}", "${s_id}"):
+            self.assertNotIn(local, body)
 
     def test_doctor_runs_visual_guard(self):
         ctl = _read(os.path.join(SCRIPTS_DIR, "l2_ctl.sh"))
@@ -550,10 +552,12 @@ class TestVisualGuardAudit(unittest.TestCase):
 class TestRepoServersDeclareSiegeTemplate(unittest.TestCase):
     def test_asedio_declares_siege_dxvk_template(self):
         with open(SERVERS_JSON, "r", encoding="utf-8") as f:
-            servers = json.load(f)["servers"]
-        self.assertEqual(servers["l2suda-asedio"].get("dxvk_template"), "dxvk.siege.conf.template")
+            data = json.load(f)
+        self.assertEqual(data["modes"]["asedio"].get("dxvk_template"), "dxvk.siege.conf.template")
         apply = _read(os.path.join(SCRIPTS_DIR, "apply_tuning.sh"))
         self.assertIn("dxvk_template", apply, "apply_tuning must read the declarative template")
+        ctl = _read(os.path.join(SCRIPTS_DIR, "l2_ctl.sh"))
+        self.assertIn('export DXVK_CONFIG_FILE="${_mode_dxvk}"', ctl, "run must use the mode's dxvk.conf")
 
 
 if __name__ == "__main__":

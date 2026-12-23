@@ -73,6 +73,24 @@ class TestCli(unittest.TestCase):
         self.assertIn("Actor=8.000000", text)
         self.assertIn("A/B", out)
 
+    def test_asedio_mode_enforces_only_crash_guards(self):
+        rc, text, _ = self._run("--mode", "asedio")
+        self.assertEqual(rc, 0)
+        self.assertIn("RenderActorLimited=2", text, "siege keeps its own Option.ini values")
+        self.assertIn("Actor=6.000000", text)
+        self.assertIn("PostProc=0", text)
+
+    def test_wined3d_mode_keeps_daily_overrides(self):
+        rc, text, _ = self._run("--mode", "wined3d")
+        self.assertEqual(rc, 0)
+        self.assertIn("RenderActorLimited=6", text)
+
+    def test_empty_mode_is_daily(self):
+        self.assertIn("RenderActorLimited=6", self._run("--mode", "")[1])
+
+    def test_unknown_mode(self):
+        self.assertEqual(self._run("--mode", "turbo")[0], 2)
+
     def test_set_crash_guard_refused(self):
         rc, _, _ = self._run("--set", "Video.UseAGP=True")
         self.assertEqual(rc, 3)
@@ -86,7 +104,8 @@ class TestLauncherWiring(unittest.TestCase):
             text = f.read()
         self.assertIn('for _sec in ${L2_OPTION_SKIP:-}; do _opt_ab+=(--skip-section "${_sec}"); done', text)
         self.assertIn('for _kv in ${L2_OPTION_SET:-}; do _opt_ab+=(--set "${_kv}"); done', text)
-        self.assertIn('--servers-json "${L2_CONFIG_DIR}/servers.json" --server "${s_id}" "${_opt_ab[@]}"', text)
+        self.assertIn('--servers-json "${L2_CONFIG_DIR}/servers.json" --server "${s_id}" --mode "${cli_mode}" "${_opt_ab[@]}"',
+                      text)
 
 
 if __name__ == "__main__":
