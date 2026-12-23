@@ -64,15 +64,22 @@ Comprobar el entorno: `./scripts/l2_ctl.sh doctor`.
 ## Instalación (Windows 10/11)
 
 Doble clic en `setup_windows.cmd`. Instala DXVK 3.2.1 (con su hash verificado), el `Option.ini` y el `dxvk.conf`
-del perfil, y crea un acceso directo en el escritorio. Ese acceso directo reaplica la configuración que el cliente
-cambia al jugar y abre el juego. Sin preguntas:
+de cada modo, y crea un acceso directo en el escritorio. Ese acceso directo reaplica la configuración que el cliente
+cambia al jugar y abre el juego; si algo falla, lo dice en una ventana y en `%LOCALAPPDATA%\L2Sudamerica\run.log`.
+Sin preguntas:
 
-```powershell
-.\setup_windows.ps1 -ClientDir 'C:\L2Sudamerica' -Perfil optimizado -Width 2560 -Height 1440 -RefreshRate 144 -NonInteractive
+```bat
+setup_windows.cmd -ClientDir "C:\L2Sudamerica" -Perfil optimizado -Width 2560 -Height 1440 -RefreshRate 144 -NonInteractive
 ```
 
-`-Perfil asedio` para PvP masivo. Se guardan copias de `Option.ini` y de cualquier `d3d9.dll` previo (por ejemplo,
-ReShade).
+- `-Perfil asedio` crea el acceso directo de PvP masivo. Como en Linux, cada modo tiene su propio `Option.ini` y su
+  `dxvk.conf`: lo que ajustes en asedio no cambia el diario.
+- Volver a ejecutarlo conserva tus ajustes del juego; solo reaplica pantalla y protecciones. Sin `-Width`, la
+  primera instalación usa la resolución actual de la pantalla.
+- El acceso directo usa una copia en `%LOCALAPPDATA%\L2Sudamerica`, así que puedes borrar la carpeta descargada.
+- Se guardan copias de `Option.ini` y de cualquier `d3d9.dll` previo (por ejemplo, ReShade). `-RemoveDxvk` quita
+  DXVK y devuelve el `d3d9.dll` anterior.
+- Mejor fuera de `Program Files`: ahí Windows no deja escribir sin administrador.
 
 ## Uso diario
 
