@@ -24,7 +24,7 @@ RECORDED = ("DXVK_CONFIG_FILE", "DXVK_CONFIG", "WINEDLLOVERRIDES", "XDG_DATA_DIR
 
 FAKE_WINE = """#!/bin/bash
 out="$(dirname "$0")/../../../../wine_env.txt"
-env | grep -E '^({names})=' | sort > "$out"
+{{ env | grep -E '^({names})='; echo "WINE_RUNNER=$(basename "$(dirname "$(dirname "$0")")")"; }} | sort > "$out"
 cat "${{L2_DUALBOX_DIR}}"/slot_*.pid > "$(dirname "$out")/slots.txt" 2>/dev/null
 if [[ -n "${{FAKE_WINE_SLEEP:-}}" ]]; then
     running="$(dirname "$out")/wine_running"
@@ -110,6 +110,32 @@ class LauncherTree:
         bin_dir = os.path.join(self.root, "tools", "runners", name, "bin")
         _write_exe(os.path.join(bin_dir, "wine"), FAKE_WINE)
         _write_exe(os.path.join(bin_dir, "wineserver"), FAKE_WINESERVER)
+
+    def install_layers(self, vkbasalt_conf="effects = smaa\n"):
+        """Fake MangoHud, lsfg-vk v1, vkBasalt 32/64-bit, WoW64 runner and Lossless.dll, as their setup scripts lay
+        them out: enough for the launcher to enable each layer (the files are never loaded by the fake wine)."""
+        tools = os.path.join(self.root, "tools")
+        files = {
+            "mangohud/xdg/vulkan/implicit_layer.d/MangoHud.x86_64.json": "{}",
+            "lsfg_vk/lib/liblsfg-vk.so": "",
+            "lsfg_vk/xdg/vulkan/implicit_layer.d/VkLayer_LS_frame_generation.json": "{}",
+            "lsfg_vk/Lossless.dll": "MZ",
+            "vkbasalt/install/lib32/libvkbasalt.so": "",
+            "vkbasalt/install/lib64/libvkbasalt.so": "",
+            "vkbasalt/xdg32/vulkan/implicit_layer.d/vkBasalt.x86.json": "{}",
+            "vkbasalt/xdg64/vulkan/implicit_layer.d/vkBasalt.x86_64.json": "{}",
+            "vkbasalt/vkBasalt.conf": vkbasalt_conf,
+        }
+        for rel, text in files.items():
+            path = os.path.join(tools, rel)
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "w") as f:
+                f.write(text)
+        self.add_runner("wine-11.22-staging-amd64-wow64")
+        wow64 = self.prefix + "-wow64"
+        os.makedirs(os.path.join(wow64, "drive_c"), exist_ok=True)
+        open(os.path.join(wow64, "system.reg"), "w").close()
+        return tools
 
     def env(self, **extra):
         env = {k: v for k, v in os.environ.items() if not k.startswith(("L2_", "WINE", "DXVK_", "LSFG", "VK_"))}

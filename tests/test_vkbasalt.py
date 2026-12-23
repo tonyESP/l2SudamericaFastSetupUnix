@@ -52,21 +52,14 @@ class TestVkBasalt64AndLayerChain(unittest.TestCase):
         self.assertIn("lock.unlock()", patch_txt)
         self.assertIn("*new std::recursive_mutex()", patch_txt)
 
-    def test_l2_ctl_supports_no_vkbasalt_and_three_layer_implicit_order(self):
+    def test_l2_ctl_supports_no_vkbasalt(self):
         with open(L2_CTL, "r", encoding="utf-8") as f:
             content = f.read()
 
         for token in ("--no-vkbasalt", "L2_VKBASALT", "vkbasalt/xdg64", "vkbasalt/xdg32"):
             self.assertIn(token, content, f"Missing '{token}' in scripts/l2_ctl.sh")
 
-        # XDG_DATA_DIRS prepend order MUST be: mangohud -> lsfg_vk -> vkbasalt/xdg64
-        # so final XDG_DATA_DIRS starts with vkbasalt/xdg64:lsfg_vk/xdg:mangohud/xdg:...
-        idx_mh = content.index('export XDG_DATA_DIRS="${L2_TOOLS_DIR}/mangohud/xdg')
-        idx_ls = content.index('export XDG_DATA_DIRS="${L2_TOOLS_DIR}/lsfg_vk/xdg')
-        idx_vb = content.index('export XDG_DATA_DIRS="${L2_TOOLS_DIR}/vkbasalt/xdg64')
-        self.assertLess(idx_mh, idx_ls, "mangohud/xdg must be prepended before lsfg_vk/xdg")
-        self.assertLess(idx_ls, idx_vb, "lsfg_vk/xdg must be prepended before vkbasalt/xdg64")
-
+        # layer order on the real wine env: tests/test_launcher_layers.py
         usage = subprocess.run([L2_CTL], capture_output=True, text=True)
         self.assertIn("--no-vkbasalt", usage.stdout)
 

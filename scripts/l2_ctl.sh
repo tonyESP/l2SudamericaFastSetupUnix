@@ -11,6 +11,13 @@ source "${SCRIPT_DIR}/lib/client.sh"
 # shellcheck source=lib/wine_sync.sh
 source "${SCRIPT_DIR}/lib/wine_sync.sh"
 
+# l2py ARGS...: our Python helpers, never under the network shim. LD_PRELOAD is exported for wine half-way
+# through cmd_run: a helper run after that would load the shim, and a shim that cannot be preloaded makes ld.so
+# write to stderr, which corrupted values captured with 2>&1.
+l2py() {
+    env -u LD_PRELOAD python3 "$@"
+}
+
 # resolve_wine_bin RUNNER_NAME: the wine binary of a profile's runner (falls back to runners/current, then PATH).
 resolve_wine_bin() {
     local runner_name="${1:-}"
@@ -258,7 +265,7 @@ cmd_doctor() {
     # Baseline visual (guard anti-regresión: dxvk.conf / vkBasalt.conf / Option.ini overrides)
     echo -n "Baseline visual: "
     local vg_out
-    if vg_out=$(python3 "${SCRIPT_DIR}/visual_guard.py" --root "${L2_PROJECT_ROOT}" 2>&1); then
+    if vg_out=$(l2py "${SCRIPT_DIR}/visual_guard.py" --root "${L2_PROJECT_ROOT}" 2>&1); then
         echo -e "${C_GREEN}Intacto${C_RESET}"
     else
         echo -e "${C_YELLOW}Deriva detectada${C_RESET}"
@@ -401,7 +408,7 @@ cmd_run() {
 
     # Perfil + modo (servers.json "modes": --asedio, --wined3d) resueltos por run_modes.py
     local cfg_json _cfg_rc=0
-    cfg_json=$(python3 "${SCRIPT_DIR}/run_modes.py" config "${L2_CONFIG_DIR}/servers.json" "${s_id}" "${cli_mode}") || _cfg_rc=$?
+    cfg_json=$(l2py "${SCRIPT_DIR}/run_modes.py" config "${L2_CONFIG_DIR}/servers.json" "${s_id}" "${cli_mode}") || _cfg_rc=$?
     if (( _cfg_rc == 2 )); then
         log_error "Perfil no encontrado en servers.json: ${s_id}"
         exit 1
@@ -596,7 +603,7 @@ cmd_run() {
         # Option.ini propio por modo (run_modes.py), dentro del lock: lo que se ajusta en asedio no pasa al diario
         # ni al revés, y nunca se cambia el Option.ini de un cliente que otra sesión está usando.
         local _active_slot _other_slot
-        _active_slot=$(python3 "${SCRIPT_DIR}/run_modes.py" active "${client_system_dir}")
+        _active_slot=$(l2py "${SCRIPT_DIR}/run_modes.py" active "${client_system_dir}")
         if _other_slot=$(dualbox_mode_conflict "${_dualbox_dir}" "${s_id}" "${mode_option_slot}"); then
             log_error "Hay otra sesión de ${s_id} abierta en modo '${_other_slot}'; ciérrala antes de usar el modo '${mode_option_slot}'."
             exit 1
@@ -611,13 +618,13 @@ cmd_run() {
             _slot_tpl=(--template "${L2_CONFIG_DIR}/${mode_option_template}")
         fi
         local _slot_res
-        _slot_res=$(python3 "${SCRIPT_DIR}/run_modes.py" option "${client_system_dir}" "${mode_option_slot}" "${_slot_tpl[@]}")
+        _slot_res=$(l2py "${SCRIPT_DIR}/run_modes.py" option "${client_system_dir}" "${mode_option_slot}" "${_slot_tpl[@]}")
         if [[ "${_slot_res}" != "unchanged" ]]; then
             log_info "Option.ini del modo '${mode_option_slot}' activo (${_slot_res})."
         fi
         # La pantalla es la misma en todos los modos: el Option.ini del modo toma la del diario (adapt_display)
         if [[ "${mode_option_slot}" != "diario" && -f "${client_system_dir}/Option.diario.ini" ]]; then
-            python3 "${SCRIPT_DIR}/adapt_display.py" --option-ini "${client_system_dir}/Option.ini" \
+            l2py "${SCRIPT_DIR}/adapt_display.py" --option-ini "${client_system_dir}/Option.ini" \
                 --like-option-ini "${client_system_dir}/Option.diario.ini" \
                 || log_warn "No se pudo copiar la pantalla del diario al Option.ini del modo '${mode_option_slot}'."
         fi
@@ -641,7 +648,8 @@ cmd_run() {
                 [[ -n "${L2_AUTH_PROXY_PORT:-}" ]] && _port_tries=1
                 rm -f "${_port_file}"
                 # 9>&-: a helper must not inherit launch.lock, or the lock stays taken for as long as it lives
-                python3 "${SCRIPT_DIR}/l2_auth_proxy.py" \
+                # not l2py: `func &` makes $! a subshell that kill would leave the relay orphaned behind
+                env -u LD_PRELOAD python3 "${SCRIPT_DIR}/l2_auth_proxy.py" \
                     --listen-port "${L2_AUTH_PROXY_PORT:-21060}" \
                     --port-tries "${_port_tries}" \
                     --port-file "${_port_file}" \
@@ -706,7 +714,7 @@ cmd_run() {
                 fi
             done
             local msn_ca_info msn_ca_cert msn_ca_key msn_ca_reg msn_ca_sha1
-            if ! msn_ca_info=$(env -u LD_PRELOAD python3 "${SCRIPT_DIR}/l2_msn_bridge.py" --prepare-ca-dir "${prefix_path}/l2_msn_ca"); then
+            if ! msn_ca_info=$(l2py "${SCRIPT_DIR}/l2_msn_bridge.py" --prepare-ca-dir "${prefix_path}/l2_msn_ca"); then
                 log_error "No se pudo generar la CA local MSNP8 (¿falta openssl?). --msn abortado."
                 exit 1
             fi
@@ -840,7 +848,7 @@ cmd_run() {
 
     # QoL declarado (qol_overlay en servers.json: mapa de catacumbas); el updater oficial de Windows lo pisaría
     local qol_out
-    if qol_out=$(python3 "${SCRIPT_DIR}/qol_overlay.py" apply "${s_id}" 2>&1); then
+    if qol_out=$(l2py "${SCRIPT_DIR}/qol_overlay.py" apply "${s_id}" 2>&1); then
         [[ -n "${qol_out}" ]] && log_info "${qol_out}"
     else
         log_warn "QoL de ${s_id} incompleto: ${qol_out}"
@@ -851,7 +859,7 @@ cmd_run() {
         # servers.json): el cliente reescribe Option.ini in-world (sliders de Opciones) y degradaba
         # [ClippingRange] en silencio. Opt-out: L2_OPTION_OVERRIDES=0.
         if [[ "${L2_OPTION_OVERRIDES:-1}" == "0" ]]; then
-            python3 "${SCRIPT_DIR}/patch_option_ini.py" "${client_system_dir}/Option.ini"
+            l2py "${SCRIPT_DIR}/patch_option_ini.py" "${client_system_dir}/Option.ini"
             log_warn "L2_OPTION_OVERRIDES=0: baseline visual de Option.ini NO re-impuesto."
         else
             # A/B de una sola variable (separadas por espacios): L2_OPTION_SKIP="ClippingRange" deja esa
@@ -862,7 +870,7 @@ cmd_run() {
             for _sec in ${L2_OPTION_SKIP:-}; do _opt_ab+=(--skip-section "${_sec}"); done
             # shellcheck disable=SC2086
             for _kv in ${L2_OPTION_SET:-}; do _opt_ab+=(--set "${_kv}"); done
-            python3 "${SCRIPT_DIR}/patch_option_ini.py" "${client_system_dir}/Option.ini" \
+            l2py "${SCRIPT_DIR}/patch_option_ini.py" "${client_system_dir}/Option.ini" \
                 --servers-json "${L2_CONFIG_DIR}/servers.json" --server "${s_id}" --mode "${cli_mode}" "${_opt_ab[@]}"
         fi
     fi
@@ -876,7 +884,7 @@ cmd_run() {
         local _mode_dxvk="${client_system_dir}/dxvk.${cli_mode}.conf"
         cp -f "${L2_CONFIG_DIR}/${mode_dxvk_template}" "${_mode_dxvk}.tmp.$$"
         if [[ -f "${client_system_dir}/dxvk.conf" ]]; then
-            python3 "${SCRIPT_DIR}/adapt_display.py" --dxvk-conf "${_mode_dxvk}.tmp.$$" \
+            l2py "${SCRIPT_DIR}/adapt_display.py" --dxvk-conf "${_mode_dxvk}.tmp.$$" \
                 --like-dxvk-conf "${client_system_dir}/dxvk.conf" || true
         fi
         if cmp -s "${_mode_dxvk}.tmp.$$" "${_mode_dxvk}"; then
@@ -1082,7 +1090,7 @@ os.replace(tmp, out)
         # así que se generan antes; si alguna falla, la sesión arranca con la config de producción.
         # Solo las l2lut_<nombre> que alguna cadena usa (effects, effects2...).
         local ab_status
-        if ab_status=$(python3 "${SCRIPT_DIR}/gen_color_lut.py" ab-pngs --vkbasalt-conf "${vkb_conf}" \
+        if ab_status=$(l2py "${SCRIPT_DIR}/gen_color_lut.py" ab-pngs --vkbasalt-conf "${vkb_conf}" \
                 --grades-dir "${L2_CONFIG_DIR}" --out-dir "${L2_TOOLS_DIR}/vkbasalt/reshade-shaders/Textures" 2>&1); then
             log_info "LUT A/B: ${ab_status}"
         else
@@ -1110,7 +1118,7 @@ os.replace(tmp, out)
                 lut_guard=(--forbid-lut "${L2_TOOLS_DIR}/vkbasalt/luts/l2_remaster.cube")
                 log_info "Grade de color alternativo para esta sesión: ${grade_json}"
             fi
-            if lut_status=$(python3 "${SCRIPT_DIR}/gen_color_lut.py" ensure --vkbasalt-conf "${vkb_conf}" \
+            if lut_status=$(l2py "${SCRIPT_DIR}/gen_color_lut.py" ensure --vkbasalt-conf "${vkb_conf}" \
                     --grade "${grade_json}" "${lut_guard[@]}" 2>&1); then
                 log_info "LUT de color vkBasalt: ${lut_status}"
             else
@@ -1121,25 +1129,26 @@ os.replace(tmp, out)
             # reserved", nunca en el repo) y build_l2fx.py genera tools/vkbasalt/l2fx con la máscara de HUD.
             # vkBasalt aborta con un .fx ausente: sanitize quita esos efectos en una config de sesión.
             local l2fx_status vkb_session_conf
-            if l2fx_status=$(python3 "${SCRIPT_DIR}/build_l2fx.py" ensure --quint-dir "${L2_TOOLS_DIR}/vkbasalt/qUINT" \
+            if l2fx_status=$(l2py "${SCRIPT_DIR}/build_l2fx.py" ensure --quint-dir "${L2_TOOLS_DIR}/vkbasalt/qUINT" \
                     --out "${L2_TOOLS_DIR}/vkbasalt/l2fx" 2>&1); then
                 log_info "Efectos de profundidad L2: ${l2fx_status}"
             else
                 log_warn "Efectos de profundidad L2 no disponibles (${l2fx_status}); ejecuta ./scripts/setup_vkbasalt.sh."
             fi
-            if vkb_session_conf=$(python3 "${SCRIPT_DIR}/build_l2fx.py" sanitize --vkbasalt-conf "${vkb_conf}" \
-                    --out "${L2_TOOLS_DIR}/vkbasalt/session-${s_id}.conf" 2>&1); then
+            # stdout only: it is a path (errors go to the log as they are)
+            if vkb_session_conf=$(l2py "${SCRIPT_DIR}/build_l2fx.py" sanitize --vkbasalt-conf "${vkb_conf}" \
+                    --out "${L2_TOOLS_DIR}/vkbasalt/session-${s_id}.conf"); then
                 if [[ "${vkb_session_conf}" != "${vkb_conf}" ]]; then
                     log_warn "vkBasalt: efectos con .fx ausente omitidos en esta sesión (${vkb_session_conf})."
                     vkb_conf="${vkb_session_conf}"
                 fi
             else
-                log_error "Config vkBasalt ilegible (${vkb_session_conf}); continuando sin vkBasalt."
+                log_error "Config vkBasalt ilegible (${vkb_conf}); continuando sin vkBasalt."
                 effective_vkbasalt=0
             fi
             # DXVK 3.2.1 deja el depth en VK_IMAGE_LAYOUT_GENERAL (unified layouts) y vkBasalt asume
             # DEPTH_STENCIL_ATTACHMENT_OPTIMAL; el defrag podría reubicar la imagen de depth bajo vkBasalt.
-            if [[ "${effective_vkbasalt}" == "1" ]] && python3 "${SCRIPT_DIR}/build_l2fx.py" uses-depth --vkbasalt-conf "${vkb_conf}"; then
+            if [[ "${effective_vkbasalt}" == "1" ]] && l2py "${SCRIPT_DIR}/build_l2fx.py" uses-depth --vkbasalt-conf "${vkb_conf}"; then
                 export DXVK_CONFIG="${DXVK_CONFIG:+${DXVK_CONFIG};}dxvk.enableUnifiedImageLayouts=False;dxvk.enableMemoryDefrag=False"
                 log_info "Captura de profundidad vkBasalt activa (DXVK sin unified image layouts ni defrag)."
             fi
@@ -1289,13 +1298,13 @@ cmd_update() {
     fi
 
     local upd_rc=0
-    python3 "${SCRIPT_DIR}/l2_updater.py" "${updater_args[@]}" || upd_rc=$?
+    l2py "${SCRIPT_DIR}/l2_updater.py" "${updater_args[@]}" || upd_rc=$?
     if [[ -z "${check_flag}" ]]; then
         local q_id
         while IFS= read -r q_id; do
             [[ -d "${L2_CLIENTS_DIR}/${q_id}" ]] || continue
-            python3 "${SCRIPT_DIR}/qol_overlay.py" apply "${q_id}" || log_warn "QoL de ${q_id} incompleto (falta el pack en downloads/)."
-        done < <(python3 "${SCRIPT_DIR}/run_modes.py" profiles "${L2_CONFIG_DIR}/servers.json")
+            l2py "${SCRIPT_DIR}/qol_overlay.py" apply "${q_id}" || log_warn "QoL de ${q_id} incompleto (falta el pack en downloads/)."
+        done < <(l2py "${SCRIPT_DIR}/run_modes.py" profiles "${L2_CONFIG_DIR}/servers.json")
     fi
     return "${upd_rc}"
 }

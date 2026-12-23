@@ -62,16 +62,7 @@ class TestLsfgVkSupport(unittest.TestCase):
         self.assertIn("json.dump", setup_src)
         self.assertNotIn('"library_path": "${LSFG_LIB}"', setup_src)
 
-        # Must NOT force lsfg-vk via VK_INSTANCE_LAYERS (breaks DISABLE_LSFG=1 recursion guard)
-        self.assertNotIn('VK_INSTANCE_LAYERS="VK_LAYER_LS_frame_generation', content)
-
-        # mangohud/xdg MUST be prepended before lsfg_vk/xdg so final XDG_DATA_DIRS starts with
-        # lsfg_vk/xdg:mangohud/xdg:... (enforcing DXVK -> lsfg-vk -> MangoHud v0.8.4 -> ICD)
-        self.assertLess(
-            content.index('export XDG_DATA_DIRS="${L2_TOOLS_DIR}/mangohud/xdg'),
-            content.index('export XDG_DATA_DIRS="${L2_TOOLS_DIR}/lsfg_vk/xdg'),
-            "mangohud/xdg must be prepended before lsfg_vk/xdg in scripts/l2_ctl.sh",
-        )
+        # layer order, VK_INSTANCE_LAYERS, WoW64 runner/prefix: tests/test_launcher_layers.py (real wine env)
 
         usage = subprocess.run([L2_CTL], capture_output=True, text=True)
         self.assertIn("run <server_id> [--lsfg]", usage.stdout)
@@ -131,13 +122,6 @@ class TestLsfgVkSupport(unittest.TestCase):
         self.assertIn("--wow64", content)
         self.assertIn('WINEARCH="win64"', content)
         self.assertIn("-wow64", content)
-
-    def test_l2_ctl_uses_wow64_runner_and_prefix_for_lsfg(self):
-        with open(L2_CTL, "r", encoding="utf-8") as f:
-            content = f.read()
-        self.assertIn("wine-11.22-staging-amd64-wow64", content)
-        self.assertIn("${s_id}-wow64", content)
-        self.assertIn("vkBasalt 64-bit activo", content)
 
     def test_wow64_runner_has_no_i386_unix_loader_when_installed(self):
         runner_dir = os.path.join(
@@ -220,13 +204,7 @@ class TestLsfgVkSupport(unittest.TestCase):
         ):
             self.assertIn(token, content, f"Missing '{token}' in scripts/l2_ctl.sh")
 
-        # Keep exact 3-layer prepend order intact
-        idx_mh = content.index('export XDG_DATA_DIRS="${L2_TOOLS_DIR}/mangohud/xdg')
-        idx_ls = content.index('export XDG_DATA_DIRS="${L2_TOOLS_DIR}/lsfg_vk/xdg')
-        idx_vb = content.index('export XDG_DATA_DIRS="${L2_TOOLS_DIR}/vkbasalt/xdg64')
-        self.assertLess(idx_mh, idx_ls)
-        self.assertLess(idx_ls, idx_vb)
-
+        # the 3-layer order is checked on the real wine env: tests/test_launcher_layers.py
 
 if __name__ == "__main__":
     unittest.main()

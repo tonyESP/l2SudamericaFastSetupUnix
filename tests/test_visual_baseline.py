@@ -355,13 +355,6 @@ class TestDeclaredVisualBaseline(unittest.TestCase):
         i_sanitize = ctl.index('build_l2fx.py" sanitize')
         self.assertLess(i_sanitize, ctl.index('export VKBASALT_CONFIG_FILE="${vkb_conf}"'))
 
-    def test_launcher_disables_dxvk_layout_features_only_for_depth_capture(self):
-        # DXVK 3.2.1 unified image layouts keep depth in GENERAL while vkBasalt assumes
-        # DEPTH_STENCIL_ATTACHMENT_OPTIMAL; defrag could relocate the depth image under vkBasalt.
-        ctl = _read(os.path.join(SCRIPTS_DIR, "l2_ctl.sh"))
-        self.assertIn("dxvk.enableUnifiedImageLayouts=False;dxvk.enableMemoryDefrag=False", ctl)
-        self.assertIn('build_l2fx.py" uses-depth', ctl)
-
     def test_setup_vkbasalt_fetches_pinned_quint_and_builds_l2fx(self):
         setup = _read(os.path.join(SCRIPTS_DIR, "setup_vkbasalt.sh"))
         self.assertIn("https://github.com/martymcmodding/qUINT.git", setup)
