@@ -432,7 +432,8 @@ fi
 log_info "Paso 5/7: Aprovisionando prefijos Wine aislados..."
 
 if [[ ${DRY_RUN} -eq 0 ]]; then
-    for s_id in l2suda-optimizado; do
+    while IFS= read -r s_id; do
+        [[ -d "${L2_CLIENTS_DIR}/${s_id}/system" ]] || continue
         if [[ ! -d "${L2_PREFIXES_DIR}/${s_id}/drive_c" ]]; then
             log_info "Aprovisionando prefijo para '${s_id}'..."
             "${SCRIPT_DIR}/scripts/provision_prefix.sh" "${s_id}" || {
@@ -441,7 +442,7 @@ if [[ ${DRY_RUN} -eq 0 ]]; then
         else
             log_success "Prefijo Wine para '${s_id}' ya aprovisionado."
         fi
-    done
+    done < <(python3 "${SCRIPT_DIR}/scripts/run_modes.py" profiles "${L2_CONFIG_DIR}/servers.json")
 fi
 
 # ------------------------------------------------------------------------------
@@ -450,9 +451,11 @@ fi
 log_info "Paso 6/7: Inyectando la configuración gráfica calibrada..."
 
 if [[ ${DRY_RUN} -eq 0 ]]; then
-    for s_id in l2suda-optimizado; do
+    # Todos los perfiles declarados; sin --force: un setup repetido conserva los ajustes del jugador
+    # (apply_tuning siembra Option.ini desde la plantilla solo si falta, y re-impone crash-guards y overrides).
+    while IFS= read -r s_id; do
         if [[ -d "${L2_CLIENTS_DIR}/${s_id}/system" ]]; then
-            "${SCRIPT_DIR}/scripts/apply_tuning.sh" "${s_id}" --force
+            "${SCRIPT_DIR}/scripts/apply_tuning.sh" "${s_id}"
             if [[ ${WANT_ADAPT_DISPLAY} -eq 1 ]]; then
                 ADAPT_ARGS=(
                     --option-ini "${L2_CLIENTS_DIR}/${s_id}/system/Option.ini"
@@ -464,7 +467,7 @@ if [[ ${DRY_RUN} -eq 0 ]]; then
                 python3 "${SCRIPT_DIR}/scripts/adapt_display.py" "${ADAPT_ARGS[@]}" || log_warn "No se pudo adaptar resolución automáticamente para ${s_id}."
             fi
         fi
-    done
+    done < <(python3 "${SCRIPT_DIR}/scripts/run_modes.py" profiles "${L2_CONFIG_DIR}/servers.json")
 fi
 
 # ------------------------------------------------------------------------------

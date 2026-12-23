@@ -6,6 +6,8 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "${SCRIPT_DIR}/env.sh"
 source "${SCRIPT_DIR}/lib/lsfg_common.sh"
+source "${SCRIPT_DIR}/lib/dualbox.sh"
+source "${SCRIPT_DIR}/lib/client.sh"
 
 cmd_list() {
     echo -e "${C_CYAN}=== SERVIDORES CONFIGURADOS EN EL BANCO DE PRUEBAS ===${C_RESET}\n"
@@ -251,20 +253,6 @@ cmd_setup() {
 }
 
 # True if an L2.exe of exactly this client directory is running (Unix path or Wine's Z:\ form, any case)
-_client_in_use() {
-    local dir="${1,,}" pid cmd win
-    win="z:${dir//\//\\}"
-    command -v pgrep >/dev/null 2>&1 || return 1
-    for pid in $(pgrep -fi 'L2\.exe' 2>/dev/null); do
-        cmd=$(tr '\0' ' ' < "/proc/${pid}/cmdline" 2>/dev/null) || continue
-        cmd="${cmd,,}"
-        if [[ "${cmd}" == *"${dir}/system/l2.exe"* || "${cmd}" == *"${win}\\system\\l2.exe"* ]]; then
-            return 0
-        fi
-    done
-    return 1
-}
-
 cmd_run() {
     local s_id="${1:-}"
     if [[ -z "${s_id}" ]]; then
@@ -464,7 +452,8 @@ cmd_run() {
     _L2_NETLOG_FILE="${L2_PROJECT_ROOT}/net_telemetry.log"
     _L2_SLOT_PID_FILE=""
     _L2_CLEANUP_DONE=0
-    local _dualbox_dir="/tmp/l2_dualbox_${UID}"
+    local _dualbox_dir
+    _dualbox_dir="$(dualbox_dir)"
     mkdir -p "${_dualbox_dir}" "${L2_LOGS_DIR}" "${DXVK_STATE_CACHE_PATH}"
     local _instance_slot=1
 
@@ -506,9 +495,7 @@ cmd_run() {
                 wait "${_pid}" 2>/dev/null || true
             fi
         done
-        if [[ -n "${_L2_SLOT_PID_FILE:-}" && -f "${_L2_SLOT_PID_FILE}" ]] && [[ "$(cat "${_L2_SLOT_PID_FILE}" 2>/dev/null || true)" == "$$" ]]; then
-            rm -f "${_L2_SLOT_PID_FILE}"
-        fi
+        dualbox_release_slot "${_L2_SLOT_PID_FILE:-}"
         if [[ -n "${_L2_NETLOG_FILE:-}" && -f "${_L2_NETLOG_FILE}" ]]; then
             (
                 if command -v flock >/dev/null 2>&1; then
@@ -518,7 +505,11 @@ cmd_run() {
             ) 9>"${_L2_NETLOG_FILE}.lock"
         fi
     }
-    trap cleanup_run EXIT INT TERM
+    # A signal must end the launcher: without the exit, bash resumes after the handler and launches the game
+    # with the auth relay already stopped.
+    trap cleanup_run EXIT
+    trap 'cleanup_run; exit 130' INT
+    trap 'cleanup_run; exit 143' TERM
 
     local has_active_l2=0
     {
@@ -526,11 +517,11 @@ cmd_run() {
             flock -w 5 9 || true
         fi
         local slot1_file="${_dualbox_dir}/slot_1.pid"
-        local slot1_pid=""
+        local slot1_pid="" _slot_rest
         if [[ -f "${slot1_file}" ]]; then
-            slot1_pid=$(cat "${slot1_file}" 2>/dev/null || true)
+            read -r slot1_pid _slot_rest < <(dualbox_read_slot "${slot1_file}")
         fi
-        if [[ -n "${slot1_pid}" && "${slot1_pid}" =~ ^[0-9]+$ ]] && kill -0 "${slot1_pid}" 2>/dev/null; then
+        if dualbox_launcher_alive "${slot1_pid}"; then
             _instance_slot=2
             _L2_SLOT_PID_FILE="${_dualbox_dir}/slot_2.pid"
             has_active_l2=1
@@ -541,7 +532,28 @@ cmd_run() {
                 has_active_l2=1
             fi
         fi
-        printf '%s\n' "$$" > "${_L2_SLOT_PID_FILE}"
+        # Option.ini propio por modo (run_modes.py), dentro del lock: lo que se ajusta en asedio no pasa al diario
+        # ni al revés, y nunca se cambia el Option.ini de un cliente que otra sesión está usando.
+        local _active_slot _other_slot
+        _active_slot=$(python3 "${SCRIPT_DIR}/run_modes.py" active "${client_system_dir}")
+        if _other_slot=$(dualbox_mode_conflict "${_dualbox_dir}" "${s_id}" "${mode_option_slot}"); then
+            log_error "Hay otra sesión de ${s_id} abierta en modo '${_other_slot}'; ciérrala antes de usar el modo '${mode_option_slot}'."
+            exit 1
+        fi
+        if [[ "${_active_slot}" != "${mode_option_slot}" ]] && client_in_use "${client_dir}"; then
+            log_error "Hay otra sesión de ${s_id} abierta en modo '${_active_slot}'; ciérrala antes de usar el modo '${mode_option_slot}'."
+            exit 1
+        fi
+        dualbox_write_slot "${_L2_SLOT_PID_FILE}" "${s_id}" "${mode_option_slot}"
+        local -a _slot_tpl=()
+        if [[ -n "${mode_option_template}" ]]; then
+            _slot_tpl=(--template "${L2_CONFIG_DIR}/${mode_option_template}")
+        fi
+        local _slot_res
+        _slot_res=$(python3 "${SCRIPT_DIR}/run_modes.py" option "${client_system_dir}" "${mode_option_slot}" "${_slot_tpl[@]}")
+        if [[ "${_slot_res}" != "unchanged" ]]; then
+            log_info "Option.ini del modo '${mode_option_slot}' activo (${_slot_res})."
+        fi
 
         if [[ -n "${proxy_host}" ]]; then
             local listen_port="${L2_AUTH_PROXY_PORT:-21060}"
@@ -747,17 +759,20 @@ cmd_run() {
         else
             local prewarm_delay="${L2_PREWARM_DELAY:-15}"
             (
-                _pw_sleep=""
-                trap '[[ -n "${_pw_sleep}" ]] && kill "${_pw_sleep}" 2>/dev/null || true; exit 0' TERM INT
+                # Every step runs in the background and is waited for: bash defers a trap until a foreground
+                # child ends, which kept the launcher hung at exit until a cold read of the assets finished.
+                _pw_job=""
+                trap '[[ -n "${_pw_job}" ]] && { pkill -P "${_pw_job}" 2>/dev/null; kill "${_pw_job}" 2>/dev/null; }; exit 0' TERM INT
                 if [[ "${prewarm_delay}" =~ ^[0-9]+$ ]] && (( prewarm_delay > 0 )); then
                     sleep "${prewarm_delay}" &
-                    _pw_sleep=$!
-                    wait "${_pw_sleep}" 2>/dev/null || exit 0
-                    _pw_sleep=""
+                    _pw_job=$!
+                    wait "${_pw_job}" 2>/dev/null || exit 0
                 fi
                 for d in animations systextures textures staticmeshes maps; do
                     if [[ -d "${client_dir}/${d}" ]]; then
-                        find "${client_dir}/${d}" -type f -exec cat {} + > /dev/null 2>&1 || true
+                        find "${client_dir}/${d}" -type f -exec cat {} + > /dev/null 2>&1 &
+                        _pw_job=$!
+                        wait "${_pw_job}" 2>/dev/null || true
                     fi
                 done
             ) &
@@ -769,25 +784,6 @@ cmd_run() {
     fi
 
     _break_runtime_hardlinks "${client_system_dir}"
-
-    # Option.ini propio por modo (run_modes.py): lo que se ajusta en asedio no pasa al diario ni al revés
-    local _active_slot="diario"
-    if [[ -f "${client_system_dir}/.l2_option_mode" ]]; then
-        _active_slot=$(tr -d '[:space:]' < "${client_system_dir}/.l2_option_mode")
-    fi
-    if [[ "${_active_slot:-diario}" != "${mode_option_slot}" ]] && _client_in_use "${client_dir}"; then
-        log_error "Hay otra sesión de ${s_id} abierta en modo '${_active_slot}'; ciérrala antes de usar el modo '${mode_option_slot}'."
-        exit 1
-    fi
-    local -a _slot_tpl=()
-    if [[ -n "${mode_option_template}" ]]; then
-        _slot_tpl=(--template "${L2_CONFIG_DIR}/${mode_option_template}")
-    fi
-    local _slot_res
-    _slot_res=$(python3 "${SCRIPT_DIR}/run_modes.py" option "${client_system_dir}" "${mode_option_slot}" "${_slot_tpl[@]}")
-    if [[ "${_slot_res}" != "unchanged" ]]; then
-        log_info "Option.ini del modo '${mode_option_slot}' activo (${_slot_res})."
-    fi
 
     if [[ -f "${client_system_dir}/Option.ini" ]]; then
         # Crash-guards siempre. Además, re-impone el baseline visual declarado (option_overrides en
@@ -1227,52 +1223,49 @@ cmd_update() {
 
 cmd_stop() {
     local target="${1:-all}"
-    local dualbox_dir="/tmp/l2_dualbox_${UID}"
+    [[ -z "${target}" ]] && target="all"
+    local dualbox_dir
+    dualbox_dir="$(dualbox_dir)"
     local killed_any=false
 
     log_info "Comprobando procesos activos de Lineage 2 (objetivo: ${target})..."
 
-    if [[ -d "${dualbox_dir}" ]]; then
-        for slot_f in "${dualbox_dir}"/slot_*.pid; do
-            if [[ -f "${slot_f}" ]]; then
-                local spid
-                spid=$(cat "${slot_f}" 2>/dev/null || true)
-                if [[ -n "${spid}" && "${spid}" =~ ^[0-9]+$ ]]; then
-                    if kill -0 "${spid}" 2>/dev/null; then
-                        log_info "Deteniendo proceso en slot (${slot_f##*/}: PID ${spid})..."
-                        kill -15 "${spid}" 2>/dev/null || true
-                        sleep 0.5
-                        if kill -0 "${spid}" 2>/dev/null; then
-                            kill -9 "${spid}" 2>/dev/null || true
-                        fi
-                        killed_any=true
-                    fi
-                fi
-                rm -f "${slot_f}"
-            fi
-        done
-        rm -f "${dualbox_dir}/launch.lock"
-    fi
+    # Launchers of the target: they are left to clean up by themselves (auth relay, MSN bridge, telemetry,
+    # prewarm) once their game exits. Killing them first orphaned all of that.
+    local -a launchers=() launcher_files=()
+    local slot_f spid sprofile _sslot
+    for slot_f in "${dualbox_dir}"/slot_*.pid; do
+        [[ -f "${slot_f}" ]] || continue
+        read -r spid sprofile _sslot < <(dualbox_read_slot "${slot_f}")
+        if ! dualbox_launcher_alive "${spid}"; then
+            rm -f "${slot_f}"  # stale: its launcher is gone
+            continue
+        fi
+        if [[ "${target}" == "all" || "${sprofile}" == "${target}" ]]; then
+            launchers+=("${spid}")
+            launcher_files+=("${slot_f}")
+        fi
+    done
 
-    local pids
-    if [[ "${target}" == "all" || -z "${target}" ]]; then
+    local pids pid
+    if [[ "${target}" == "all" ]]; then
         pids=$(pgrep -fi '[/\\]L2\.exe([[:space:]]|$)' 2>/dev/null || true)
     else
         pids=$(pgrep -fi "clients/${target}/.*L2\\.exe([[:space:]]|$)" 2>/dev/null || true)
     fi
-
-    if [[ -n "${pids}" ]]; then
-        for pid in ${pids}; do
-            [[ "${pid}" == "$$" || "${pid}" == "${PPID:-0}" ]] && continue
-            log_info "Terminando proceso L2 (PID ${pid})..."
-            kill -15 "${pid}" 2>/dev/null || true
-            sleep 0.5
-            if kill -0 "${pid}" 2>/dev/null; then
-                kill -9 "${pid}" 2>/dev/null || true
-            fi
-            killed_any=true
-        done
-    fi
+    for pid in ${pids}; do
+        [[ "${pid}" == "$$" || "${pid}" == "${PPID:-0}" ]] && continue
+        log_info "Terminando proceso L2 (PID ${pid})..."
+        kill -15 "${pid}" 2>/dev/null || true
+        killed_any=true
+    done
+    for pid in ${pids}; do
+        [[ "${pid}" == "$$" || "${pid}" == "${PPID:-0}" ]] && continue
+        if ! dualbox_wait_gone "${pid}" 5; then
+            log_warn "L2 (PID ${pid}) no respondió a SIGTERM; forzando cierre."
+            kill -9 "${pid}" 2>/dev/null || true
+        fi
+    done
 
     # Stop MSN bridges of THIS project (they can outlive their launcher shell).
     local bridge_pattern="${SCRIPT_DIR}/l2_msn_bridge\\.py"
@@ -1326,6 +1319,26 @@ with open(sys.argv[1], "r", encoding="utf-8") as f:
             fi
         done
     fi
+
+    local i
+    for i in "${!launchers[@]}"; do
+        pid="${launchers[$i]}"
+        killed_any=true
+        if dualbox_wait_gone "${pid}" 5; then
+            continue
+        fi
+        # Its game is gone, so a TERM now reaches the trap at once and runs the launcher's own cleanup.
+        log_info "Deteniendo lanzador (PID ${pid})..."
+        kill -15 "${pid}" 2>/dev/null || true
+        if ! dualbox_wait_gone "${pid}" 5; then
+            log_warn "El lanzador (PID ${pid}) no terminó; cerrando sus procesos auxiliares y forzando."
+            pkill -15 -P "${pid}" 2>/dev/null || true
+            kill -9 "${pid}" 2>/dev/null || true
+            local _fpid _rest
+            read -r _fpid _rest < <(dualbox_read_slot "${launcher_files[$i]}")
+            [[ "${_fpid}" == "${pid}" ]] && rm -f "${launcher_files[$i]}"
+        fi
+    done
 
     if [[ "${killed_any}" == "true" ]]; then
         log_success "Instancias de Lineage 2 y recursos asociados detenidos correctamente."

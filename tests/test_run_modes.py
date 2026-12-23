@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
@@ -136,6 +137,52 @@ class TestOptionSwap(unittest.TestCase):
         self.assertEqual(self.get("Option.ini"), "siege\n", "no daily file and no template: copy, never lose data")
         self.assertEqual(self.get("Option.asedio.ini"), "siege\n")
 
+    def test_crash_at_any_step_never_loses_a_mode(self):
+        # Kill the switch after each filesystem step, then launch again (same mode or the other one first):
+        # both modes must still hold their own settings.
+        real_replace, real_copy = os.replace, run_modes.shutil.copy2
+        for template in (None, self.tpl):
+            for crash_at in range(1, 6):
+                for retry_first in ("asedio", "diario"):
+                    with self.subTest(template=bool(template), crash_at=crash_at, retry_first=retry_first):
+                        for name in os.listdir(self.sys):
+                            if name != "siege.tpl":
+                                os.remove(os.path.join(self.sys, name))
+                        self.put("Option.ini", "D\n")
+                        self.put("Option.asedio.ini", "S\n")
+                        steps = [0]
+
+                        def step(real):
+                            def wrapped(*a, **k):
+                                steps[0] += 1
+                                if steps[0] == crash_at:
+                                    raise KeyboardInterrupt
+                                return real(*a, **k)
+                            return wrapped
+
+                        with mock.patch("os.replace", step(real_replace)), \
+                                mock.patch.object(run_modes.shutil, "copy2", step(real_copy)):
+                            try:
+                                self.swap("asedio", template)
+                            except KeyboardInterrupt:
+                                pass
+                        other = "diario" if retry_first == "asedio" else "asedio"
+                        want = {"asedio": "S\n", "diario": "D\n"}
+                        for slot in (retry_first, other, retry_first):
+                            self.swap(slot, template if slot == "asedio" else None)
+                            self.assertEqual(self.get("Option.ini"), want[slot], slot)
+
+    def test_unreadable_marker_falls_back_to_daily(self):
+        self.put("Option.ini", "daily\n")
+        with open(os.path.join(self.sys, run_modes.MARKER), "wb") as f:
+            f.write(b"\xff\xfe\n")
+        self.assertEqual(self.swap("diario"), "unchanged")
+        self.assertEqual(self.get("Option.ini"), "daily\n")
+
+    def test_missing_option_ini_is_seeded_from_template(self):
+        self.assertEqual(self.swap("asedio", self.tpl), "switched")
+        self.assertEqual(self.get("Option.ini"), "[Video]\nsiege=1\n")
+
     def test_rejects_bad_slot_names(self):
         for bad in ("../x", "a b", ""):
             with self.assertRaises(ValueError):
@@ -161,6 +208,22 @@ class TestCli(unittest.TestCase):
         res = self.run_cli("config", SERVERS, "l2suda-optimizado", "")
         f = dict(zip(run_modes.CONFIG_FIELDS, res.stdout.splitlines()))
         self.assertEqual((f["vkbasalt"], f["option_slot"], f["dxvk_template"]), ("1", "diario", ""))
+        self.assertEqual(f["option_template"], "Option.optimized.ini.template", "a missing Option.ini is seeded")
+
+    def test_get_one_field_by_name(self):
+        res = self.run_cli("get", SERVERS, "l2suda-optimizado", "asedio", "option_template")
+        self.assertEqual(res.stdout.strip(), "Option.siege.ini.template", res.stderr)
+        self.assertNotEqual(self.run_cli("get", SERVERS, "l2suda-optimizado", "", "nope").returncode, 0)
+
+    def test_profiles(self):
+        self.assertEqual(self.run_cli("profiles", SERVERS).stdout.split(), sorted(load()["servers"]))
+
+    def test_active_slot(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.assertEqual(self.run_cli("active", d).stdout.strip(), "diario")
+            with open(os.path.join(d, run_modes.MARKER), "w") as f:
+                f.write("asedio\n")
+            self.assertEqual(self.run_cli("active", d).stdout.strip(), "asedio")
 
     def test_config_errors(self):
         self.assertEqual(self.run_cli("config", SERVERS, "l2suda-asedio", "").returncode, 2)

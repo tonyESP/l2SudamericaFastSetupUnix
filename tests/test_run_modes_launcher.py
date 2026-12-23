@@ -7,70 +7,12 @@ the real launcher runs from argument parsing to the wine call without starting t
 without a mode the launcher died silently (`read` hit EOF on the empty trailing template fields under set -e).
 """
 import os
-import shutil
-import subprocess
-import tempfile
+import sys
 import time
 import unittest
 
-ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-PROFILE = "l2suda-optimizado"
-
-FAKE_WINE = """#!/bin/bash
-out="$(dirname "$0")/../../../../wine_env.txt"
-env | grep -E '^(DXVK_CONFIG_FILE|WINEDLLOVERRIDES)=' | sort > "$out"
-exit 0
-"""
-
-
-class LauncherTree:
-    def __init__(self):
-        self.root = tempfile.mkdtemp(prefix="l2run_")
-        for d in ("scripts", "config"):
-            shutil.copytree(os.path.join(ROOT, d), os.path.join(self.root, d))
-        self.client = os.path.join(self.root, "clients", PROFILE)
-        self.sys = os.path.join(self.client, "system")
-        os.makedirs(self.sys)
-        os.makedirs(os.path.join(self.root, "prefixes", PROFILE, "drive_c"))
-        open(os.path.join(self.root, "prefixes", PROFILE, "system.reg"), "w").close()
-        with open(os.path.join(self.sys, "L2.exe"), "wb") as f:
-            f.write(b"MZ")
-        shutil.copy(os.path.join(ROOT, "config", "Option.optimized.ini.template"), os.path.join(self.sys, "Option.ini"))
-        shims = os.path.join(self.root, "tools", "shims")
-        os.makedirs(shims)
-        open(os.path.join(shims, "l2_auth_redir.so"), "w").close()  # presence check only; fake wine ignores it
-        dxvk = os.path.join(self.root, "tools", "dxvk_32")
-        os.makedirs(dxvk)
-        for dll in ("d3d9.dll", "dxgi.dll"):
-            with open(os.path.join(dxvk, dll), "w") as f:
-                f.write(dll)
-        wine_dir = os.path.join(self.root, "tools", "runners", "wine-11.22-staging-amd64", "bin")
-        os.makedirs(wine_dir)
-        wine = os.path.join(wine_dir, "wine")
-        with open(wine, "w") as f:
-            f.write(FAKE_WINE)
-        os.chmod(wine, 0o755)
-
-    def run(self, *args):
-        env = {k: v for k, v in os.environ.items() if not k.startswith(("L2_", "WINE", "DXVK_"))}
-        env["L2_VKBASALT"] = "0"
-        res = subprocess.run([os.path.join(self.root, "scripts", "l2_ctl.sh"), "run", PROFILE, *args],
-                             capture_output=True, text=True, timeout=120, env=env, cwd=self.root)
-        return res
-
-    def wine_env(self):
-        path = os.path.join(self.root, "wine_env.txt")
-        if not os.path.exists(path):
-            return {}
-        with open(path) as f:
-            return dict(line.rstrip("\n").split("=", 1) for line in f if "=" in line)
-
-    def read(self, name):
-        p = os.path.join(self.sys, name)
-        return open(p, encoding="latin-1").read() if os.path.exists(p) else None
-
-    def cleanup(self):
-        shutil.rmtree(self.root, ignore_errors=True)
+sys.path.insert(0, os.path.dirname(__file__))
+from launcher_tree import ROOT, LauncherTree, stop_process  # noqa: E402
 
 
 class TestLauncherModes(unittest.TestCase):
@@ -123,9 +65,8 @@ class TestLauncherModes(unittest.TestCase):
         self.assertIn("Modo de arranque no válido", res.stdout + res.stderr)
 
     def test_switch_refused_while_this_client_runs(self):
-        exe = os.path.join(self.t.sys, "L2.exe")
-        holder = subprocess.Popen(["bash", "-c", "sleep 60; :", exe])  # cmdline carries this client's L2.exe path
-        self.addCleanup(holder.kill)
+        holder = self.t.hold_game()  # an L2.exe of this client started outside the launcher
+        self.addCleanup(stop_process, holder)
         time.sleep(0.2)
         res = self.t.run("--asedio")
         self.assertEqual(res.returncode, 1, res.stdout + res.stderr)
@@ -133,9 +74,9 @@ class TestLauncherModes(unittest.TestCase):
         self.assertIsNone(self.t.read(".l2_option_mode"), "nothing switched")
 
     def test_other_clients_do_not_block_a_switch(self):
-        other = os.path.join(tempfile.gettempdir(), "elsewhere", "clients", PROFILE, "system", "L2.exe")
-        holder = subprocess.Popen(["bash", "-c", "sleep 60; :", other])
-        self.addCleanup(holder.kill)
+        other = os.path.join(self.t.root, "elsewhere", "clients", self.t.profile, "system", "L2.exe")
+        holder = self.t.hold(other)
+        self.addCleanup(stop_process, holder)
         time.sleep(0.2)
         self.ok("--asedio")
 

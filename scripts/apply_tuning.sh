@@ -5,6 +5,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "${SCRIPT_DIR}/env.sh"
+source "${SCRIPT_DIR}/lib/client.sh"
 
 SERVER_ID=""
 FORCE_TUNING=0
@@ -40,7 +41,6 @@ fi
 log_info "Aplicando fine-tuning a: ${SERVER_ID}..."
 
 DXVK_TEMPLATE="${L2_CONFIG_DIR}/dxvk.conf.template"
-OPT_TEMPLATE="${L2_CONFIG_DIR}/Option.ini.template"
 # Plantilla DXVK declarativa por perfil (servers.json: dxvk_template); la misma fuente la audita visual_guard.py
 DXVK_TEMPLATE_NAME=$(python3 -c '
 import json, sys
@@ -52,24 +52,40 @@ if [[ "${DXVK_TEMPLATE_NAME}" == */* || ! -f "${L2_CONFIG_DIR}/${DXVK_TEMPLATE_N
     exit 1
 fi
 DXVK_TEMPLATE="${L2_CONFIG_DIR}/${DXVK_TEMPLATE_NAME}"
-# El modo --asedio tiene su propio Option.ini y dxvk.conf, que l2_ctl.sh run crea desde sus plantillas
-[[ -f "${L2_CONFIG_DIR}/Option.optimized.ini.template" ]] && OPT_TEMPLATE="${L2_CONFIG_DIR}/Option.optimized.ini.template"
+# Plantilla del Option.ini diario, declarada por perfil (servers.json: option_template)
+OPT_TEMPLATE_NAME=$(python3 "${SCRIPT_DIR}/run_modes.py" get "${L2_CONFIG_DIR}/servers.json" "${SERVER_ID}" "" option_template)
+OPT_TEMPLATE="${L2_CONFIG_DIR}/${OPT_TEMPLATE_NAME:-Option.optimized.ini.template}"
+if [[ "${OPT_TEMPLATE_NAME}" == */* || ! -f "${OPT_TEMPLATE}" ]]; then
+    log_error "option_template inválido para ${SERVER_ID}: ${OPT_TEMPLATE_NAME}"
+    exit 1
+fi
 
 # 1. Inyectar dxvk.conf de forma atómica
 cp -f "${DXVK_TEMPLATE}" "${CLIENT_SYSTEM_DIR}/dxvk.conf.tmp.$$"
 mv -f "${CLIENT_SYSTEM_DIR}/dxvk.conf.tmp.$$" "${CLIENT_SYSTEM_DIR}/dxvk.conf"
 log_success "dxvk.conf ($(basename "${DXVK_TEMPLATE}")) inyectado en ${CLIENT_SYSTEM_DIR}/dxvk.conf"
 
-# 2. Inyectar Option.ini (nuevo o con --force respaldando el anterior) y asegurar crash-guards
-if [[ ! -f "${CLIENT_SYSTEM_DIR}/Option.ini" || "${FORCE_TUNING}" == "1" ]]; then
-    if [[ -f "${CLIENT_SYSTEM_DIR}/Option.ini" ]]; then
-        cp -p "${CLIENT_SYSTEM_DIR}/Option.ini" "${CLIENT_SYSTEM_DIR}/Option.ini.bak-pre-tuning"
-    fi
+# 2. Option.ini del modo diario (el de --asedio vive en Option.asedio.ini y no se toca): nunca con el juego abierto,
+#    porque el cliente lo reescribe al salir; --force lo reinicia desde la plantilla con copia fechada.
+CLIENT_DIR="$(dirname "${CLIENT_SYSTEM_DIR}")"
+if client_in_use "${CLIENT_DIR}"; then
+    log_error "${SERVER_ID} está abierto: ciérralo antes de aplicar el tuning (el cliente reescribe Option.ini al salir)."
+    exit 1
+fi
+slot_res=$(python3 "${SCRIPT_DIR}/run_modes.py" option "${CLIENT_SYSTEM_DIR}" diario --template "${OPT_TEMPLATE}")
+if [[ "${slot_res}" != "unchanged" ]]; then
+    log_info "Option.ini del modo diario activo (${slot_res}); el del modo asedio queda en Option.asedio.ini."
+fi
+if [[ "${FORCE_TUNING}" == "1" && -f "${CLIENT_SYSTEM_DIR}/Option.ini" ]]; then
+    backup="${CLIENT_SYSTEM_DIR}/Option.ini.bak-$(date '+%Y%m%d-%H%M%S')"
+    cp -p "${CLIENT_SYSTEM_DIR}/Option.ini" "${backup}"
     cp -f "${OPT_TEMPLATE}" "${CLIENT_SYSTEM_DIR}/Option.ini.tmp.$$"
     mv -f "${CLIENT_SYSTEM_DIR}/Option.ini.tmp.$$" "${CLIENT_SYSTEM_DIR}/Option.ini"
+    log_success "Option.ini reiniciado desde $(basename "${OPT_TEMPLATE}") (copia: $(basename "${backup}"))."
+elif [[ "${slot_res}" == "seeded" ]]; then
     log_success "Option.ini ($(basename "${OPT_TEMPLATE}")) inyectado."
 else
-    log_info "Option.ini existente detectado; se mantiene para no sobrescribir keybindings (usa --force para reemplazar)."
+    log_info "Option.ini existente: se conservan tus ajustes (usa --force para reiniciarlo desde la plantilla)."
 fi
 
 python3 "${SCRIPT_DIR}/patch_option_ini.py" "${CLIENT_SYSTEM_DIR}/Option.ini" \
