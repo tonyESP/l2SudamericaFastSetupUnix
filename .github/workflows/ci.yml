@@ -69,6 +69,18 @@ jobs:
           path: downloads/dxvk-3.2.1.tar.gz
           key: dxvk-3.2.1-18798917339c189a6b310f7f72a52fb85bbffc3b2c947b7934b5d271e522405c
 
+      - name: Fetch the DXVK archive on a cache miss
+        # the DXVK tests (removal, dated backups) need it; without it they would skip silently
+        shell: pwsh
+        run: |
+          $a = 'downloads/dxvk-3.2.1.tar.gz'
+          if (-not (Test-Path $a)) {
+            New-Item -ItemType Directory -Force downloads | Out-Null
+            Invoke-WebRequest -UseBasicParsing -Uri https://github.com/doitsujin/dxvk/releases/download/v3.2.1/dxvk-3.2.1.tar.gz -OutFile $a
+          }
+          $h = (Get-FileHash -Algorithm SHA256 $a).Hash.ToLowerInvariant()
+          if ($h -ne '18798917339c189a6b310f7f72a52fb85bbffc3b2c947b7934b5d271e522405c') { Write-Output "::error::DXVK archive hash $h"; exit 1 }
+
       - name: Parse setup_windows.ps1 with Windows PowerShell 5.1
         shell: powershell
         run: |
