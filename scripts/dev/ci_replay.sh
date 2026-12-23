@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Replays the Linux CI job (tests) in a clean python:3.12 container, from a copy of the working tree that includes
-# uncommitted and untracked (not ignored) files. Catches what only shows up on a fresh machine: missing deps, files
-# nobody added, paths that exist only here. Needs docker. Prints the unittest summary; exit 1 if it failed.
+# Replays the Linux CI job (scripts/dev/ci_verify.sh: lint, shim build, unit tests) in a clean python:3.12
+# container, from a copy of the working tree that includes uncommitted and untracked (not ignored) files. Catches
+# what only shows up on a fresh machine: missing deps, files nobody added, paths that exist only here. Needs docker.
+# Prints the unittest summary, or the end of the log if the job failed before it; exit 1 if it failed.
 set -euo pipefail
 
 repo="$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)"
@@ -13,13 +14,20 @@ git -C "${repo}" ls-files -co --exclude-standard -z | (cd "${repo}" && tar --nul
 cp -a "${repo}/.git" "${work}/.git"
 
 # chown at the end: files written as root inside the container must stay removable by the caller
+rc=0
 docker run --rm -v "${work}":/src -w /src python:3.12 bash -c "
-  set -e
-  apt-get -qq update >/dev/null && apt-get -qq install -y iproute2 gcc procps >/dev/null
+  export DEBIAN_FRONTEND=noninteractive PIP_ROOT_USER_ACTION=ignore PIP_DISABLE_PIP_VERSION_CHECK=1
+  apt-get -qq update >/dev/null && apt-get -qq install -y --no-install-recommends gcc shellcheck iproute2 procps >/dev/null
   git config --global --add safe.directory /src
   pip -q install -r requirements-dev.txt
-  python -m unittest discover -s tests -p 'test_*.py' > /src/.ci_out 2>&1 || true
-  chown -R $(id -u):$(id -g) /src"
+  scripts/dev/ci_verify.sh > /src/.ci_out 2>&1; rc=\$?
+  chown -R $(id -u):$(id -g) /src
+  exit \$rc" || rc=$?
 
-grep -E '^(FAIL|ERROR):|^Ran |^OK|^FAILED' "${work}/.ci_out" || true
-grep -q '^OK' "${work}/.ci_out"
+if grep -qE '^Ran ' "${work}/.ci_out" 2>/dev/null; then
+    grep -E '^(FAIL|ERROR):|^Ran |^OK|^FAILED' "${work}/.ci_out" || true
+else
+    echo "El job terminó antes del resumen de unittest (rc=${rc}); final del log:" >&2
+    tail -n 40 "${work}/.ci_out" >&2 2>/dev/null || true
+fi
+exit "${rc}"

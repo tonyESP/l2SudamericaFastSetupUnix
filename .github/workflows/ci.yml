@@ -32,23 +32,9 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends gcc shellcheck iproute2
 
-      - name: Bash syntax check
-        run: bash -n quick_setup.sh scripts/*.sh scripts/lib/*.sh scripts/dev/*.sh tools/relay/setup_vps.sh
-
-      - name: ShellCheck (errors)
-        run: shellcheck --severity=error quick_setup.sh scripts/*.sh scripts/lib/*.sh scripts/dev/*.sh tools/relay/setup_vps.sh
-
-      - name: Compile hardened network shim (64-bit)
-        run: |
-          mkdir -p tools/shims/lib/x86_64-linux-gnu
-          gcc -shared -fPIC -O2 -Wall -Wextra -Werror \
-            -fstack-protector-strong -D_FORTIFY_SOURCE=2 \
-            -Wl,-z,relro,-z,now -Wl,--strip-all \
-            tools/shims/l2_auth_redir.c \
-            -o tools/shims/lib/x86_64-linux-gnu/l2_auth_redir.so -ldl
-
-      - name: Run unit tests
-        run: python3 -m unittest discover -s tests -p "test_*.py" -v
+      - name: Lint, build the shim and run the unit tests
+        # the whole job lives in scripts/dev/ci_verify.sh, which scripts/dev/ci_replay.sh also runs
+        run: scripts/dev/ci_verify.sh
 
   windows:
     # setup_windows.ps1 on a real Windows with Windows PowerShell 5.1 (the one every Windows 10/11 has)

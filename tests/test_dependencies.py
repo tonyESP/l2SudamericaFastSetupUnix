@@ -69,7 +69,8 @@ class TestDeclaredDependencies(unittest.TestCase):
         with open(CI, encoding="utf-8") as f:
             ci = f.read()
         self.assertIn("pip install -r requirements-dev.txt", ci)
-        self.assertLess(ci.index("pip install -r requirements-dev.txt"), ci.index("unittest discover"))
+        # the unit tests run inside scripts/dev/ci_verify.sh
+        self.assertLess(ci.index("pip install -r requirements-dev.txt"), ci.index("scripts/dev/ci_verify.sh"))
         self.assertRegex(ci, r'python-version:\s*"3\.12"')
 
 
