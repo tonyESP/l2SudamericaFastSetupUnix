@@ -13,7 +13,7 @@ import os
 import re
 import sys
 import tempfile
-from typing import Dict, List, Mapping, Optional, Tuple
+from typing import Dict, List, Mapping, Optional, Sequence, Tuple
 
 CRASH_GUARDS: List[Tuple[str, str]] = [
     ("UseAGP", "False"),
@@ -41,6 +41,28 @@ def _build_plan(overrides: Optional[Overrides]) -> Dict[str, Dict[str, Tuple[str
     for k, v in CRASH_GUARDS:
         video[k.lower()] = ("Video", k, v)
     return plan
+
+
+def adjust_overrides(overrides: Optional[Overrides], skip_sections: Sequence[str] = (),
+                     sets: Sequence[str] = ()) -> Dict[str, Dict[str, str]]:
+    """One-variable A/B on top of a profile baseline (input not mutated).
+
+    ``skip_sections``: sections left to the client (case-insensitive). ``sets``: ``Section.Key=Value`` items that
+    replace (case-insensitive) or add a key. Crash-guards can't be set: ValueError, like in option_overrides."""
+    skip = {x.lower() for x in skip_sections}
+    out: Dict[str, Dict[str, str]] = {sec: dict(keys) for sec, keys in (overrides or {}).items()
+                                      if sec.lower() not in skip}
+    for item in sets:
+        mt = re.fullmatch(r"\s*([A-Za-z0-9_]+)\.([A-Za-z0-9_]+)\s*=(.*)", item)
+        if not mt:
+            raise ValueError(f"--set espera Seccion.Clave=Valor: {item!r}")
+        sec, key, val = mt.group(1), mt.group(2), mt.group(3).strip()
+        if sec.lower() == "video" and key.lower() in _GUARD_KEYS:
+            raise ValueError(f"cannot modify crash-guard [{sec}] {key}")
+        sec_name = next((x for x in out if x.lower() == sec.lower()), sec)
+        keys = out.setdefault(sec_name, {})
+        keys[next((k for k in keys if k.lower() == key.lower()), key)] = val
+    return out
 
 
 def patch_option_ini(path: str, overrides: Optional[Overrides] = None) -> bool:
@@ -137,6 +159,10 @@ def main(argv: List[str]) -> int:
     parser.add_argument("ini", help="Path to Option.ini")
     parser.add_argument("--servers-json", help="config/servers.json with per-profile option_overrides")
     parser.add_argument("--server", help="Server/profile id whose option_overrides are enforced")
+    parser.add_argument("--skip-section", action="append", default=[],
+                        help="A/B: leave this override section to the client (repeatable)")
+    parser.add_argument("--set", action="append", default=[], metavar="SECTION.KEY=VALUE",
+                        help="A/B: replace or add one override key (repeatable; crash-guards refused)")
     args = parser.parse_args(argv[1:])
 
     overrides: Overrides = {}
@@ -149,6 +175,9 @@ def main(argv: List[str]) -> int:
             print(f"[patch_option_ini] unknown server id: {args.server}", file=sys.stderr)
             return 2
     try:
+        if args.skip_section or args.set:
+            overrides = adjust_overrides(overrides, args.skip_section, args.set)
+            print(f"[patch_option_ini] A/B: sin {args.skip_section or '—'}, cambios {args.set or '—'}")
         changed = patch_option_ini(args.ini, overrides)
     except ValueError as exc:
         print(f"[patch_option_ini] {exc}", file=sys.stderr)

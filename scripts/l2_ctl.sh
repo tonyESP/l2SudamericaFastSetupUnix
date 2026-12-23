@@ -782,8 +782,16 @@ print("1" if srv.get("lsfg") else "0")
             python3 "${SCRIPT_DIR}/patch_option_ini.py" "${client_system_dir}/Option.ini"
             log_warn "L2_OPTION_OVERRIDES=0: baseline visual de Option.ini NO re-impuesto."
         else
+            # A/B de una sola variable (separadas por espacios): L2_OPTION_SKIP="ClippingRange" deja esa
+            # sección al cliente; L2_OPTION_SET="Video.RenderActorLimited=5" cambia una clave. Crash-guards intocables.
+            local -a _opt_ab=()
+            local _sec _kv
+            # shellcheck disable=SC2086
+            for _sec in ${L2_OPTION_SKIP:-}; do _opt_ab+=(--skip-section "${_sec}"); done
+            # shellcheck disable=SC2086
+            for _kv in ${L2_OPTION_SET:-}; do _opt_ab+=(--set "${_kv}"); done
             python3 "${SCRIPT_DIR}/patch_option_ini.py" "${client_system_dir}/Option.ini" \
-                --servers-json "${L2_CONFIG_DIR}/servers.json" --server "${s_id}"
+                --servers-json "${L2_CONFIG_DIR}/servers.json" --server "${s_id}" "${_opt_ab[@]}"
         fi
     fi
 

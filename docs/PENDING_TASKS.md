@@ -13,7 +13,7 @@ Orden recomendado: **P0 → P1 → P2**. Dentro de cada prioridad, de arriba aba
 - Alternativas: **T1** (FPS en Giran) o **T4b** (relays huérfanos).
 - **Margen de calidad restante** (evaluado 2026-12-23): el postprocesado está cerca de su techo (lo limitan los assets de 2004: texturas, mallas, luz plana; más detalle medido ≠ perceptible, como con `l2ws`). Orden recomendado:
   1. **T1 fluidez**: mediana 42–53 FPS y caídas a ~1 FPS; hoy es la mayor pérdida de calidad percibida.
-  2. **A/B de pop-in** (barato): comprobar si en partida el motor usa `[ClippingRange]` 8 o el preset 8/6/4/6 que guarda el cliente (`L2_OPTION_OVERRIDES=0`).
+  2. **A/B de pop-in** — **hecho en ciudad (2026-12-23), abierto en campo**: plaza de Giran con zoom máximo, 8/8/8/8 (`captures/popin/A*`) frente a 8/6/4/6 fijado con `L2_OPTION_SET` (`B*`): sin diferencia visible (edificios, tiendas, adornos y árboles del fondo en ambas); toda la plaza cae dentro de `StaticMesh=4`. El override no aporta en ciudad ni cuesta FPS. Falta una vista larga de campo abierto, donde 4 frente a 8 sí podría notarse. A/B de una sola variable: `L2_OPTION_SKIP="<Sección>"` / `L2_OPTION_SET="Sec.Clave=Valor ..."` (`L2_OPTION_OVERRIDES=0` quita también `IsKeepMinFrameRate`, que acerca la niebla: no sirve para esto).
   3. Las dos gradaciones de abajo como pulido; después, quizá contraste local (riesgo de halos, puede no notarse).
   - Cerrado: texturas HD/IA (`.utx`), supersampling (UI de píxel fijo), HDR/glow nativo, `l2atmos`, god rays, DoF/CA/grano/SSR.
 - **Opciones de gradación para el futuro** (pedidas 2026-12-23, ninguna empezada; cada una con modelo offline + vista previa + `--ab` + criterio de rechazo, como `l2gi`):
@@ -39,6 +39,7 @@ Orden recomendado: **P0 → P1 → P2**. Dentro de cada prioridad, de arriba aba
 - **Puntos ciegos**:
   - MangoHud 32-bit registra `gpu_load = 0` y `cpu_power = 0`: no lee NVML en el portátil híbrido.
   - Los minutos registrados pueden incluir cargas de zona o el cliente en segundo plano: hay que medir por escena.
+- **Herramienta (2026-12-23)**: `scripts/perf_probe.py record` (en otra terminal; espera a `L2.exe`, para solo cuando el juego se cierra) muestrea cada 0.5 s `nvidia-smi` (uso, reloj SM, W, pstate), el % de un núcleo de **cada hilo** de `L2.exe` (desde `/proc`, pasivo y externo a Wine), el MHz del núcleo donde corre el hilo más ocupado y los bytes leídos de disco → `logs/perf_*.jsonl`. `perf_probe.py analyze` lo cruza con el CSV de MangoHud por hora real (el registro de MangoHud se activa con `Shift_L+F2`) y clasifica cada segundo: `tope` (≥ 57 FPS), `tiron` (frame ≥ 250 ms), `gpu` (≥ 90 %), `cpu-hilo` (un hilo ≥ 90 %: el nombre dice si es el hilo del juego o `dxvk-cs`), `otro`. Probado con tests y un proceso falso; **aún sin sesión real**. Ojo: un hilo de Wine que hace *spin* esperando también marca ~100 %.
 - **Primer paso**:
   1. Muestreador en paralelo `nvidia-smi --query-gpu=utilization.gpu,clocks.gr,power.draw,pstate --format=csv -lms 500` sincronizado con el CSV de MangoHud (tiempo absoluto), lanzado opcionalmente desde `l2_ctl.sh`.
   2. Muestrear el hilo principal de `L2.exe` (`top -H -p` o `/proc/<pid>/task/*/stat`) para ver si está al 100 %.
@@ -48,11 +49,13 @@ Orden recomendado: **P0 → P1 → P2**. Dentro de cada prioridad, de arriba aba
   - Coste de la cadena vkBasalt (MXAO): GPU 23 % OFF → 39–40 % ON en la plaza de Giran.
   - `Pawn`, sombras (`PawnShadow=True`) y `WeatherEffect=2` en zonas concurridas.
   - Afinidad y planificador: *CPU pinning* a 8 hilos, `scx` y la frecuencia por núcleo del hilo principal (P-core).
+- **Primera sesión medida (2026-12-23, 47 min con foco, `logs/perf_2026-12-23_12-41-08.jsonl`)**: 71 % del tiempo a 60 FPS (tope); 24 % `cpu-hilo` a 47 FPS de mediana, **siempre Giran**: hilo principal de `L2.exe` al 99 %, GPU 39 %, núcleo a ~4.5 GHz (sin throttling). El hilo cede la CPU ~250 veces/s (≈5 por frame): es cálculo real, no *spin*. En zonas tranquilas el hilo más ocupado es `dxvk-frame` (~40 %, el limitador). `mangohud-nvidia` gasta ~20–25 % de un núcleo (otro hilo, no frena al principal). Siguiente: A/B `L2_OPTION_SET="Video.RenderActorLimited=5"` en Giran con `perf_probe`.
 - **Hecho cuando**: sabemos qué limita en cada escena tipo (CPU hilo principal / GPU / E/S), con datos, y hay una propuesta medida que suba el FPS mediano en Giran sin perder calidad visible.
 
 ### T2. Eliminar los tirones (0.1 % mín ≈ 1 FPS)
 - **Evidencia**: las tres sesiones largas del 2026-12-21 tienen el 0.1 % en ~1 FPS (frames de ~1 s). En capturas del 2026-12-22 MangoHud mostró "1 % 1 FPS" tras teleport.
 - **Hipótesis**: carga de zona y texturas desde disco (SSD SATA; `prewarm` se difiere 15 s), compilación de pipelines DXVK (state cache), recolección de basura del motor. Posible efecto de nuestras propias capturas (`XGetImage`, ~0.4 s) a verificar.
+- **Medido 2026-12-23 (`perf_probe`)**: sin foco L2 se limita a 1 FPS a propósito (frames de 1000 ms): buena parte del "0.1 % ≈ 1 FPS" histórico era alt-tab; `perf_probe` ya excluye los segundos sin foco. Tirones reales con foco: en Giran 277–342 ms con el hilo principal ocupado y `dxvk-cs` bajando (el motor calcula sin enviar frames); 1–4 s en teleports/cargas. **Ninguno con lectura de disco** (todo desde caché de RAM) ni con hilos de compilación de shaders.
 - **Primer paso**: alinear los picos de `frametime` del CSV con el log del cliente y con eventos (teleport, entrada a ciudad). Activar `DXVK_LOG_LEVEL=info` en una sesión para ver compilaciones de pipelines. Comparar con y sin `./scripts/l2_ctl.sh prewarm` previo.
 - **Hecho cuando**: cada tipo de tirón está identificado y los evitables están mitigados (medido con el 0.1 % mín).
 
@@ -77,6 +80,7 @@ Orden recomendado: **P0 → P1 → P2**. Dentro de cada prioridad, de arriba aba
 ## P2 — Estabilidad
 
 ### T4. GPF al salir del juego en Giran
+- 2026-12-23: dos salidas seguidas con `rc=137` (SIGKILL); en la segunda el cliente escribió `Option.ini` 1 s antes, así que algo mata el proceso tras el guardado normal. No quedaron relays huérfanos.
 - **Estado**: solo silenciado (`ShowCrashDialog=0` en `user.reg`), no corregido. Diagnóstico previo: destrucción de muchos actores/mallas dinámicas al cerrar en ciudades densas (Engram, "Diagnosed Giran Exit GPF").
 - **Primer paso**: reproducir saliendo en Giran con `WINEDEBUG=+seh` y guardar la traza. Comprobar si salir desde una zona vacía (o tras `/unstuck`) lo evita. Valorar si afecta a la persistencia de `Option.ini`/UI (el cliente guarda al salir).
 - **Hecho cuando**: se entiende la causa y, o bien hay mitigación ban-safe, o se documenta que es inocuo (no pierde configuración).
