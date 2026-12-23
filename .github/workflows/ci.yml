@@ -82,8 +82,15 @@ jobs:
         run: |
           python -m unittest tests.test_windows_setup -v 2>&1 | Tee-Object -FilePath installer-tests.log
           if ($LASTEXITCODE -ne 0) {
-            # as an annotation, so the failure is readable without signing in
-            $m = (Get-Content -Raw installer-tests.log) -replace '%', '%25' -replace "`r", '' -replace "`n", '%0A'
-            Write-Output "::error title=Installer tests::$m"
+            # one annotation per failed test with its traceback (annotations are cut at 4 KiB), so the failure is
+            # readable without signing in
+            $log = (Get-Content -Raw installer-tests.log) -replace "`r", ''
+            $blocks = [regex]::Split($log, '(?m)^={20,}\n') | Where-Object { $_ -match '^(FAIL|ERROR): ' }
+            foreach ($b in $blocks) {
+              $title = ($b -split "`n")[0] -replace '[:,]', ' '
+              $body = $b.Substring(0, [Math]::Min($b.Length, 3800)) -replace '%', '%25' -replace "`n", '%0A'
+              Write-Output "::error title=$title::$body"
+            }
+            if (-not $blocks) { Write-Output "::error title=Installer tests::no FAIL/ERROR block found; see the job log" }
             exit 1
           }
