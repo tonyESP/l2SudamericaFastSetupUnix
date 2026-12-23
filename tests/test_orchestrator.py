@@ -4,6 +4,7 @@ Integration and CLI behavior tests for l2_ctl orchestrator.
 """
 
 import os
+import shutil
 import subprocess
 import unittest
 
@@ -27,7 +28,12 @@ class TestL2CtlOrchestrator(unittest.TestCase):
         self.assertEqual(res.returncode, 0, f"Doctor failed: {res.stderr}")
         self.assertIn("DIAGNÓSTICO DE INGENIERÍA DEL SISTEMA", res.stdout)
         self.assertIn("GPU:", res.stdout)
-        self.assertIn("Vulkan 1.3", res.stdout)
+        self.assertIn("Soporte Vulkan:", res.stdout)
+        # CI runners have no GPU or vulkaninfo: there doctor must report it, not crash. With a GPU, require 1.3.
+        if shutil.which("vulkaninfo"):
+            self.assertIn("Vulkan 1.3", res.stdout)
+        else:
+            self.assertIn("vulkaninfo no encontrado", res.stdout)
 
     def test_list_command_success(self):
         res = subprocess.run([L2_CTL, "list"], capture_output=True, text=True)
