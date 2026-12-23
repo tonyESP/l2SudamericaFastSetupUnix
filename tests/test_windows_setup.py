@@ -396,13 +396,26 @@ class TestBehaviour(unittest.TestCase):
         self.assertEqual(res.returncode, 1, res.stdout + res.stderr)
         self.assertIn("Program Files", res.stdout)
 
-    def test_virtualstore_copy_is_the_one_patched(self):
-        # under Program Files a legacy 32-bit L2.exe reads %LOCALAPPDATA%\VirtualStore\... once a copy exists there
+    def make_virtualstore_copy(self):
         root = os.path.splitdrive(self.client)[1].lstrip("\\/")
         vs_system = os.path.join(self.appdata, "VirtualStore", root, "system")
         os.makedirs(vs_system)
         with open(os.path.join(vs_system, "Option.ini"), "wb") as f:
             f.write(b"[Video]\nPostProc=1\n")
+        return vs_system
+
+    def test_virtualstore_copy_is_found_under_program_files(self):
+        # unit level, so it also runs on Windows (where CreateProcess re-sets %ProgramFiles% for every process)
+        vs_system = self.make_virtualstore_copy()
+        code = "$ProgramFilesRoots = @('%s'); Get-OptionDir '%s'" % (self.tmp, self.system)
+        self.assertEqual(self.ps_eval(code, LOCALAPPDATA=self.appdata).splitlines()[-1], vs_system)
+        code = "$ProgramFilesRoots = @('%s'); Get-OptionDir '%s'" % (os.path.join(self.tmp, "elsewhere"), self.system)
+        self.assertEqual(self.ps_eval(code, LOCALAPPDATA=self.appdata).splitlines()[-1], self.system)
+
+    @unittest.skipIf(os.name == "nt", "Windows re-sets %ProgramFiles% per process: covered by the unit test above")
+    def test_virtualstore_copy_is_the_one_patched(self):
+        # under Program Files a legacy 32-bit L2.exe reads %LOCALAPPDATA%\VirtualStore\... once a copy exists there
+        vs_system = self.make_virtualstore_copy()
         with open(self.ini(), "wb") as f:
             f.write(b"[Video]\nPostProc=1\n")
         res = self.ps("-Run", ProgramFiles=self.tmp)

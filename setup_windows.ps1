@@ -57,6 +57,9 @@ $Profiles = [ordered]@{
     asedio     = @{ Id = 'l2suda-optimizado'; Mode = 'asedio'; Option = 'Option.siege.ini.template'; Dxvk = 'dxvk.siege.conf.template'; Slot = 'asedio'; DxvkFile = 'dxvk.asedio.conf'; Label = 'L2 Sudamerica (asedio)' }
 }
 $SlotMarker = '.l2_option_mode'
+# Program Files roots (a variable, not read inside the check: Windows re-sets these per process, so tests that need
+# other roots set this one after dot-sourcing)
+$ProgramFilesRoots = @($env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:ProgramW6432)
 $SetupStamp = '.l2_windows_setup'
 
 $RepoDir = $PSScriptRoot
@@ -301,7 +304,7 @@ function Find-ClientDir {
 }
 
 function Test-UnderProgramFiles([string]$Path) {
-    foreach ($pf in @($env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:ProgramW6432)) {
+    foreach ($pf in $ProgramFilesRoots) {
         if ([string]::IsNullOrEmpty($pf)) { continue }
         $root = $pf.TrimEnd('\', '/') + [IO.Path]::DirectorySeparatorChar
         if ($Path.StartsWith($root, [StringComparison]::OrdinalIgnoreCase)) { return $true }
