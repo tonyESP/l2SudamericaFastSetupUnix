@@ -11,6 +11,11 @@ Orden recomendado: **P0 → P1 → P2**. Dentro de cada prioridad, de arriba aba
 
 - **God rays `l2rays` descartados con capturas reales** (`SHADER_ROADMAP.md` §6.4): 9 escenas (luna, amanecer, día con flare), siempre velo o halo y ningún haz; el cielo ya trae rayos pintados y el flare `Sun01` se dibuja encima de todo. Idea derivada, más barata: gradación nocturna (caras iluminadas por la luna en frío, antorchas en cálido).
 - Alternativas: **T1** (FPS en Giran) o **T4b** (relays huérfanos).
+- **Margen de calidad restante** (evaluado 2026-12-23): el postprocesado está cerca de su techo (lo limitan los assets de 2004: texturas, mallas, luz plana; más detalle medido ≠ perceptible, como con `l2ws`). Orden recomendado:
+  1. **T1 fluidez**: mediana 42–53 FPS y caídas a ~1 FPS; hoy es la mayor pérdida de calidad percibida.
+  2. **A/B de pop-in** (barato): comprobar si en partida el motor usa `[ClippingRange]` 8 o el preset 8/6/4/6 que guarda el cliente (`L2_OPTION_OVERRIDES=0`).
+  3. Las dos gradaciones de abajo como pulido; después, quizá contraste local (riesgo de halos, puede no notarse).
+  - Cerrado: texturas HD/IA (`.utx`), supersampling (UI de píxel fijo), HDR/glow nativo, `l2atmos`, god rays, DoF/CA/grano/SSR.
 - **Opciones de gradación para el futuro** (pedidas 2026-12-23, ninguna empezada; cada una con modelo offline + vista previa + `--ab` + criterio de rechazo, como `l2gi`):
   - **Luz principal cálida / relleno frío**: de día, caras al sol en cálido y sombras con tono de cielo frío; de noche, caras iluminadas por la luna en frío y antorchas en cálido (normales por depth, como MXAO).
   - **Variante cálida sin bloom que queme los brillos**: calidez sin `l2bloom`, protegiendo las altas luces (blancos, cielo, piel al sol, metal) para que no se saturen ni se recorten. Medir el % de píxeles recortados y el detalle en altas luces frente a producción (mismas métricas que la auditoría del gamut map).
