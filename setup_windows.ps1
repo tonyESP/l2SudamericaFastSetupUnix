@@ -59,6 +59,14 @@ function Fail([string]$Msg) {
     exit 1
 }
 
+function Get-Sha256([string]$Path) {
+    # .NET directly: Get-FileHash lives in a module that is missing when 5.1 inherits a PowerShell 7 PSModulePath
+    $sha = [Security.Cryptography.SHA256]::Create()
+    $fs = [IO.File]::OpenRead($Path)
+    try { return ([BitConverter]::ToString($sha.ComputeHash($fs)) -replace '-', '').ToLowerInvariant() }
+    finally { $fs.Dispose(); $sha.Dispose() }
+}
+
 function Read-Text([string]$Path) { return $Latin1.GetString([IO.File]::ReadAllBytes($Path)) }
 
 function Write-TextAtomic([string]$Path, [string]$Text) {
@@ -162,12 +170,12 @@ function Install-Dxvk([string]$SystemDir) {
     $dl = if ($DownloadDir -ne '') { $DownloadDir } else { Join-Path $RepoDir 'downloads' }
     New-Item -ItemType Directory -Force -Path $dl | Out-Null
     $archive = Join-Path $dl "dxvk-$DxvkVersion.tar.gz"
-    $ok = (Test-Path -LiteralPath $archive) -and ((Get-FileHash -Algorithm SHA256 -LiteralPath $archive).Hash -eq $DxvkSha256)
+    $ok = (Test-Path -LiteralPath $archive) -and ((Get-Sha256 $archive) -eq $DxvkSha256)
     if (-not $ok) {
         Write-Step "Descargando DXVK $DxvkVersion..."
         [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
         Invoke-WebRequest -UseBasicParsing -Uri $DxvkUrl -OutFile $archive
-        $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $archive).Hash
+        $hash = Get-Sha256 $archive
         if ($hash -ne $DxvkSha256) {
             Remove-Item -LiteralPath $archive -Force
             Fail "DXVK descargado con SHA-256 inesperado ($hash); no se instala."
@@ -182,7 +190,7 @@ function Install-Dxvk([string]$SystemDir) {
         $src = Join-Path (Join-Path (Join-Path $tmp "dxvk-$DxvkVersion") 'x32') 'd3d9.dll'
         $dst = Join-Path $SystemDir 'd3d9.dll'
         if (Test-Path -LiteralPath $dst) {
-            $same = (Get-FileHash -LiteralPath $dst).Hash -eq (Get-FileHash -LiteralPath $src).Hash
+            $same = (Get-Sha256 $dst) -eq (Get-Sha256 $src)
             $bak = Join-Path $SystemDir 'd3d9.dll.bak'
             if (-not $same -and -not (Test-Path -LiteralPath $bak)) {
                 Copy-Item -LiteralPath $dst -Destination $bak

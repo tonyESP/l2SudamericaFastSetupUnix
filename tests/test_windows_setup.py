@@ -38,6 +38,14 @@ def powershell():
     return shutil.which("powershell") if os.name == "nt" else shutil.which("pwsh")
 
 
+def ps_env():
+    # like a double click: Windows PowerShell 5.1 must not inherit the PowerShell 7 module path of a CI step
+    env = dict(os.environ)
+    if os.name == "nt":
+        env.pop("PSModulePath", None)
+    return env
+
+
 def server_overrides(server_id):
     return patch_option_ini.load_server_overrides(os.path.join(ROOT, "config", "servers.json"), server_id)
 
@@ -82,6 +90,9 @@ class TestStatic(unittest.TestCase):
             self.assertTrue(os.path.isfile(os.path.join(ROOT, "config", dx)), dx)
             self.assertEqual(servers[sid].get("dxvk_template", "dxvk.conf.template"), dx)
 
+    def test_no_cmdlets_from_utility_module_for_hashing(self):
+        self.assertNotIn("Get-FileHash -", read(PS1).decode("ascii"))
+
     def test_never_touches_protected_files(self):
         note = "ban-safe: never touches l2.exe, l2.ini, cliext.dll or .utx files."
         src = read(PS1).decode("ascii").lower()
@@ -111,7 +122,7 @@ class TestBehaviour(unittest.TestCase):
     def ps(self, *args):
         cmd = [powershell(), "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", PS1,
                "-NonInteractive", "-NoShortcut", "-ClientDir", self.client, *args]
-        return subprocess.run(cmd, capture_output=True, text=True, timeout=300)
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=300, env=ps_env())
 
     def ini(self):
         return os.path.join(self.system, "Option.ini")
@@ -154,7 +165,7 @@ class TestBehaviour(unittest.TestCase):
             f.write(b"[Video]\nPostProc=1\n")
         res = subprocess.run([powershell(), "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", PS1, "-NonInteractive",
                               "-Run", "-ClientDir", os.path.basename(self.client)],
-                             cwd=self.tmp, capture_output=True, text=True, timeout=300)
+                             cwd=self.tmp, capture_output=True, text=True, timeout=300, env=ps_env())
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
         self.assertIn(b"PostProc=0", read(self.ini()))
 
@@ -185,15 +196,15 @@ class TestBehaviour(unittest.TestCase):
     def test_install_creates_launcher_shortcut(self):
         res = subprocess.run([powershell(), "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", PS1,
                               "-NonInteractive", "-NoDxvk", "-ClientDir", self.client],
-                             capture_output=True, text=True, timeout=300)
+                             capture_output=True, text=True, timeout=300, env=ps_env())
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
         desktop = subprocess.run([powershell(), "-NoProfile", "-Command", "[Environment]::GetFolderPath('Desktop')"],
-                                 capture_output=True, text=True).stdout.strip()
+                                 capture_output=True, text=True, env=ps_env()).stdout.strip()
         lnk = os.path.join(desktop, "L2 Sudamerica (optimizado).lnk")
         self.addCleanup(lambda: os.path.exists(lnk) and os.remove(lnk))
         args = subprocess.run([powershell(), "-NoProfile", "-Command",
                                "(New-Object -ComObject WScript.Shell).CreateShortcut('%s').Arguments" % lnk],
-                              capture_output=True, text=True).stdout
+                              capture_output=True, text=True, env=ps_env()).stdout
         self.assertIn("-Run -NonInteractive -Perfil optimizado", args)
         self.assertIn('-ClientDir "%s"' % self.client, args)
 
@@ -221,7 +232,9 @@ class TestBehaviour(unittest.TestCase):
             f.write(b"not dxvk")
         res = self.ps("-DownloadDir", dl)
         dll = os.path.join(self.system, "d3d9.dll")
-        if res.returncode == 0:  # it downloaded the real archive again
+        if os.environ.get("CI"):  # online: the bad file must be replaced by a verified download
+            self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        if res.returncode == 0:
             self.assertTrue(os.path.isfile(dll))
         else:  # offline: nothing installed from the bad file
             self.assertFalse(os.path.exists(dll))
