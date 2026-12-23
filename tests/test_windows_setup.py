@@ -112,7 +112,7 @@ class TestStatic(unittest.TestCase):
         self.assertNotIn(".\\setup_windows.ps1 -ClientDir", readme)
 
     def test_ci_pins_actions_and_limits_permissions(self):
-        ci = read(os.path.join(ROOT, ".github", "workflows", "ci.yml")).decode()
+        ci = read(os.path.join(ROOT, ".github", "workflows", "ci.yml")).decode().replace("\r\n", "\n")  # CRLF checkout
         uses = re.findall(r"uses:\s*(\S+)", ci)
         self.assertTrue(uses)
         for u in uses:
@@ -134,7 +134,8 @@ class TestStatic(unittest.TestCase):
 @unittest.skipUnless(powershell(), "PowerShell not available")
 class TestBehaviour(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.mkdtemp(prefix="l2win_")
+        # long form: GitHub's Windows TEMP uses 8.3 names (RUNNER~1), unlike the paths a player passes
+        self.tmp = os.path.realpath(tempfile.mkdtemp(prefix="l2win_"))
         self.client = os.path.join(self.tmp, "Lineage II")  # space in the path on purpose
         self.appdata = os.path.join(self.tmp, "appdata")
         self.system = os.path.join(self.client, "system")
@@ -442,6 +443,14 @@ class TestBehaviour(unittest.TestCase):
         self.assertEqual(self.ps_eval("ConvertTo-DirArg 'D:\\'"), "D:\\")
         self.assertEqual(self.ps_eval("ConvertTo-DirArg '\"C:\\L2\\\"'"), "C:\\L2")
 
+    def test_driver_display_modes_are_made_usable(self):
+        # Windows VMs report CurrentRefreshRate 1 ("hardware default"): the install failed on its own validation
+        self.assertEqual(self.ps_eval("$m = ConvertTo-DisplayMode 1024 768 1; '{0}x{1}@{2}' -f $m.Width, $m.Height, $m.Hz"),
+                         "1024x768@60")
+        self.assertEqual(self.ps_eval("$m = ConvertTo-DisplayMode 2560 1440 144; '{0}x{1}@{2}' -f $m.Width, $m.Height, $m.Hz"),
+                         "2560x1440@144")
+        self.assertEqual(self.ps_eval("$null -eq (ConvertTo-DisplayMode 320 200 60)"), "True")
+
     def test_tar_comes_from_system32_first(self):
         # a Git-for-Windows GNU tar earlier in PATH reads "C:\..." as a remote host
         sysroot = os.path.join(self.tmp, "Windows")
@@ -449,7 +458,7 @@ class TestBehaviour(unittest.TestCase):
         tar = os.path.join(sysroot, "System32", "tar.exe")
         with open(tar, "w") as f:
             f.write("")
-        self.assertEqual(self.ps_eval("Get-TarPath", SystemRoot=sysroot), tar)
+        self.assertEqual(self.ps_eval("Get-TarPath '%s'" % sysroot), tar)  # the env var: PowerShell needs the real one
 
     @unittest.skipUnless(os.name == "nt", "desktop shortcut only exists on Windows")
     def test_install_creates_launcher_shortcut(self):

@@ -339,10 +339,10 @@ function Test-ClientRunning([string]$Exe) {
 }
 
 # --- DXVK --------------------------------------------------------------------------------------------------------
-function Get-TarPath {
+function Get-TarPath([string]$WindowsDir = $env:SystemRoot) {
     # Windows' own bsdtar first: a Git-for-Windows GNU tar earlier in PATH reads "C:\..." as a remote host
-    if (-not [string]::IsNullOrEmpty($env:SystemRoot)) {
-        $sys = Join-Path (Join-Path $env:SystemRoot 'System32') 'tar.exe'
+    if (-not [string]::IsNullOrEmpty($WindowsDir)) {
+        $sys = Join-Path (Join-Path $WindowsDir 'System32') 'tar.exe'
         if (Test-Path -LiteralPath $sys) { return $sys }
     }
     $c = Get-Command tar -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
@@ -411,14 +411,20 @@ function Remove-Dxvk([string]$SystemDir) {
 }
 
 # --- screen ------------------------------------------------------------------------------------------------------
+function ConvertTo-DisplayMode([int]$W, [int]$H, [int]$Hz) {
+    # What a video driver reports, made usable: 0 and 1 Hz mean "hardware default" (seen on GitHub's Windows VMs);
+    # a size outside the supported range is ignored rather than failing the install.
+    if ($W -lt 640 -or $W -gt 7680 -or $H -lt 480 -or $H -gt 4320) { return $null }
+    if ($Hz -lt 24 -or $Hz -gt 500) { $Hz = 60 }
+    return @{ Width = $W; Height = $H; Hz = $Hz }
+}
+
 function Get-DetectedDisplay {
     try {
         $v = Get-CimInstance Win32_VideoController -ErrorAction Stop |
             Where-Object { $_.CurrentHorizontalResolution -gt 0 -and $_.CurrentVerticalResolution -gt 0 } | Select-Object -First 1
         if ($null -ne $v) {
-            $hz = [int]$v.CurrentRefreshRate
-            if ($hz -le 0) { $hz = 60 }
-            return @{ Width = [int]$v.CurrentHorizontalResolution; Height = [int]$v.CurrentVerticalResolution; Hz = $hz }
+            return ConvertTo-DisplayMode ([int]$v.CurrentHorizontalResolution) ([int]$v.CurrentVerticalResolution) ([int]$v.CurrentRefreshRate)
         }
     }
     catch { }
