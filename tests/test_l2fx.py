@@ -84,6 +84,30 @@ class TestBuild(unittest.TestCase):
         self.assertIn("#define RESHADE_DEPTH_INPUT_IS_REVERSED 0", wrapper)
         self.assertIn("#define RESHADE_DEPTH_INPUT_IS_UPSIDE_DOWN 0", wrapper)
         self.assertIn('#include "qUINT_mxao.fx"', wrapper)
+        self.assertNotIn("MXAOAB", wrapper, "production wrapper must keep qUINT's own uniform names")
+
+    def test_ensure_builds_ab_wrapper_with_its_own_quality_uniform(self):
+        # Why (2026-12-23): vkBasalt sets uniforms by NAME for every effect, so two A/B variants cannot run MXAO
+        # with different sample counts. The A/B wrapper renames the quality uniform with a macro; everything else
+        # (radius, amount, fade, HUD mask, standard Z) is shared with production.
+        self.assertEqual(self._ensure().returncode, 0)
+        with open(os.path.join(self.out, "l2_mxao_ab.fx"), encoding="utf-8") as f:
+            hq = f.read()
+        with open(os.path.join(self.out, "l2_mxao.fx"), encoding="utf-8") as f:
+            prod = f.read()
+        rename = "#define MXAO_GLOBAL_SAMPLE_QUALITY_PRESET MXAOAB_SAMPLE_QUALITY"
+        self.assertIn(rename, hq)
+        self.assertLess(hq.index(rename), hq.index('#include "qUINT_mxao.fx"'))
+        for line in prod.splitlines():
+            if line.startswith("#define") or line.startswith("#include"):
+                self.assertIn(line, hq)
+
+    def test_missing_ab_wrapper_is_rebuilt(self):
+        self.assertEqual(self._ensure().returncode, 0)
+        os.unlink(os.path.join(self.out, "l2_mxao_ab.fx"))
+        res = self._ensure()
+        self.assertIn("generado", res.stdout)
+        self.assertTrue(os.path.isfile(os.path.join(self.out, "l2_mxao_ab.fx")))
 
     def test_ensure_is_idempotent(self):
         self.assertEqual(self._ensure().returncode, 0)
@@ -151,6 +175,23 @@ class TestSanitize(unittest.TestCase):
         with open(self.conf, "w", encoding="utf-8") as f:
             f.write("effects = smaa\ndepthCapture = off\n")
         self.assertFalse(b.uses_depth(self.conf))
+
+
+class TestRealCompile(unittest.TestCase):
+    """The generated A/B wrapper compiles with vkBasalt's own reshadefx (tools/vkbasalt/fxc, ./scripts/build_fxc.sh)."""
+
+    def test_ab_wrapper_compiles_with_renamed_uniform(self):
+        fxc = os.path.join(PROJECT_ROOT, "tools", "vkbasalt", "fxc", "fxc")
+        l2fx = os.path.join(PROJECT_ROOT, "tools", "vkbasalt", "l2fx")
+        inc = os.path.join(PROJECT_ROOT, "tools", "vkbasalt", "reshade-shaders", "Shaders")
+        hq = os.path.join(l2fx, "l2_mxao_ab.fx")
+        if not (os.access(fxc, os.X_OK) and os.path.isfile(hq) and os.path.isdir(inc)):
+            self.skipTest("fxc or generated l2fx not present on this machine")
+        with tempfile.TemporaryDirectory() as d:
+            res = subprocess.run([fxc, hq, inc, os.path.join(d, "hq.spv")], capture_output=True, text=True)
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertIn("MXAOAB_SAMPLE_QUALITY", res.stdout)
+        self.assertNotIn("MXAO_GLOBAL_SAMPLE_QUALITY_PRESET", res.stdout)
 
 
 if __name__ == "__main__":

@@ -13,7 +13,7 @@ Producción **no** cambia hasta que un efecto gane en el A/B in-game del usuario
 | Cadena de producción | `mxao:smaa:deband:lut:dls` (sin cambios) | `config/vkBasalt.conf.template` |
 | Shader propio `l2ws` (nitidez solo mundo, por depth) | Funciona; **se conserva** como herramienta, no está en producción | `config/l2fx/l2_world_sharpen.fx`, `tests/test_world_sharpen.py` |
 | A/B en caliente con flechas | **Verificado in-game** (32-bit, >30 min estable, sin errores) | `tools/patches/vkbasalt-ab-variants.patch`, `tests/test_vkbasalt_variants.py` |
-| Config A/B | ↑ `effects` (prod, `dls`) · ↓ `effects2` (`l2ws`) · ← `effects3` (sin nitidez) · → todo off. Cada tecla admite lista `:` (`Up:XF86Launch5`…`Right:XF86Launch8`): flecha para el jugador + tecla de reserva para el script | `config/vkBasalt.ab.conf.template` |
+| Config A/B | ↑ `effects` (producción) · ↓ `effects2` (producción con MXAO de 24 muestras `mxaoab`, herramienta; 2026-12-23) · ← `effects3` (sonda `l2dp`) · → todo off. Cada tecla admite lista `:` (`Up:XF86Launch5`…`Right:XF86Launch8`): flecha para el jugador + tecla de reserva para el script | `config/vkBasalt.ab.conf.template` |
 | Lanzar en modo A/B | `./scripts/l2_ctl.sh run l2suda-optimizado-plus --ab` | `scripts/l2_ctl.sh` |
 | Compilación offline de `.fx` | `./scripts/build_fxc.sh` → `tools/vkbasalt/fxc/fxc` | `scripts/fxc/fxc.cpp` |
 | Capa vkBasalt 32/64-bit | Recompiladas con ambos parches; anterior en `<lib>.prev`; sello `<lib>.patches-sha256` | `scripts/setup_vkbasalt.sh` |

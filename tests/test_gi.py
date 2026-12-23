@@ -250,7 +250,7 @@ class TestAbConfig(unittest.TestCase):
         self.assertEqual(prod_kv["L2G_DEBUG"], "0")
         ab = _kv(_read(AB_TMPL))
         self.assertEqual(ab["effects"].split(":"), prod)
-        self.assertEqual(ab["effects2"].split(":"), [e for e in prod if e != "l2gi"])
+        self.assertIn("l2gi", ab["effects2"].split(":"))  # l2gi won its A/B; Down is now the MXAO quality A/B
         self.assertEqual(ab["effects3"].split(":"), ["l2dp"])
 
 

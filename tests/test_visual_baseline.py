@@ -344,7 +344,7 @@ class TestDeclaredVisualBaseline(unittest.TestCase):
         self.assertEqual(float(active["MXAO_SSAO_AMOUNT"]), 1.2)
         self.assertEqual(float(active["MXAO_SAMPLE_RADIUS"]), 3.0)
         self.assertEqual(float(active["MXAO_FADE_DEPTH_END"]), 0.6)
-        self.assertEqual(int(active["MXAO_GLOBAL_SAMPLE_QUALITY_PRESET"]), 1)
+        self.assertEqual(int(active["MXAO_GLOBAL_SAMPLE_QUALITY_PRESET"]), 1)  # 8 samples: 24 measured <1 % less grain (2026-12-23)
 
     def test_launcher_builds_and_sanitizes_depth_effects(self):
         ctl = _read(os.path.join(SCRIPTS_DIR, "l2_ctl.sh"))
