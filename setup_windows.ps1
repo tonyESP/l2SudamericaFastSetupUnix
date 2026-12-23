@@ -113,7 +113,7 @@ function Move-FileReplace([string]$Source, [string]$Destination) {
 }
 
 function Write-BytesAtomic([string]$Path, [byte[]]$Bytes) {
-    $tmp = "$Path.tmp"
+    $tmp = "$Path.$([guid]::NewGuid().ToString('N')).tmp"  # own name: two writers of one file never share it
     try {
         [IO.File]::WriteAllBytes($tmp, $Bytes)
         Move-FileReplace $tmp $Path
@@ -512,7 +512,10 @@ function Set-Screen([string]$OptionDir) {
     if ($Width -le 0 -or $Height -le 0) { return }
     $hz = if ($RefreshRate -gt 0) { $RefreshRate } else { 60 }
     $vpH = if ($Height -gt 800) { $Height - 72 } else { $Height }  # windowed: leave room for title bar and taskbar
-    $res = [ordered]@{ Video = [ordered]@{ GamePlayViewportX = "$Width"; GamePlayViewportY = "$vpH"; RefreshRate = "$hz" } }
+    # StartupResolution is the full screen, as adapt_display.py writes it on Linux
+    $res = [ordered]@{ Video = [ordered]@{ GamePlayViewportX = "$Width"; GamePlayViewportY = "$vpH"
+                                           StartupResolutionX = "$Width"; StartupResolutionY = "$Height"
+                                           RefreshRate = "$hz" } }
     foreach ($p in $Profiles.Values) {
         $file = if ($p.Slot -eq 'diario') { 'Option.ini' } else { "Option.$($p.Slot).ini" }
         [void](Set-IniValues (Join-Path $OptionDir $file) $res)
@@ -563,21 +566,44 @@ function Resolve-Client {
     return (Resolve-Path -LiteralPath $dir).ProviderPath  # .NET file calls resolve relative paths elsewhere
 }
 
+# Two shortcuts clicked at once would interleave the slot switch and the patching of one Option.ini: -Run holds a
+# named mutex per client for those steps (the role of launch.lock on Linux).
+$RunLockTimeoutMs = 15000
+
+function Get-RunMutexName([string]$SystemDir) {
+    $full = [IO.Path]::GetFullPath($SystemDir).TrimEnd('\', '/').ToLowerInvariant()
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try { $digest = $sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($full)) }
+    finally { $sha.Dispose() }
+    return 'Local\L2Sudamerica-run-' + (-join ($digest[0..7] | ForEach-Object { $_.ToString('x2') }))
+}
+
 function Invoke-Run([string]$Client) {
     $system = Join-Path $Client 'system'
     $exe = Join-Path $system 'L2.exe'
     $p = $Profiles[$Perfil]
-    $optDir = Get-OptionDir $system
-    if ((Get-ActiveSlot $optDir) -ne $p.Slot -and (Test-ClientRunning $exe)) {
-        Fail "Este cliente ya esta abierto en otro modo; cierralo antes de abrir el modo $Perfil (cada modo tiene su Option.ini)."
+    $mutex = New-Object Threading.Mutex($false, (Get-RunMutexName $system))
+    $owned = $false
+    try {
+        try { $owned = $mutex.WaitOne($RunLockTimeoutMs) }
+        catch [Threading.AbandonedMutexException] { $owned = $true }  # its owner died: the mutex is ours now
+        if (-not $owned) { Fail 'Hay otra apertura de este cliente en curso; espera unos segundos y vuelve a intentarlo.' }
+        $optDir = Get-OptionDir $system
+        if ((Get-ActiveSlot $optDir) -ne $p.Slot -and (Test-ClientRunning $exe)) {
+            Fail "Este cliente ya esta abierto en otro modo; cierralo antes de abrir el modo $Perfil (cada modo tiene su Option.ini)."
+        }
+        [void](Select-OptionSlot $optDir $p.Slot (Join-Path $ConfigDir $p.Option))
+        $ini = Join-Path $optDir 'Option.ini'
+        if (Test-Path -LiteralPath $ini) { [void](Set-IniValues $ini (Get-OptionPlan $p.Id $p.Mode)) }
+        $dxvkConf = Join-Path $system $p.DxvkFile
+        if (Test-Path -LiteralPath $dxvkConf) { $env:DXVK_CONFIG_FILE = $dxvkConf }  # inherited by L2.exe
+        Start-Process -FilePath $exe -WorkingDirectory $system
+        Write-RunLog "OK: $Perfil ($($p.Slot)) $exe"
     }
-    [void](Select-OptionSlot $optDir $p.Slot (Join-Path $ConfigDir $p.Option))
-    $ini = Join-Path $optDir 'Option.ini'
-    if (Test-Path -LiteralPath $ini) { [void](Set-IniValues $ini (Get-OptionPlan $p.Id $p.Mode)) }
-    $dxvkConf = Join-Path $system $p.DxvkFile
-    if (Test-Path -LiteralPath $dxvkConf) { $env:DXVK_CONFIG_FILE = $dxvkConf }  # inherited by L2.exe
-    Start-Process -FilePath $exe -WorkingDirectory $system
-    Write-RunLog "OK: $Perfil ($($p.Slot)) $exe"
+    finally {
+        if ($owned) { $mutex.ReleaseMutex() }
+        $mutex.Dispose()
+    }
 }
 
 function Invoke-Install([string]$Client) {

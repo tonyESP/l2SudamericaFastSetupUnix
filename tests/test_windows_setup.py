@@ -244,7 +244,9 @@ class TestBehaviour(unittest.TestCase):
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
         self.assertEqual(read(self.ini() + ".bak"), b"[Video]\r\nOld=1\r\n")
         text = read(self.ini()).decode("latin-1")
-        for line in ("GamePlayViewportX=2560", "GamePlayViewportY=1368", "RefreshRate=144", "Terrain=8.000000",
+        # StartupResolution as adapt_display.py writes it on Linux: the full screen, not the viewport
+        for line in ("GamePlayViewportX=2560", "GamePlayViewportY=1368", "StartupResolutionX=2560",
+                     "StartupResolutionY=1440", "RefreshRate=144", "Terrain=8.000000",
                      "IsKeepMinFrameRate=False", "UseAGP=False", "StartupFullScreen=False"):
             self.assertRegex(text, r"(?m)^%s\r?$" % re.escape(line))
         dx = read(os.path.join(self.system, "dxvk.conf")).decode()
@@ -318,6 +320,36 @@ class TestBehaviour(unittest.TestCase):
                 self.assertEqual(out[i], c["py_result"])
                 self.assertEqual(snapshot(os.path.join(self.tmp, "ps%d" % i)),
                                  snapshot(os.path.join(self.tmp, "py%d" % i)))
+
+    def test_atomic_write_does_not_share_a_fixed_temporary_name(self):
+        # "<file>.tmp" was fixed: two writers of one file (two shortcuts clicked at once) wrote the same temp file
+        target = self.sys_file("Option.ini")
+        os.makedirs(target + ".tmp")  # whatever else may sit at the old fixed name
+        self.ps_eval("Write-BytesAtomic '%s' ([byte[]](65, 66))" % target)
+        self.assertEqual(read(target), b"AB")
+        self.assertEqual(sorted(os.listdir(self.system)), ["L2.exe", "Option.ini", "Option.ini.tmp"])
+
+    def test_run_waits_for_another_run_of_the_same_client(self):
+        # -Run switches Option.ini slots and patches the file: two at once could interleave those steps
+        holder = subprocess.Popen(
+            [powershell(), "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command",
+             ". '%s'; $m = New-Object Threading.Mutex($false, (Get-RunMutexName '%s')); [void]$m.WaitOne(); "
+             "'held'; [Console]::Out.Flush(); Start-Sleep 60" % (PS1.replace("'", "''"), self.system)],
+            stdout=subprocess.PIPE, text=True, env=ps_env(), stdin=subprocess.DEVNULL)
+        self.addCleanup(holder.wait)
+        self.addCleanup(holder.kill)
+        self.assertEqual(holder.stdout.readline().strip(), "held")
+        with open(self.ini(), "wb") as f:
+            f.write(b"[Video]\r\nUseAGP=True\r\n")
+        out = self.ps_eval("$RunLockTimeoutMs = 300; try { Invoke-Run '%s'; 'launched' } catch { $_.Exception.Message }"
+                           % self.client)
+        self.assertIn("otra apertura", out)
+        self.assertEqual(read(self.ini()), b"[Video]\r\nUseAGP=True\r\n", "nothing touched while it waits")
+        holder.kill()
+        holder.wait()
+        # the owner died without releasing it: an abandoned mutex is simply taken over
+        out = self.ps_eval("$RunLockTimeoutMs = 300; Invoke-Run '%s'; 'launched'" % self.client)
+        self.assertTrue(out.endswith("launched"), out)
 
     def test_rerun_keeps_in_game_settings_and_returns_to_the_daily_slot(self):
         self.assertEqual(self.ps("-NoDxvk", "-Width", "2560", "-Height", "1440", "-RefreshRate", "144").returncode, 0)
