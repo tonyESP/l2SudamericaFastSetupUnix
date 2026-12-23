@@ -276,7 +276,8 @@ class TestL2Updater(unittest.TestCase):
             config_path, PROJECT_ROOT, "l2suda-optimizado"
         )
         self.assertEqual(target_dir, os.path.join(PROJECT_ROOT, "clients", "l2suda-optimizado"))
-        self.assertEqual(target_preserve, set())
+        self.assertEqual(target_preserve, {"systextures\\l2font-e.utx", "system\\zonename-e.dat"},
+                         "the daily client keeps its catacomb map (qol_overlay)")
 
         mirror_by_name = {os.path.basename(m.path): m for m in mirrors}
         self.assertEqual(sorted(mirror_by_name), ["l2suda-optimizado-plus"])
@@ -353,3 +354,94 @@ class TestL2Updater(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestUpdaterPartialFailureAndOverlay(unittest.TestCase):
+    """Review 2026-12-23: updater.ini was written before any download succeeded, and the mirror step copied primary
+    files that had failed to update (or that the primary deliberately replaces) into the peers."""
+
+    def setUp(self):
+        import gzip
+        import hashlib
+        self.md5 = lambda b: hashlib.md5(b).hexdigest().upper()
+        self.engine = b"NEW_ENGINE"
+        self.font = b"OFFICIAL_FONT"
+        self.ini = ("Version|2\n"
+                    f"{self.md5(self.engine)}|system\\Engine.dll|{len(self.engine)}\n"
+                    f"{self.md5(self.font)}|systextures\\L2Font-e.utx|{len(self.font)}\n").encode()
+        self.remote = {"http://mock/updater.ini": self.ini,
+                       "http://mock/system/Engine.dll.gzip": gzip.compress(self.engine),
+                       "http://mock/systextures/L2Font-e.utx.gzip": gzip.compress(self.font)}
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.primary = os.path.join(self.tmp.name, "daily")
+        self.peer = os.path.join(self.tmp.name, "peer")
+        for d in (self.primary, self.peer):
+            os.makedirs(os.path.join(d, "system"))
+            os.makedirs(os.path.join(d, "systextures"))
+
+    def urlopen(self, fail=()):
+        remote = self.remote
+
+        class Resp:
+            def __init__(self, data):
+                self.data, self.pos = data, 0
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+            def read(self, n=-1):
+                chunk = self.data[self.pos:] if n < 0 else self.data[self.pos:self.pos + n]
+                self.pos += len(chunk)
+                return chunk
+
+        def fake(req, timeout=30):
+            url = req.full_url
+            if url in fail:
+                raise OSError("network down")
+            return Resp(remote[url])
+        return fake
+
+    def sync(self, preserve=(), peer_preserve=(), fail=()):
+        from unittest import mock
+        import l2_updater
+        with mock.patch("urllib.request.urlopen", side_effect=self.urlopen(fail)):
+            return l2_updater.sync_client(self.primary, base_url="http://mock/", preserve_files=preserve,
+                                          mirror_specs=[l2_updater.MirrorSpec(self.peer, set(peer_preserve))])
+
+    def read(self, base, rel):
+        p = os.path.join(base, rel)
+        if not os.path.exists(p):
+            return None
+        with open(p, "rb") as f:
+            return f.read()
+
+    def test_failed_download_leaves_manifests_and_peers_alone(self):
+        with open(os.path.join(self.primary, "system", "Engine.dll"), "wb") as f:
+            f.write(b"OLD")
+        _, _, _, errors = self.sync(fail=("http://mock/system/Engine.dll.gzip",))
+        self.assertEqual(errors, 1)
+        self.assertIsNone(self.read(self.primary, "updater.ini"), "no manifest claiming a version we don't have")
+        self.assertIsNone(self.read(self.peer, "updater.ini"))
+        self.assertIsNone(self.read(self.peer, "system/Engine.dll"), "stale primary file must not be mirrored")
+        self.assertEqual(self.read(self.peer, "systextures/L2Font-e.utx"), self.font)
+
+    def test_file_the_primary_replaces_is_downloaded_for_peers_that_do_not(self):
+        with open(os.path.join(self.primary, "systextures", "L2Font-e.utx"), "wb") as f:
+            f.write(b"QOL_MAP")
+        _, _, _, errors = self.sync(preserve={"systextures\\L2Font-e.utx"})
+        self.assertEqual(errors, 0)
+        self.assertEqual(self.read(self.primary, "systextures/L2Font-e.utx"), b"QOL_MAP")
+        self.assertEqual(self.read(self.peer, "systextures/L2Font-e.utx"), self.font, "peer gets the official file")
+        self.assertEqual(self.read(self.primary, "updater.ini"), self.ini)
+        self.assertEqual(self.read(self.peer, "updater.ini"), self.ini)
+
+    def test_file_both_replace_is_left_alone_everywhere(self):
+        for d in (self.primary, self.peer):
+            with open(os.path.join(d, "systextures", "L2Font-e.utx"), "wb") as f:
+                f.write(b"QOL_MAP")
+        self.sync(preserve={"systextures\\L2Font-e.utx"}, peer_preserve={"systextures\\L2Font-e.utx"})
+        self.assertEqual(self.read(self.peer, "systextures/L2Font-e.utx"), b"QOL_MAP")

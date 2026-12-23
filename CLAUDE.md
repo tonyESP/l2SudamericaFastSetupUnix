@@ -35,6 +35,6 @@ python3 -m unittest discover -s tests -p "test_*.py" -v
 
 ## Strict Invariants
 1. Never commit `clients/`, `prefixes/`, `downloads/`, `tools/lsfg_vk/`, `.env`, or `.rar`/`.zip`/`.7z`/`.tar.*` archives.
-2. 100% Ban-Safe: never modify `.utx`, `l2.ini`, or `L2.exe`. All tuning is injected via DXVK, Option.ini, vkBasalt, `lsfg-vk`, and socket shims.
+2. Ban-Safe: never modify `L2.exe`, `l2.ini`, `CliExt.dll`, scripts/UI packages or any other client file. All tuning is injected via DXVK, Option.ini, vkBasalt, `lsfg-vk`, and socket shims. Two deliberate, declared exceptions (user decision 2026-12-23), and no others: the catacomb map (`qol_overlay` in `servers.json`: `L2Font-e.utx` + `zonename-e.dat`, MD5-pinned, official kept as `.official`) and the `D3DDrv.dll` no-AGP patch (`l2_updater.patch_noagp`, original kept as `.orig`).
 3. Keep `StartupFullScreen=False`, `UseAGP=False`, `GPUAnimation=False`, `PostProc=0` to prevent UE2.5 GPF crashes.
 4. Load `lsfg-vk` ONLY as an implicit Vulkan layer via `XDG_DATA_DIRS` on pure WoW64 (`wine-11.22-staging-amd64-wow64`), never via `VK_INSTANCE_LAYERS` (breaks `DISABLE_LSFG=1` recursion guard). Mandatory 3-layer order: `vkbasalt/xdg64:lsfg_vk/xdg:mangohud/xdg:...` (`DXVK -> vkBasalt 64-bit -> lsfg-vk -> MangoHud v0.8.4 -> ICD`), with `tools/patches/vkbasalt-lsfg-compat.patch`. Default `LSFG_EXPERIMENTAL_PRESENT_MODE=fifo`.

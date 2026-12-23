@@ -83,8 +83,12 @@ Si eres un modelo de IA (Antigravity, Cursor, Claude Code, Windsurf, Copilot, et
   `./scripts/l2_ctl.sh stop all`
 
 ### C. Invariantes Arquitectónicas Estrictas (PROHIBIDO ROMPER)
-1. **100% Ban-Safe (Modificación externa limpia)**:
-   - **NUNCA** modificar archivos `.utx`, `l2.ini`, `L2.exe` ni `CliExt.dll`.
+1. **Ban-Safe (Modificación externa limpia)**:
+   - **NUNCA** modificar `L2.exe`, `l2.ini`, `CliExt.dll`, paquetes `.u`/`.utx` ni ningún otro archivo del cliente.
+   - Excepciones deliberadas y declaradas (decisión del usuario, 2026-12-23), y ninguna más:
+     - Mapa de catacumbas/necrópolis: `qol_overlay` en `servers.json` (`L2Font-e.utx` + `zonename-e.dat` del QoL pack, MD5 fijado, el oficial queda como `.official`; `scripts/qol_overlay.py`, aplicado en setup, `update` y cada arranque). Riesgo asumido: un control de hash del cliente lo vería.
+     - `D3DDrv.dll` con el parche no-AGP (`l2_updater.patch_noagp`: salta el modal "AGP desactivado"; original en `.orig`). Mismo riesgo asumido.
+     - El perfil plus preserva además su interfaz (`l2ui.*`, `lineageeffect.u`) vía `updater.preserve_files`.
    - Toda optimización gráfica se inyecta desde fuera con DXVK (`dxvk.conf`), `Option.ini` y `vkBasalt.conf`.
    - Toda optimización de red se inyecta mediante `tools/shims/l2_auth_redir.so` (LD_PRELOAD dinámico con `TCP_NODELAY`, `TCP_QUICKACK` y QoS DSCP EF) y el proxy `scripts/l2_auth_proxy.py`.
 2. **Crash-Guards del motor Unreal 2.5**:
@@ -126,7 +130,7 @@ Si eres un modelo de IA (Antigravity, Cursor, Claude Code, Windsurf, Copilot, et
 
 ## 4. PERFILES Y MODOS DE ARRANQUE (`config/servers.json`)
 
-- `l2suda-optimizado`: Perfil diario con DXVK (`d3d9.maxFrameRate=60`, `AF 16x`, `LOD -0.375`), vkBasalt (`mxao:smaa:l2gi:l2bloom:deband:lut:dls`; gradación horneada en LUT 64³ desde `config/color_grade.json`), y rango de visión expandido re-impuesto en cada arranque (`option_overrides`: `Terrain=8` (máximo del motor), `Actor/StaticMesh/StaticMeshLod=8`). Primario de actualización (`updater.primary: true`).
+- `l2suda-optimizado`: Perfil diario con DXVK (`d3d9.maxFrameRate=60`, `AF 16x`, `LOD -0.375`), vkBasalt (`mxao:smaa:l2gi:l2bloom:deband:lut:dls`; gradación horneada en LUT 64³ desde `config/color_grade.json`), y rango de visión expandido re-impuesto en cada arranque (`option_overrides`: `Terrain=8` (máximo del motor), `Actor/StaticMesh/StaticMeshLod=8`). Mapa de catacumbas (`qol_overlay`). Primario de actualización (`updater.primary: true`).
 - `l2suda-optimizado-plus`: Perfil diario con QoL ético (mapas de Catacumbas/Necrópolis en `L2Font-e.utx` y mejoras de visibilidad) + `vkBasalt` 32/64-bit (pre-LSFG en `--lsfg`). Se espeja automáticamente en `update` preservando `preserve_files`.
 - Modos (`"modes"`, se superponen al perfil; `scripts/run_modes.py`, 2026-12-23: los perfiles `l2suda-asedio`, `l2sudamerica-interlude` y `l2suda-clan-mod` eran copias completas del cliente, ~40 GB, y solo se usaba el diario):
   - `--asedio`: Ultra-FPS para Mass PvP sin vkBasalt, sombras ni post-procesado (`Option.siege.ini.template`: `Pawn=3.0`, `SkipAnim=1`, `ModelDetail=1`; `dxvk.siege.conf.template`). Tiene **su propio `Option.ini`**: al cambiar de modo el activo se guarda como `system/Option.<modo>.ini` (`diario`/`asedio`, marcador `system/.l2_option_mode`) y entra el del otro modo, así los ajustes in-game de un modo no pasan al otro. Con una sesión abierta del mismo cliente en el otro modo, el lanzador se niega. El dxvk.conf del modo se despliega en cada arranque como `system/dxvk.asedio.conf`.

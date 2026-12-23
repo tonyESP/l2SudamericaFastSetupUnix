@@ -41,6 +41,14 @@
         "mirror_with_primary": false,
         "preserve_files": []
       },
+      "qol_overlay": {
+        "description": "Mapas de Catacumbas y Necrópolis en Alt+M (QoL pack); el oficial queda como .official",
+        "source": "downloads/L2Suda_QoL_Pack_BanSafe",
+        "files": {
+          "systextures\\L2Font-e.utx": "6E8F63F884EA2A322F848738AC2CE32E",
+          "system\\zonename-e.dat": "BB28A47D3B0B974E3073EE3E132EA322"
+        }
+      },
       "winetricks": [
         "corefonts",
         "tahoma",
@@ -108,12 +116,18 @@
       "updater": {
         "mirror_with_primary": true,
         "preserve_files": [
-          "systextures\\L2Font-e.utx",
-          "system\\zonename-e.dat",
           "system\\lineageeffect.u",
           "system\\l2ui.dll",
           "system\\l2ui.u"
         ]
+      },
+      "qol_overlay": {
+        "description": "Mapas de Catacumbas y Necrópolis en Alt+M (QoL pack); el oficial queda como .official",
+        "source": "downloads/L2Suda_QoL_Pack_BanSafe",
+        "files": {
+          "systextures\\L2Font-e.utx": "6E8F63F884EA2A322F848738AC2CE32E",
+          "system\\zonename-e.dat": "BB28A47D3B0B974E3073EE3E132EA322"
+        }
       },
       "winetricks": [
         "corefonts",

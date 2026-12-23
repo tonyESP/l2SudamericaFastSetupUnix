@@ -10,8 +10,12 @@ rendimiento, siempre **desde fuera del juego**.
 
 ## Regla de oro: ban-safe
 
-Nunca se modifican `L2.exe`, `CliExt.dll`, `l2.ini` ni los `.utx`. Todo se aplica por fuera: DXVK (`dxvk.conf`),
-`Option.ini`, capas Vulkan (vkBasalt) y una librería de red precargada. No se automatiza el login ni el movimiento.
+Nunca se modifican `L2.exe`, `CliExt.dll` ni `l2.ini`. Todo se aplica por fuera: DXVK (`dxvk.conf`), `Option.ini`,
+capas Vulkan (vkBasalt) y una librería de red precargada. No se automatiza el login ni el movimiento.
+
+Dos excepciones conscientes, declaradas y reversibles: el mapa de catacumbas y necrópolis (`L2Font-e.utx` y
+`zonename-e.dat` del QoL pack, con MD5 fijado; el original queda como `.official`) y el parche de `D3DDrv.dll` que
+quita el aviso "AGP desactivado" (original en `.orig`). Un control de integridad del cliente las detectaría.
 
 ## Qué hace
 

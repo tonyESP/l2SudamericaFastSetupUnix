@@ -8,14 +8,22 @@ import gzip
 import hashlib
 import json
 import os
-import posixpath
 import re
-import shutil
 import sys
-import tempfile
 import urllib.parse
 import urllib.request
 from typing import Dict, Iterable, List, Optional, Set, Tuple
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import qol_overlay  # noqa: E402
+from l2paths import (  # noqa: F401  (re-exported: tests and callers use the updater's names)
+    atomic_mirror_file as _atomic_mirror_file,
+    atomic_write_bytes as _atomic_write_bytes,
+    file_md5 as _file_md5,
+    norm_rel as _norm_rel,
+    resolve_case_insensitive,
+    validate_rel_path as _validate_rel_path,
+)
 
 DEFAULT_BASE_URL = "http://l2updates.com/sudamerica/updater/"
 MAX_INI_BYTES = 5 * 1024 * 1024
@@ -31,28 +39,6 @@ MSG_ORIG = b"\xff\x15\x74\xd6\x0d\x10"
 MSG_PATCH = b"\x31\xc0\x90\x90\x90\x90"
 
 
-def _validate_rel_path(rel_path: str) -> str:
-    """Validate and normalize a Windows/POSIX relative patch path against traversal attacks."""
-    if "\x00" in rel_path:
-        raise ValueError(f"Invalid NUL byte in path: {rel_path!r}")
-    cleaned = rel_path.strip().replace("\\", "/")
-    if not cleaned:
-        raise ValueError("Empty relative path")
-    if cleaned.startswith("/") or ":" in cleaned.split("/", 1)[0]:
-        raise ValueError(f"Absolute or drive-prefixed path rejected: {rel_path!r}")
-    raw_parts = [p for p in cleaned.split("/") if p]
-    if any(p == ".." for p in raw_parts):
-        raise ValueError(f"Path traversal segment rejected: {rel_path!r}")
-    normalized = posixpath.normpath("/".join(raw_parts))
-    if normalized in ("", ".") or normalized.startswith("/") or normalized.startswith(".."):
-        raise ValueError(f"Unsafe normalized path rejected: {rel_path!r}")
-    return normalized
-
-
-def _norm_rel(rel_path: str) -> str:
-    return _validate_rel_path(rel_path).replace("/", "\\").lower()
-
-
 @dataclass
 class MirrorSpec:
     """Target peer client directory and its protected relative paths (case-insensitive)."""
@@ -62,65 +48,6 @@ class MirrorSpec:
 
     def __post_init__(self) -> None:
         self.preserve_files = {_norm_rel(p) for p in self.preserve_files}
-
-
-def _file_md5(
-    path: str, md5_cache: Optional[Dict[Tuple[int, int, int, int], str]] = None
-) -> str:
-    key: Optional[Tuple[int, int, int, int]] = None
-    if md5_cache is not None:
-        st = os.stat(path)
-        key = (st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns)
-        cached = md5_cache.get(key)
-        if cached is not None:
-            return cached
-    h = hashlib.md5()
-    with open(path, "rb") as f:
-        for chunk in iter(lambda: f.read(65536), b""):
-            h.update(chunk)
-    digest = h.hexdigest().upper()
-    if md5_cache is not None and key is not None:
-        md5_cache[key] = digest
-    return digest
-
-
-def _atomic_write_bytes(target: str, data: bytes, mode: int = 0o644) -> None:
-    """Write bytes atomically via temp file + os.replace to avoid corruption and break hardlinks."""
-    parent = os.path.dirname(os.path.abspath(target))
-    os.makedirs(parent, exist_ok=True)
-    fd, tmp_path = tempfile.mkstemp(prefix=".l2upd_", dir=parent)
-    try:
-        with os.fdopen(fd, "wb") as out:
-            out.write(data)
-        os.chmod(tmp_path, mode)
-        os.replace(tmp_path, target)
-    except Exception:
-        if os.path.exists(tmp_path):
-            os.unlink(tmp_path)
-        raise
-
-
-def _atomic_mirror_file(src: str, dst: str, allow_hardlink: bool = True) -> None:
-    """Mirror src -> dst atomically, preferring hardlink on same FS to avoid duplicating heavy assets."""
-    parent = os.path.dirname(os.path.abspath(dst))
-    os.makedirs(parent, exist_ok=True)
-    fd, tmp_path = tempfile.mkstemp(prefix=".l2mir_", dir=parent)
-    os.close(fd)
-    try:
-        if allow_hardlink:
-            try:
-                os.unlink(tmp_path)
-                os.link(src, tmp_path)
-                os.replace(tmp_path, dst)
-                return
-            except OSError:
-                pass
-        shutil.copy2(src, tmp_path)
-        os.replace(tmp_path, dst)
-    except Exception:
-        if os.path.exists(tmp_path):
-            os.unlink(tmp_path)
-        raise
 
 
 def _is_noagp_patched(dll_path: str) -> bool:
@@ -189,26 +116,6 @@ def parse_updater_ini(raw_text: str) -> List[Tuple[str, str, int]]:
     return entries
 
 
-def resolve_case_insensitive(base_dir: str, rel_path: str) -> str:
-    """Resolve rel_path inside base_dir matching existing casing on Linux ext4, blocking escapes."""
-    safe_posix = _validate_rel_path(rel_path)
-    parts = safe_posix.split("/")
-    real_base = os.path.realpath(base_dir)
-    cur = real_base
-    for idx, part in enumerate(parts):
-        if os.path.isdir(cur):
-            entries = {entry.lower(): entry for entry in os.listdir(cur)}
-            if part.lower() in entries:
-                cur = os.path.join(cur, entries[part.lower()])
-                continue
-        cur = os.path.join(cur, *parts[idx:])
-        break
-    real_cur = os.path.realpath(cur)
-    if os.path.commonpath([real_base, real_cur]) != real_base:
-        raise ValueError(f"Resolved path escapes client directory: {rel_path!r} -> {real_cur}")
-    return cur
-
-
 def _matches_expected_or_patched_d3ddrv(
     target: str,
     rel_path: str,
@@ -240,6 +147,16 @@ def _ensure_d3ddrv_patched(client_dir: str) -> None:
         print(f"[WARN] No se pudo parchear {dll_path}: {exc}", file=sys.stderr)
 
 
+def _preserved(srv: dict) -> Set[str]:
+    """Paths the updater must not overwrite: updater.preserve_files plus the profile's QoL overlay."""
+    upd = srv.get("updater") or {}
+    preserve = {_norm_rel(p) for p in upd.get("preserve_files", [])}
+    overlay = qol_overlay.parse(srv)
+    if overlay is not None:
+        preserve |= overlay.preserved()
+    return preserve
+
+
 def load_update_plan(
     config_path: str, project_root: str, server_id: str
 ) -> Tuple[str, Set[str], List[MirrorSpec]]:
@@ -254,7 +171,7 @@ def load_update_plan(
     target_srv = servers[server_id]
     target_dir = os.path.join(project_root, target_srv["client_dir"])
     target_upd = target_srv.get("updater") or {}
-    target_preserve = {_norm_rel(p) for p in target_upd.get("preserve_files", [])}
+    target_preserve = _preserved(target_srv)
 
     mirrors: List[MirrorSpec] = []
     if target_upd.get("primary", False):
@@ -266,7 +183,7 @@ def load_update_plan(
                 mirrors.append(
                     MirrorSpec(
                         path=os.path.join(project_root, peer_srv["client_dir"]),
-                        preserve_files=set(peer_upd.get("preserve_files", [])),
+                        preserve_files=_preserved(peer_srv),
                     )
                 )
 
@@ -353,8 +270,6 @@ def sync_client(
             print(f"[CHECK] Espejo {os.path.basename(spec.path)}: pendientes={mir_pending}")
         return already_ok, 0, 0, 0
 
-    _atomic_write_bytes(os.path.join(client_dir, "updater.ini"), ini_bytes)
-
     total_pending = len(pending)
 
     def _read_bounded(resp, limit: int, label: str) -> bytes:
@@ -405,14 +320,17 @@ def sync_client(
                 print(f"[ERR] {futures[fut]}: {exc}", file=sys.stderr, flush=True)
 
     _ensure_d3ddrv_patched(client_dir)
+    if errors == 0:
+        # only now: a manifest written before the downloads claimed a version the client did not have
+        _atomic_write_bytes(os.path.join(client_dir, "updater.ini"), ini_bytes)
 
     mirrored = 0
     for spec in all_mirrors:
         if not os.path.isdir(spec.path):
             continue
-        _atomic_write_bytes(os.path.join(spec.path, "updater.ini"), ini_bytes)
         peer_name = os.path.basename(spec.path)
         peer_mirrored = 0
+        peer_pending: List[Tuple[str, str, str, int]] = []
         for md5_exp, rel_path, size_bytes in entries:
             norm = _norm_rel(rel_path)
             if skip_d3d9 and norm == "system\\d3d9.dll":
@@ -422,17 +340,34 @@ def sync_client(
                 continue
             src = resolve_case_insensitive(client_dir, rel_path)
             dst = resolve_case_insensitive(spec.path, rel_path)
-            if not os.path.isfile(src):
-                continue
             if _matches_expected_or_patched_d3ddrv(dst, rel_path, md5_exp, size_bytes, md5_cache):
                 continue
+            if norm in norm_preserve:
+                # the primary deliberately replaces this file: the peer needs the official one
+                peer_pending.append((md5_exp, rel_path, dst, size_bytes))
+                continue
+            if not _matches_expected_or_patched_d3ddrv(src, rel_path, md5_exp, size_bytes, md5_cache):
+                continue  # the primary failed to update it (already counted as an error): never spread it
             is_d3ddrv = norm == "system\\d3ddrv.dll"
             if is_d3ddrv and os.path.isfile(src + ".orig"):
                 _atomic_mirror_file(src + ".orig", dst + ".orig", allow_hardlink=False)
             _atomic_mirror_file(src, dst, allow_hardlink=not is_d3ddrv)
             mirrored += 1
             peer_mirrored += 1
+        peer_errors = 0
+        for item in peer_pending:
+            try:
+                _download(item)
+                peer_mirrored += 1
+                mirrored += 1
+                print(f"[UPDATER] {peer_name}: descargado (oficial): {item[1]}", flush=True)
+            except Exception as exc:
+                peer_errors += 1
+                print(f"[ERR] {peer_name}: {item[1]}: {exc}", file=sys.stderr, flush=True)
+        errors += peer_errors
         _ensure_d3ddrv_patched(spec.path)
+        if errors == 0:
+            _atomic_write_bytes(os.path.join(spec.path, "updater.ini"), ini_bytes)
         print(f"[UPDATER] Espejo {peer_name}: {peer_mirrored} archivo(s) sincronizado(s).")
 
     return already_ok, downloaded, mirrored, errors

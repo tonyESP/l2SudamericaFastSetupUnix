@@ -785,6 +785,14 @@ cmd_run() {
 
     _break_runtime_hardlinks "${client_system_dir}"
 
+    # QoL declarado (qol_overlay en servers.json: mapa de catacumbas); el updater oficial de Windows lo pisaría
+    local qol_out
+    if qol_out=$(python3 "${SCRIPT_DIR}/qol_overlay.py" apply "${s_id}" 2>&1); then
+        [[ -n "${qol_out}" ]] && log_info "${qol_out}"
+    else
+        log_warn "QoL de ${s_id} incompleto: ${qol_out}"
+    fi
+
     if [[ -f "${client_system_dir}/Option.ini" ]]; then
         # Crash-guards siempre. Además, re-impone el baseline visual declarado (option_overrides en
         # servers.json): el cliente reescribe Option.ini in-world (sliders de Opciones) y degradaba
@@ -1218,7 +1226,16 @@ cmd_update() {
         log_info "Sincronizando parches oficiales para '${target_id}' (plan declarativo en servers.json)..."
     fi
 
-    python3 "${SCRIPT_DIR}/l2_updater.py" "${updater_args[@]}"
+    local upd_rc=0
+    python3 "${SCRIPT_DIR}/l2_updater.py" "${updater_args[@]}" || upd_rc=$?
+    if [[ -z "${check_flag}" ]]; then
+        local q_id
+        while IFS= read -r q_id; do
+            [[ -d "${L2_CLIENTS_DIR}/${q_id}" ]] || continue
+            python3 "${SCRIPT_DIR}/qol_overlay.py" apply "${q_id}" || log_warn "QoL de ${q_id} incompleto (falta el pack en downloads/)."
+        done < <(python3 "${SCRIPT_DIR}/run_modes.py" profiles "${L2_CONFIG_DIR}/servers.json")
+    fi
+    return "${upd_rc}"
 }
 
 cmd_stop() {

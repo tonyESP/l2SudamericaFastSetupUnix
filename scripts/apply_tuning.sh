@@ -92,6 +92,11 @@ python3 "${SCRIPT_DIR}/patch_option_ini.py" "${CLIENT_SYSTEM_DIR}/Option.ini" \
     --servers-json "${L2_CONFIG_DIR}/servers.json" --server "${SERVER_ID}"
 log_success "Crash-guards UE2.5 + option_overrides del perfil verificados en Option.ini."
 
+# 2b. QoL declarado del perfil (qol_overlay: mapa de catacumbas), verificado por MD5
+if ! python3 "${SCRIPT_DIR}/qol_overlay.py" apply "${SERVER_ID}"; then
+    log_warn "QoL de ${SERVER_ID} incompleto: falta el pack en downloads/ (o un cliente con el archivo exacto)."
+fi
+
 # 3. Inyectar vkBasalt.conf adaptado al directorio actual (sin depender de /mnt/disk4u/L2)
 if [[ -f "${L2_CONFIG_DIR}/vkBasalt.conf.template" && -d "${L2_TOOLS_DIR}/vkbasalt" ]]; then
     python3 -c '
