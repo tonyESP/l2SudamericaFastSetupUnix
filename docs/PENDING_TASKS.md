@@ -9,19 +9,7 @@ Orden recomendado: **P0 → P1 → P2**. Dentro de cada prioridad, de arriba aba
 
 ## ▶ Próxima sesión
 
-- **Primero: bugs del review externo (2026-12-23), verificados en el código; van antes del lote 4.** Cada uno con su test primero:
-  1. **Puerto del relay y del MSN** (`l2_ctl.sh`, bloque `proxy_host`): se elige con `ss -tln` y se lanza con ese puerto fijo, así que hay carrera entre comprobar y usar. Si `bind()` da `EADDRINUSE`, el arranque aborta en vez de probar el siguiente; si `ss` no ve el puerto en 2 s y el proceso sigue vivo, se continúa igual. Arreglo: que `l2_auth_proxy.py` enlace (puerto 0 o avance en `EADDRINUSE`) y escriba el puerto real tras `listen()` en un fichero que el lanzador espera.
-  2. **`flock -w 5` bajo `set -e`** (`cleanup_run`, `cmd_stop`): `command -v flock && flock -w 5 8` es lo último de la lista `&&`. Si vence el plazo, la subshell aborta sin soltar el relay, y en `stop` corta el comando. Arreglo: `flock -w 5 8 || log_warn …` y seguir.
-  3. **Solo dos slots** (`l2_ctl.sh`, `slot_1`/`slot_2`): una 3.ª instancia sobrescribe `slot_2.pid` y deja a la 2.ª invisible para `stop` y para el relay compartido. Arreglo: primer hueco libre (o `slot_$$`), y el pinning de CPU por índice de slot.
-  4. **`stop` usa un único wineserver** (el primero de una lista fija) para todos los prefijos, incluidos `*-wow64` y otros runners. `wineserver -k` puede fallar por versión distinta, y el error se silencia. Arreglo: el wineserver del runner de cada prefijo (resolución compartida con `cmd_run`).
-  5. **`test_orchestrator.test_doctor_command_success`** exige literalmente "Vulkan 1.3": falla con drivers 1.4, y también con `vulkaninfo` sin GPU accesible (SSH, contenedor). Esto último lo provocó el `doctor` honesto del lote 2. Arreglo: aceptar `Vulkan 1.[3-9]` o el mensaje "no informa".
-  6. **Windows**: `Set-Screen` no toca `StartupResolutionX/Y`, que `adapt_display.py` sí actualiza. `Write-BytesAtomic` usa `<archivo>.tmp` fijo y `-Run` no toma mutex: dos accesos directos pulsados a la vez pueden pisarse. Arreglo: tmp con GUID y un `System.Threading.Mutex` con nombre alrededor del cambio de slot.
-  7. **`scripts/dev`**:
-     - `ci_replay.sh` no pasa ShellCheck ni compila el shim, como sí hace el CI, y el `grep` oculta la traza si unittest revienta antes del resumen; arreglo: replicar el job entero y mostrar la cola del log si falla.
-     - `get_pwsh.sh` no verifica hash; arreglo: versión fijada con su SHA-256.
-  8. **Quitar `tests/test_dev_scripts.py::test_documented`**: comprueba que la documentación menciona dos scripts, no comportamiento (meta-tooling sin valor, como señala el revisor).
-  - No se reproduce: el revisor vio `tcp_slow_start_after_idle=1`, pero aquí está a 0. Su entorno no era este equipo, lo que explica también el `EADDRINUSE` en 21060 y `vulkaninfo` sin GPU.
-  - Rumbo: tras estos bugs, del lote 4 se hacen los pasos que reducen bugs (1–4 y `fxc` en CI); el resto, solo si no retrasa la vuelta a **T1** (cuello de CPU en Giran).
+- **Siguiente: lote 4**, solo los pasos que reducen bugs (1–4 y `fxc` en CI); el resto, solo si no retrasa la vuelta a **T1** (cuello de CPU en Giran). Los bugs del review externo están hechos (ver "Hechas").
 
 - **Review duro 2026-12-23: lote 4 (arquitectura), pendiente.** Lotes 1–3 hechos (ver "Hechas"). Informe completo en Engram (`review/2026-12-23-hard-review`, #847). Orden acordado, cada paso con TDD y verificación según la skill `l2-dev-verification`:
   1. **Ampliar el harness** (`tests/launcher_tree.py`) para comprobar el entorno real que recibe wine y sustituir los tests que hacen grep del código: orden de capas `vkbasalt/xdg64:lsfg_vk/xdg:mangohud/xdg`, LSFG nunca en `VK_INSTANCE_LAYERS`, `DXVK_CONFIG` con depth, `WINEDLLOVERRIDES` de `--wined3d`.
@@ -152,6 +140,14 @@ Orden recomendado: **P0 → P1 → P2**. Dentro de cada prioridad, de arriba aba
 
 ## Hechas
 
+- **Bugs del review externo** (2026-12-23, `69d39ca`…`ef0f8f6`), cada uno con su test primero:
+  - `flock -w 5` bajo `set -e` ya no aborta `stop` ni el cleanup: avisa y suelta el relay.
+  - Primer slot libre en vez de pisar `slot_2.pid`; *pinning* por paridad del slot.
+  - `stop` usa el wineserver del runner de cada prefijo; `run` y `stop` comparten la resolución del runner.
+  - Test de `doctor` acepta Vulkan ≥ 1.3 o `vulkaninfo` sin GPU; fuera `test_documented`.
+  - El relay y el puente MSN enlazan su propio puerto y lo comunican por fichero (`scripts/listen_port.py`, sin `ss` ni carrera); un relay que no escucha en 10 s aborta el arranque.
+  - `scripts/dev/ci_verify.sh` es el job de Linux, compartido por CI y `ci_replay.sh`. De paso: `bash -n` con varios archivos solo analizaba el primero, así que el CI nunca comprobó `scripts/`. `get_pwsh.sh` queda fijado a 7.7.1 con su SHA-256.
+  - Windows: `StartupResolutionX/Y`, tmp con GUID y mutex con nombre en `-Run`.
 - **Review duro, lote 1** (2026-12-23, `cf4d561`): cambio de slot de `Option.ini` a prueba de cortes, `apply_tuning`/`quick_setup` respetan el modo, `stop` solo toca su perfil y deja limpiar al lanzador, una señal durante la preparación termina sin arrancar el juego, dual-box con su propio directorio en los tests.
 - **Mapa de catacumbas en el diario** (2026-12-23, `8e9b606`): `qol_overlay` declarativo con MD5 fijado (decisión del usuario; excepción ban-safe declarada).
 - **Review duro, lote 2** (2026-12-23, `a67588e`): relay de login por prefijo y lock no heredado por procesos auxiliares, `--asedio` hereda la pantalla, `--wined3d` con carga moderada, sincronización según lo que soporta el runner (Wine 11.22 staging: solo ntsync; GE: solo esync/fsync), cadenas A/B en sanitize y LUT, `visual_guard` con modo y overlay, documentación al día.

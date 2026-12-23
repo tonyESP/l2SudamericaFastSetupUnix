@@ -17,7 +17,7 @@ Shared source of truth for every agent (Claude Code, Antigravity, Cursor…):
 ```bash
 ./scripts/l2_ctl.sh doctor
 python3 -m unittest discover -s tests -p "test_*.py" -v
-scripts/dev/ci_replay.sh                                   # CI in a clean python:3.12 container (docker)
+scripts/dev/ci_replay.sh                                   # CI job (scripts/dev/ci_verify.sh) in a clean python:3.12 container (docker)
 PATH="$(scripts/dev/get_pwsh.sh):$PATH" python3 -m unittest tests.test_windows_setup   # Windows installer on Linux
 ```
 Full procedure (launcher harness, ShellCheck vs HEAD, reading CI failures without `gh`, real-game check without credentials, working while the user plays): skill `l2-dev-verification`.

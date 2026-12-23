@@ -47,7 +47,7 @@ Modos (`"modes"` en `servers.json`, `scripts/run_modes.py`):
 
 ## 3. Dual-Box, Ergonomía e Instalador Reproducible
 
-- **Pinning de CPU y Dual-Box**: 1.ª instancia fijada a núcleos físicos primarios (`0..7`), 2.ª instancia a hilos SMT (`8..15`), puerto de auth relay auto-incrementado, omisión de `ram_prewarm` redundante y **silenciado automático de audio** en la 2.ª ventana (`winepulse.drv=d;winealsa.drv=d`).
+- **Pinning de CPU y Dual-Box**: cada lanzador toma el primer slot libre; los slots impares van a los hilos primarios (`0..7`) y los pares a los SMT (`8..15`); el auth relay enlaza su propio puerto (desde `21060`) y lo comunica al lanzador; omisión de `ram_prewarm` redundante y **silenciado automático de audio** en las ventanas adicionales (`winepulse.drv=d;winealsa.drv=d`).
 - **UI/Barras/Crests**: diario y asedio son el mismo cliente, así que comparten `WindowsInfo.ini`, `iwo/*` y `crest/*`; solo `Option.ini` es propio de cada modo.
 - **Ratón lineal 1:1**: `scripts/provision_prefix.sh` desactiva aceleración (`MouseSpeed=0`, `MouseThreshold1=0`, `MouseThreshold2=0` en `user.reg`).
 - **Lanzadores e Icono**: icono extraído de `L2.exe` en [`config/l2-icon.png`](../config/l2-icon.png) y accesos `.desktop` en `config/` para diario y asedios.

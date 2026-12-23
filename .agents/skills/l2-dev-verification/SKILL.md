@@ -28,10 +28,13 @@ python3 -m unittest tests.test_launcher_lifecycle -v         # uno concreto
 ## 2. Shell
 
 ```bash
-bash -n scripts/*.sh scripts/lib/*.sh scripts/dev/*.sh quick_setup.sh
+for f in scripts/*.sh scripts/lib/*.sh scripts/dev/*.sh quick_setup.sh; do bash -n "$f"; done   # uno a uno
 shellcheck -S error  scripts/*.sh scripts/lib/*.sh quick_setup.sh      # lo que exige el CI
 shellcheck -S warning <archivos tocados>                               # no añadir avisos nuevos
 ```
+
+- **`bash -n` con varios archivos solo analiza el primero** (los demás son sus argumentos). Hasta 2026-12-23 el CI solo comprobaba `quick_setup.sh`.
+- **ShellCheck tiene que existir**: si no está en el PATH, `shellcheck … | grep -c` da 0 igual. Comprueba `shellcheck --version` antes (sin paquete del sistema: `pip install shellcheck-py` en un venv).
 
 - **Comparar con HEAD**: para saber si un aviso es nuevo, pasa ShellCheck a `git show HEAD:<archivo>` en un directorio temporal.
 - **Avisos SC2337 conocidos**: los resuelve el lote 4 al partir `cmd_run`.
@@ -42,6 +45,8 @@ shellcheck -S warning <archivos tocados>                               # no aña
 ```bash
 scripts/dev/ci_replay.sh      # python:3.12, copia del árbol con lo no commiteado; exit 1 si falla
 ```
+
+El job de Linux entero (sintaxis, ShellCheck, shim, tests) vive en `scripts/dev/ci_verify.sh`: lo ejecutan el CI y `ci_replay.sh`, así que no pueden divergir. Un paso nuevo del CI va ahí, no en `ci.yml`. Si el job cae antes del resumen de unittest, `ci_replay.sh` muestra el final del log.
 
 Detecta lo que solo pasa en una máquina nueva: dependencias que faltan, archivos sin `git add` o rutas que solo existen aquí. Sale con más tests saltados que en local, porque no hay clientes, prefijos ni `pwsh`.
 
