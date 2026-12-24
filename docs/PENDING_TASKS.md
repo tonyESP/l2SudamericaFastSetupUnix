@@ -5,10 +5,10 @@ Al cerrar una tarea, en el mismo commit: una línea en "Hechas" (fecha + commit)
 
 ---
 
-## ▶ Estado y siguiente (2026-12-24)
+## ▶ Estado y siguiente (2026-12-25)
 
-- Lote 4 del review completo, con prueba en partida real. T1, T4, T4b y T5 cerrados (ver Hechas y `DECISIONS.md`).
-- **Siguiente sin juego**: T8 (seguridad y deuda). **Con juego**: T2 (tirones en campo) y el pop-in en campo abierto (T3).
+- Lote 4 del review completo, con prueba en partida real. T1, T4, T4b y T5 cerrados (ver Hechas y `DECISIONS.md`). T9 pasos 1–3 hechos: guardas de documentación, hooks de git compartidos (activos en este checkout) y guarda de Claude Code (`.claude/settings.json`, activa tras reiniciar la sesión).
+- **Siguiente sin juego**: T9 pasos 4–5 (subagentes del proyecto, `check.sh --changed`) y después T8 (seguridad y deuda). **Con juego**: T2 (tirones en campo) y el pop-in en campo abierto (T3).
 - **Esperan decisión del usuario**: T6 (¿descifrar `.dat` Ver413 en solo lectura entra en ban-safe?) y T7 (backend de IA, Discord o Telegram).
 
 ---
