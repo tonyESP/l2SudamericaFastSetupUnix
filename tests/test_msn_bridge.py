@@ -34,6 +34,9 @@ if SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, SCRIPTS_DIR)
 
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from launcher_source import launcher_source, open_launcher  # noqa: E402,F401
+
 class _WireReader:
     """Minimal MSNP8 wire reader for strict byte-framed test assertions."""
 
@@ -712,17 +715,17 @@ class TestMsnBridge(unittest.TestCase):
             self.assertEqual(cc.returncode, 0, cc.stderr)
             with open(so, "rb") as fh:
                 self.assertIn(marker.encode("ascii"), fh.read(), "marker must survive --strip-all")
-        with open(L2_CTL, "r", encoding="utf-8") as f:
+        with open_launcher() as f:
             src = f.read()
         block = src[src.index('if [[ "${use_msn}" == "1" ]]; then'):]
         idx_marker = block.index(marker)
         self.assertLess(idx_marker, block.index("export L2_MSN_BRIDGE=1"))
-        self.assertIn("grep -aq", block[idx_marker - 600: idx_marker + 600])
+        self.assertIn("grep -aq", block[max(0, idx_marker - 600): idx_marker + 600])
 
     def test_l2_ctl_refuses_msn_in_dualbox_shared_wineserver(self):
         """Regression (review): a 2nd instance shares the 1st wineserver (which does
         connect()), so its own bridge/port is never used and gets killed by the 1st."""
-        with open(L2_CTL, "r", encoding="utf-8") as f:
+        with open_launcher() as f:
             src = f.read()
         idx_block = src.index('if [[ "${use_msn}" == "1" ]]; then')
         head = src[:idx_block]
@@ -731,7 +734,7 @@ class TestMsnBridge(unittest.TestCase):
         self.assertIn("log_warn", head[guard:])
 
     def test_l2_ctl_ca_import_does_not_require_existing_system_reg(self):
-        with open(L2_CTL, "r", encoding="utf-8") as f:
+        with open_launcher() as f:
             src = f.read()
         block = src[src.index('if [[ "${use_msn}" == "1" ]]; then'):]
         self.assertNotIn('-f "${prefix_path}/system.reg" ]] && ! grep -qi "${msn_ca_sha1}"', block)
@@ -755,7 +758,7 @@ class TestMsnBridge(unittest.TestCase):
         chk = subprocess.run(["bash", "-n", L2_CTL], capture_output=True, text=True)
         self.assertEqual(chk.returncode, 0, chk.stderr)
 
-        with open(L2_CTL, "r", encoding="utf-8") as f:
+        with open_launcher() as f:
             src = f.read()
         for token in (
             "--msn",
@@ -1001,7 +1004,7 @@ class TestMsnBridge(unittest.TestCase):
             t.join(timeout=2.0)
 
     def test_l2_ctl_msn_prepares_prefix_ca_and_passport_port(self):
-        with open(L2_CTL, "r", encoding="utf-8") as f:
+        with open_launcher() as f:
             src = f.read()
         for token in (
             "--prepare-ca-dir",
@@ -1014,7 +1017,7 @@ class TestMsnBridge(unittest.TestCase):
             self.assertIn(token, src, f"Missing {token!r} in scripts/l2_ctl.sh")
 
     def test_l2_ctl_exports_msn_env_before_reg_import(self):
-        with open(L2_CTL, "r", encoding="utf-8") as f:
+        with open_launcher() as f:
             src = f.read()
 
         idx_block = src.index('if [[ "${use_msn}" == "1" ]]; then')
@@ -1023,7 +1026,7 @@ class TestMsnBridge(unittest.TestCase):
         idx_export_bridge = msn_block.index("export L2_MSN_BRIDGE=1")
         idx_export_port = msn_block.index("export L2_MSN_PORT=")
         idx_export_passport = msn_block.index("export L2_MSN_PASSPORT_PORT=")
-        idx_ld_preload = msn_block.index("export LD_PRELOAD=")
+        idx_ld_preload = msn_block.index("run_shim_preload")  # exports LD_PRELOAD (scripts/lib/run_net.sh)
 
         self.assertLess(idx_export_bridge, idx_reg_import, "L2_MSN_BRIDGE must be exported before reg import")
         self.assertLess(idx_export_port, idx_reg_import, "L2_MSN_PORT must be exported before reg import")
@@ -1035,7 +1038,7 @@ class TestMsnBridge(unittest.TestCase):
     def test_l2_ctl_waits_for_wineserver_and_verifies_ca_import(self):
         """Regression: `wineserver -k` without `-w` raced `reg import` in a fresh
         win32 prefix; the CA was silently lost and MSN hung on 'Signing in'."""
-        with open(L2_CTL, "r", encoding="utf-8") as f:
+        with open_launcher() as f:
             src = f.read()
         block = src[src.index('if [[ "${use_msn}" == "1" ]]; then'):]
         idx_kill = block.index('"${msn_ws}" -k')
@@ -1052,7 +1055,7 @@ class TestMsnBridge(unittest.TestCase):
 
     def test_l2_ctl_stop_terminates_orphaned_msn_bridges(self):
         """Regression: `stop all` left l2_msn_bridge.py running when its launcher was gone."""
-        with open(L2_CTL, "r", encoding="utf-8") as f:
+        with open_launcher() as f:
             src = f.read()
         stop = src[src.index("cmd_stop() {"):src.index("usage() {")]
         # bash double-quoted "\\." == regex "\." (literal dot)

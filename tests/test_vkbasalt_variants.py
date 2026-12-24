@@ -19,11 +19,15 @@ Invariants locked here:
 """
 
 import os
+import sys
 import re
 import shutil
 import subprocess
 import tempfile
 import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from launcher_source import launcher_source, open_launcher  # noqa: E402,F401
 
 PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 VKB_SRC = os.path.join(PROJECT_ROOT, "tools", "vkbasalt", "src")
@@ -68,6 +72,7 @@ def _upstream_tree(dst: str) -> None:
 
 @unittest.skipUnless(os.path.isdir(os.path.join(VKB_SRC, ".git")) and shutil.which("patch"),
                      "vkBasalt source checkout (./scripts/setup_vkbasalt.sh) or patch(1) missing")
+
 class TestPatchApplies(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -191,14 +196,14 @@ class TestWiring(unittest.TestCase):
         self.assertIn("VKBASALT_BUILD32", src)
 
     def test_run_ab_flag_selects_ab_config(self):
-        src = _read(L2_CTL)
+        src = launcher_source()
         self.assertRegex(src, r"\n\s*--ab\)\n\s*cli_ab=1")
         # --ab wins over L2_VKBASALT_CONF and points at the deployed A/B config
         self.assertRegex(src, r'if \[\[ "\$\{cli_ab\}" == "1" \]\]; then\n\s*vkb_conf="\$\{L2_TOOLS_DIR\}/vkbasalt/vkBasalt\.ab\.conf"')
         self.assertIn("[--ab]", src)
 
     def test_launcher_reports_variant_keys(self):
-        src = _read(L2_CTL)
+        src = launcher_source()
         self.assertIn("variantKey", src)
 
 

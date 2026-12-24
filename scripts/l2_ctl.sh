@@ -10,6 +10,14 @@ source "${SCRIPT_DIR}/lib/dualbox.sh"
 source "${SCRIPT_DIR}/lib/client.sh"
 # shellcheck source=lib/wine_sync.sh
 source "${SCRIPT_DIR}/lib/wine_sync.sh"
+# shellcheck source=lib/run_args.sh
+source "${SCRIPT_DIR}/lib/run_args.sh"
+# shellcheck source=lib/run_cleanup.sh
+source "${SCRIPT_DIR}/lib/run_cleanup.sh"
+# shellcheck source=lib/run_net.sh
+source "${SCRIPT_DIR}/lib/run_net.sh"
+# shellcheck source=lib/run_layers.sh
+source "${SCRIPT_DIR}/lib/run_layers.sh"
 
 # l2py ARGS...: our Python helpers, never under the network shim. LD_PRELOAD is exported for wine half-way
 # through cmd_run: a helper run after that would load the shim, and a shim that cannot be preloaded makes ld.so
@@ -111,7 +119,9 @@ cmd_doctor() {
         nvidia-smi --query-gpu=name,driver_version --format=csv,noheader | head -n 1
     elif command -v vulkaninfo >/dev/null 2>&1; then
         local gpu_name
-        gpu_name=$(vulkaninfo --summary 2>/dev/null | grep -m1 "deviceName" | sed 's/.*deviceName[[:space:]]*=[[:space:]]*//' || true)
+        local vk_summary
+        vk_summary=$(vulkaninfo --summary 2>/dev/null || true)
+        gpu_name=$(grep -m1 "deviceName" <<< "${vk_summary}" | sed 's/.*deviceName[[:space:]]*=[[:space:]]*//' || true)
         if [[ -n "${gpu_name}" ]]; then
             echo -e "${C_GREEN}${gpu_name}${C_RESET}"
         else
@@ -132,7 +142,9 @@ cmd_doctor() {
     echo -n "Soporte Vulkan: "
     if command -v vulkaninfo >/dev/null 2>&1; then
         local vk_ver
-        vk_ver=$(vulkaninfo --summary 2>/dev/null | grep -m1 "Vulkan Instance Version" | awk '{print $NF}' || true)
+        local vk_summary
+        vk_summary=$(vulkaninfo --summary 2>/dev/null || true)
+        vk_ver=$(grep -m1 "Vulkan Instance Version" <<< "${vk_summary}" | awk '{print $NF}' || true)
         # DXVK 3.2.1 necesita Vulkan 1.3; no se inventa la versión si vulkaninfo no la da
         if [[ -z "${vk_ver}" ]]; then
             echo -e "${C_YELLOW}vulkaninfo no informa versión (¿sin driver Vulkan o sin GPU accesible?)${C_RESET}"
@@ -214,7 +226,7 @@ cmd_doctor() {
     echo -n "GameMode (permisos): "
     if command -v gamemoded >/dev/null 2>&1; then
         local cur_user="${USER:-$(id -un 2>/dev/null || echo '')}"
-        if id -nG 2>/dev/null | grep -qw gamemode || ( [[ -n "${cur_user}" ]] && getent group gamemode 2>/dev/null | awk -F: -v u="${cur_user}" '{n=split($4,a,","); for(i=1;i<=n;i++) if(a[i]==u) found=1} END{exit !found}' ); then
+        if grep -qw gamemode <<< "$(id -nG 2>/dev/null)" || ( [[ -n "${cur_user}" ]] && getent group gamemode 2>/dev/null | awk -F: -v u="${cur_user}" '{n=split($4,a,","); for(i=1;i<=n;i++) if(a[i]==u) found=1} END{exit !found}' ); then
             echo -e "${C_GREEN}OK (usuario en grupo gamemode)${C_RESET}"
         else
             echo -e "${C_YELLOW}Usuario '${cur_user}' fuera del grupo 'gamemode' (ejecuta: sudo usermod -aG gamemode \"${cur_user}\" && reinicia sesión)${C_RESET}"
@@ -269,7 +281,7 @@ cmd_doctor() {
         echo -e "${C_GREEN}Intacto${C_RESET}"
     else
         echo -e "${C_YELLOW}Deriva detectada${C_RESET}"
-        sed 's/^/    /' <<< "${vg_out}"
+        printf '    %s\n' "${vg_out//$'\n'/$'\n'    }"
     fi
 
     # MangoHud
@@ -332,83 +344,7 @@ cmd_run() {
     local cli_ab=0
     local cli_mangohud=0
     local cli_mode=""
-    while [[ $# -gt 0 ]]; do
-        case "$1" in
-            --asedio)
-                cli_mode="asedio"
-                ;;
-            --wined3d)
-                cli_mode="wined3d"
-                ;;
-            --mode)
-                if [[ $# -lt 2 ]]; then
-                    log_error "--mode requiere un nombre (modes en config/servers.json)."
-                    exit 1
-                fi
-                shift
-                cli_mode="$1"
-                ;;
-            --mode=*)
-                cli_mode="${1#--mode=}"
-                ;;
-            --ab)
-                cli_ab=1
-                ;;
-            --no-vkbasalt)
-                cli_no_vkbasalt=1
-                ;;
-            --mangohud)
-                cli_mangohud=1
-                ;;
-            --reflex)
-                cli_reflex=1
-                ;;
-            --msn)
-                cli_msn=1
-                ;;
-            --lsfg)
-                cli_lsfg=1
-                ;;
-            --lsfg-mult)
-                if [[ $# -lt 2 ]]; then
-                    log_error "--lsfg-mult requiere un valor entero (2..4)."
-                    exit 1
-                fi
-                shift
-                cli_lsfg=1
-                cli_lsfg_mult="$1"
-                ;;
-            --lsfg-mult=*)
-                cli_lsfg=1
-                cli_lsfg_mult="${1#--lsfg-mult=}"
-                ;;
-            --lsfg-present)
-                if [[ $# -lt 2 ]]; then
-                    log_error "--lsfg-present requiere uno de: fifo, mailbox, immediate."
-                    exit 1
-                fi
-                shift
-                cli_lsfg=1
-                cli_lsfg_present="$1"
-                ;;
-            --lsfg-present=*)
-                cli_lsfg=1
-                cli_lsfg_present="${1#--lsfg-present=}"
-                ;;
-            *)
-                log_warn "Opción adicional ignorada para run: $1"
-                ;;
-        esac
-        shift || true
-    done
-    if [[ -n "${cli_lsfg_mult}" && ! "${cli_lsfg_mult}" =~ ^[2-4]$ ]]; then
-        log_error "Multiplicador --lsfg-mult inválido: '${cli_lsfg_mult}' (usa 2, 3 o 4)."
-        exit 1
-    fi
-    if [[ -n "${cli_lsfg_present}" && ! "${cli_lsfg_present}" =~ ^(fifo|mailbox|immediate)$ ]]; then
-        log_error "Modo --lsfg-present inválido: '${cli_lsfg_present}' (usa fifo, mailbox o immediate)."
-        exit 1
-    fi
+    run_parse_args "$@"
 
     # Perfil + modo (servers.json "modes": --asedio, --wined3d) resueltos por run_modes.py -> l2config.py, como
     # líneas CLAVE=VALOR (CONFIG_FIELDS): un campo desconocido o ausente aborta en vez de desplazar los demás
@@ -543,65 +479,6 @@ cmd_run() {
         ulimit -Sn "${hard_nofile}" 2>/dev/null || true
     fi
 
-    _break_runtime_hardlinks() {
-        local sys_dir="${1:-}"
-        [[ -d "${sys_dir}" ]] || return 0
-        local fname fpath nlink tmp_f
-        for fname in Option.ini WindowsInfo.ini L2CompiledShader.bin l2s_capas_test07.log chatfilter.ini user.ini; do
-            fpath="${sys_dir}/${fname}"
-            if [[ -f "${fpath}" ]]; then
-                nlink=$(stat -c '%h' "${fpath}" 2>/dev/null || echo 1)
-                if [[ "${nlink}" =~ ^[0-9]+$ ]] && (( nlink > 1 )); then
-                    tmp_f="${fpath}.unlnk.$$"
-                    if cp -p "${fpath}" "${tmp_f}" 2>/dev/null && mv -f "${tmp_f}" "${fpath}" 2>/dev/null; then
-                        log_info "Aislado archivo runtime (hardlink roto): ${fname}"
-                    else
-                        rm -f "${tmp_f}" 2>/dev/null || true
-                    fi
-                fi
-            fi
-        done
-    }
-
-    cleanup_run() {
-        if [[ "${_L2_CLEANUP_DONE:-0}" == "1" ]]; then
-            return 0
-        fi
-        _L2_CLEANUP_DONE=1
-        for _pid in "${_L2_MSN_BRIDGE_PID:-}" "${_L2_PREWARM_PID:-}" "${_L2_NETLOG_PID:-}"; do
-            if [[ -n "${_pid}" ]] && kill -0 "${_pid}" 2>/dev/null; then
-                kill "${_pid}" 2>/dev/null || true
-                wait "${_pid}" 2>/dev/null || true
-            fi
-        done
-        dualbox_release_slot "${_L2_SLOT_PID_FILE:-}"
-        rm -f "${_L2_DUALBOX_DIR}"/*."$$".port  # a relay still starting when the launcher was stopped
-        # The auth relay belongs to the Wine prefix: stopped only when no other launcher of the prefix is left.
-        if [[ -n "${_L2_RELAY_PREFIX:-}" ]]; then
-            if [[ "${_L2_IN_LAUNCH_LOCK:-0}" == "1" ]]; then
-                dualbox_relay_release "${_L2_DUALBOX_DIR}" "${_L2_RELAY_PREFIX}"  # this shell already holds it
-            else
-                (
-                    if command -v flock >/dev/null 2>&1 && ! flock -w 5 8; then
-                        log_warn "launch.lock sigue ocupado tras 5 s: se libera el relay sin él."
-                    fi
-                    dualbox_relay_release "${_L2_DUALBOX_DIR}" "${_L2_RELAY_PREFIX}"
-                ) 8>"${_L2_DUALBOX_DIR}/launch.lock"
-            fi
-        fi
-        if [[ -n "${_L2_AUTH_PROXY_PID:-}" ]] && kill -0 "${_L2_AUTH_PROXY_PID}" 2>/dev/null \
-                && ! dualbox_relay_port "${_L2_DUALBOX_DIR}" "${_L2_RELAY_PREFIX:-}" >/dev/null; then
-            kill "${_L2_AUTH_PROXY_PID}" 2>/dev/null || true  # started by us and not recorded as a shared relay
-        fi
-        if [[ -n "${_L2_NETLOG_FILE:-}" && -f "${_L2_NETLOG_FILE}" ]]; then
-            (
-                if command -v flock >/dev/null 2>&1; then
-                    flock -w 2 9 || exit 0
-                fi
-                tail -n 200 "${_L2_NETLOG_FILE}" > "${_L2_NETLOG_FILE}.tmp" 2>/dev/null && mv -f "${_L2_NETLOG_FILE}.tmp" "${_L2_NETLOG_FILE}" || true
-            ) 9>"${_L2_NETLOG_FILE}.lock"
-        fi
-    }
     # A signal must end the launcher: without the exit, bash resumes after the handler and launches the game
     # with the auth relay already stopped.
     trap cleanup_run EXIT
@@ -650,190 +527,13 @@ cmd_run() {
                 || log_warn "No se pudo copiar la pantalla del diario al Option.ini del modo '${mode_option_slot}'."
         fi
 
-        if [[ -n "${proxy_host}" ]]; then
-            local shim_so="${L2_PROJECT_ROOT}/tools/shims/l2_auth_redir.so"
-            local shim_32="${L2_PROJECT_ROOT}/tools/shims/lib/i386-linux-gnu/l2_auth_redir.so"
-            local shim_64="${L2_PROJECT_ROOT}/tools/shims/lib/x86_64-linux-gnu/l2_auth_redir.so"
-            if [[ ! -f "${shim_so}" && ! ( -f "${shim_32}" && -f "${shim_64}" ) ]]; then
-                log_error "Falta shim de red: ${shim_so}"
-                exit 1
-            fi
-            _L2_RELAY_PREFIX="${_prefix_name}"
-            local listen_port
-            if listen_port=$(dualbox_relay_port "${_dualbox_dir}" "${_prefix_name}"); then
-                log_info "Auth relay compartido con la otra instancia del prefijo ${_prefix_name} (puerto ${listen_port})."
-            else
-                # The relay binds its own port (from 21060 on, or exactly L2_AUTH_PROXY_PORT) and reports it once
-                # listening: choosing it here first raced anything taking the port in between.
-                local _port_file="${_dualbox_dir}/relay_${_prefix_name}.$$.port" _port_tries=64 _wrc=0
-                [[ -n "${L2_AUTH_PROXY_PORT:-}" ]] && _port_tries=1
-                rm -f "${_port_file}"
-                # 9>&-: a helper must not inherit launch.lock, or the lock stays taken for as long as it lives
-                # not l2py: `func &` makes $! a subshell that kill would leave the relay orphaned behind
-                env -u LD_PRELOAD python3 "${SCRIPT_DIR}/l2_auth_proxy.py" \
-                    --listen-port "${L2_AUTH_PROXY_PORT:-21060}" \
-                    --port-tries "${_port_tries}" \
-                    --port-file "${_port_file}" \
-                    --target-host "${proxy_host}" \
-                    --target-port "${proxy_port}" 9>&- &
-                _L2_AUTH_PROXY_PID=$!
-                wait_port_file "${_port_file}" "${_L2_AUTH_PROXY_PID}" 10 || _wrc=$?
-                listen_port="${WAIT_PORTS}"
-                if (( _wrc == 1 )); then
-                    log_error "l2_auth_proxy.py terminó sin escuchar (puerto ${L2_AUTH_PROXY_PORT:-21060}+ ocupado o error)."
-                    exit 1
-                elif (( _wrc != 0 )); then
-                    rm -f "${_port_file}"
-                    log_error "l2_auth_proxy.py no escucha tras 10 s; se aborta (el cliente no podría entrar)."
-                    exit 1
-                fi
-                dualbox_relay_claim "${_dualbox_dir}" "${_prefix_name}" "${_L2_AUTH_PROXY_PID}" "${listen_port}"
-            fi
-            export L2_AUTH_PROXY_PORT="${listen_port}"
-            export L2_AUTH_TARGET_PORT="${proxy_port}"
-            if [[ -f "${shim_32}" && -f "${shim_64}" ]]; then
-                export LD_PRELOAD="${L2_PROJECT_ROOT}/tools/shims/\$LIB/l2_auth_redir.so${LD_PRELOAD:+:${LD_PRELOAD}}"
-            else
-                export LD_PRELOAD="${shim_so}${LD_PRELOAD:+:${LD_PRELOAD}}"
-            fi
-            log_info "Auth relay activo en 127.0.0.1:${listen_port} -> ${proxy_host}:${proxy_port}"
-        fi
+        run_start_auth_relay
 
-        local use_msn=0
-        if [[ "${cli_msn}" == "1" || "${L2_MSN_BRIDGE:-0}" == "1" ]]; then
-            use_msn=1
-        fi
-        if [[ "${use_msn}" == "1" && "${has_active_l2}" != "0" ]]; then
-            # Dual-box: Wine 11.22's wineserver performs connect() and keeps the env of
-            # the FIRST instance, so a 2nd bridge/port would never be used and the 1st
-            # instance's cleanup would kill the bridge this client depends on.
-            log_warn "--msn ignorado: ya hay otra instancia L2 activa (wineserver compartido). Lanza --msn solo en la primera instancia."
-            use_msn=0
-            export L2_MSN_BRIDGE=0
-        fi
-        if [[ "${use_msn}" == "1" ]]; then
-            local msn_shim_so="${L2_PROJECT_ROOT}/tools/shims/l2_auth_redir.so"
-            local msn_shim_32="${L2_PROJECT_ROOT}/tools/shims/lib/i386-linux-gnu/l2_auth_redir.so"
-            local msn_shim_64="${L2_PROJECT_ROOT}/tools/shims/lib/x86_64-linux-gnu/l2_auth_redir.so"
-            if [[ ! -f "${msn_shim_so}" && ! ( -f "${msn_shim_32}" && -f "${msn_shim_64}" ) ]]; then
-                log_error "Falta shim de red para --msn: ${msn_shim_so}"
-                exit 1
-            fi
-            # Fail closed on a stale shim (built before the MSN/Passport hooks): it would
-            # let nwindow.dll reach the real messenger/passport hosts.
-            local msn_shim_abi="L2_SHIM_ABI=2"
-            local -a msn_shim_files=("${msn_shim_so}")
-            if [[ -f "${msn_shim_32}" && -f "${msn_shim_64}" ]]; then
-                msn_shim_files=("${msn_shim_32}" "${msn_shim_64}")
-            fi
-            local msn_shim_f
-            for msn_shim_f in "${msn_shim_files[@]}"; do
-                if ! grep -aq "${msn_shim_abi}" "${msn_shim_f}" 2>/dev/null; then
-                    log_error "Shim desactualizado para --msn (falta ${msn_shim_abi}): ${msn_shim_f}"
-                    log_error "Recompila con ./quick_setup.sh --non-interactive. --msn abortado para no exponer Passport/MSN."
-                    exit 1
-                fi
-            done
-            local msn_ca_info msn_ca_cert msn_ca_key msn_ca_reg msn_ca_sha1
-            if ! msn_ca_info=$(l2py "${SCRIPT_DIR}/l2_msn_bridge.py" --prepare-ca-dir "${prefix_path}/l2_msn_ca"); then
-                log_error "No se pudo generar la CA local MSNP8 (¿falta openssl?). --msn abortado."
-                exit 1
-            fi
-            {
-                read -r msn_ca_cert
-                read -r msn_ca_key
-                read -r msn_ca_reg
-                read -r msn_ca_sha1
-            } <<< "${msn_ca_info}"
-            local msn_log="${L2_LOGS_DIR}/msn_bridge_${s_id}.log"
-            # The bridge binds its own ports (from 18630 / 18643 on, or exactly L2_MSN_PORT / L2_MSN_PASSPORT_PORT)
-            # and reports them once listening; they are exported below, before any Wine command.
-            local msn_port_file="${_dualbox_dir}/msn_${s_id}.$$.port" msn_port_tries=64 msn_ports msn_port msn_passport_port _mrc=0
-            [[ -n "${L2_MSN_PORT:-}" || -n "${L2_MSN_PASSPORT_PORT:-}" ]] && msn_port_tries=1
-            rm -f "${msn_port_file}"
-            env -u LD_PRELOAD python3 "${SCRIPT_DIR}/l2_msn_bridge.py" \
-                --listen-host 127.0.0.1 \
-                --listen-port "${L2_MSN_PORT:-18630}" \
-                --passport-port "${L2_MSN_PASSPORT_PORT:-18643}" \
-                --port-tries "${msn_port_tries}" \
-                --port-file "${msn_port_file}" \
-                --tls-cert "${msn_ca_cert}" \
-                --tls-key "${msn_ca_key}" \
-                --project-root "${L2_PROJECT_ROOT}" \
-                --log-file "${msn_log}" 9>&- &
-            _L2_MSN_BRIDGE_PID=$!
-            wait_port_file "${msn_port_file}" "${_L2_MSN_BRIDGE_PID}" 10 || _mrc=$?
-            msn_ports="${WAIT_PORTS}"
-            if (( _mrc != 0 )); then
-                rm -f "${msn_port_file}"
-                log_error "l2_msn_bridge.py no escucha (puertos ${L2_MSN_PORT:-18630}/${L2_MSN_PASSPORT_PORT:-18643}+ ocupados o error). --msn abortado."
-                exit 1
-            fi
-            read -r msn_port msn_passport_port <<< "${msn_ports}"
-            # Export MSN env + LD_PRELOAD BEFORE any Wine command (including `reg import`),
-            # because Wine 11.22's wineserver itself executes connect() for async Winsock sockets.
-            export L2_MSN_BRIDGE=1
-            export L2_MSN_PORT="${msn_port}"
-            export L2_MSN_TARGET_PORT=1863
-            export L2_MSN_PASSPORT_PORT="${msn_passport_port}"
-            if [[ "${LD_PRELOAD:-}" != *"l2_auth_redir.so"* ]]; then
-                if [[ -f "${msn_shim_32}" && -f "${msn_shim_64}" ]]; then
-                    export LD_PRELOAD="${L2_PROJECT_ROOT}/tools/shims/\$LIB/l2_auth_redir.so${LD_PRELOAD:+:${LD_PRELOAD}}"
-                else
-                    export LD_PRELOAD="${msn_shim_so}${LD_PRELOAD:+:${LD_PRELOAD}}"
-                fi
-            fi
-            local msn_ws="${runner_bin%/*}/wineserver"
-            if [[ "${has_active_l2}" == "0" && -x "${msn_ws}" && -f "${prefix_path}/system.reg" ]]; then
-                WINEPREFIX="${prefix_path}" "${msn_ws}" -k >/dev/null 2>&1 || true
-                # Wait for the old wineserver to exit: a `reg import` racing a dying
-                # server is silently lost (MSN then hangs on "Signing in...").
-                WINEPREFIX="${prefix_path}" "${msn_ws}" -w >/dev/null 2>&1 || true
-            fi
-            if ! grep -qi "${msn_ca_sha1}" "${prefix_path}/system.reg" 2>/dev/null; then
-                log_info "Registrando CA local MSNP8 Passport solo en prefijo aislado (${prefix_path})..."
-                WINEPREFIX="${prefix_path}" WINEDEBUG=-all "${runner_bin}" reg import "${msn_ca_reg}" >/dev/null 2>&1 || true
-                local msn_ca_key_path="HKLM\\Software\\Microsoft\\SystemCertificates\\Root\\Certificates\\${msn_ca_sha1}"
-                if ! WINEPREFIX="${prefix_path}" WINEDEBUG=-all "${runner_bin}" reg query "${msn_ca_key_path}" >/dev/null 2>&1; then
-                    log_warn "La CA MSNP8 no quedo registrada; reintentando reg import..."
-                    WINEPREFIX="${prefix_path}" WINEDEBUG=-all "${runner_bin}" reg import "${msn_ca_reg}" >/dev/null 2>&1 || true
-                    if ! WINEPREFIX="${prefix_path}" WINEDEBUG=-all "${runner_bin}" reg query "${msn_ca_key_path}" >/dev/null 2>&1; then
-                        log_error "CA MSNP8 ausente en ${prefix_path}: MSN se quedara en 'Signing in'. Importa a mano: WINEPREFIX=${prefix_path} wine reg import ${msn_ca_reg}"
-                    fi
-                fi
-            fi
-            log_info "MSNP8 Bridge activo en 127.0.0.1:${msn_port} + Passport TLS 127.0.0.1:${msn_passport_port} (opt-in --msn, log: logs/msn_bridge_${s_id}.log)"
-        else
-            unset L2_MSN_BRIDGE L2_MSN_PORT L2_MSN_TARGET_PORT L2_MSN_PASSPORT_PORT
-        fi
+        run_start_msn_bridge
         _L2_IN_LAUNCH_LOCK=0
     } 9>"${_dualbox_dir}/launch.lock"
 
-    if command -v ss >/dev/null 2>&1; then
-        (
-            _sleep_pid=""
-            trap '[[ -n "${_sleep_pid}" ]] && kill "${_sleep_pid}" 2>/dev/null || true; exit 0' TERM INT
-            while true; do
-                sleep 30 &
-                _sleep_pid=$!
-                wait "${_sleep_pid}" 2>/dev/null || exit 0
-                _sleep_pid=""
-                snap=$(ss -tin state established '( dport = :7777 )' 2>/dev/null | grep -Ev '^(State|Recv-Q)' || true)
-                if [[ -n "${snap}" ]]; then
-                    (
-                        if command -v flock >/dev/null 2>&1; then
-                            flock -w 2 9 || exit 0
-                        fi
-                        {
-                            printf '[%s] [%s]\n' "$(date '+%Y-%m-%d %H:%M:%S')" "${_L2_RUN_SERVER_ID}"
-                            printf '%s\n' "${snap}"
-                        } >> "${_L2_NETLOG_FILE}"
-                    ) 9>"${_L2_NETLOG_FILE}.lock"
-                fi
-            done
-        ) &
-        _L2_NETLOG_PID=$!
-    fi
+    run_start_net_sampler
 
     if [[ "${opt_ram_prewarm}" == "1" ]]; then
         if [[ "${has_active_l2}" == "1" ]]; then
@@ -1019,208 +719,7 @@ cmd_run() {
         log_info "GameMode activo (CPU performance + GPU high-perf)."
     fi
 
-    # Mandatory 3-layer implicit Vulkan chain via XDG_DATA_DIRS (prepend bottom-to-top):
-    #   1. mangohud/xdg  -> prepended first (outermost, closest to ICD)
-    #   2. lsfg_vk/xdg   -> prepended second (middle)
-    #   3. vkbasalt/xdg* -> prepended last (innermost, closest to DXVK)
-    # Final XDG_DATA_DIRS: vkbasalt/xdg64:lsfg_vk/xdg:mangohud/xdg:...
-    # Runtime chain: DXVK -> vkBasalt 64-bit -> lsfg-vk -> MangoHud v0.8.4 -> ICD
-    # MangoHud is opt-in (--mangohud / L2_MANGOHUD=1) on top of the profile's "mangohud" flag: loaded, 4 of 6 exits
-    # ended in SIGKILL (rc=137, wineserver killing a process slow to exit) and none without it (2026-12-24), and
-    # its NVML thread burns ~20-25 % of a core without reading this hybrid laptop's GPU. Turn it on to measure.
-    if [[ "${opt_mangohud}" == "1" && "${cli_mangohud}" != "1" && "${L2_MANGOHUD:-0}" != "1" ]]; then
-        log_info "MangoHud desactivado (para medir FPS: --mangohud o L2_MANGOHUD=1)."
-    elif [[ "${opt_mangohud}" == "1" ]]; then
-        local default_mh_cfg="position=top-right,fps,fps_metrics=0.01,frametime,frame_timing=1,cpu_stats,gpu_stats,font_size=18,background_alpha=0.45,toggle_hud=Shift_R+F12,output_folder=${L2_LOGS_DIR},toggle_logging=Shift_L+F2,log_interval=0"
-        if [[ "${opt_dxvk}" == "1" && -d "${L2_TOOLS_DIR}/mangohud/xdg/vulkan/implicit_layer.d" ]]; then
-            export XDG_DATA_DIRS="${L2_TOOLS_DIR}/mangohud/xdg:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
-            export MANGOHUD=1
-            export MANGOHUD_CONFIG="${MANGOHUD_CONFIG:-${default_mh_cfg}}"
-            if [[ "${use_lsfg}" == "1" ]]; then
-                log_info "Telemetría MangoHud v0.8.4 64-bit activa (WoW64, HUD: Shift_R+F12, CSV: Shift_L+F2 -> logs/)."
-            else
-                log_info "Telemetría MangoHud v0.8.4 32-bit activa (HUD: Shift_R+F12, CSV: Shift_L+F2 -> logs/)."
-            fi
-        elif [[ "${opt_dxvk}" == "1" && -d "${L2_TOOLS_DIR}/mangohud/layer.d" ]]; then
-            export VK_ADD_LAYER_PATH="${L2_TOOLS_DIR}/mangohud/layer.d${VK_ADD_LAYER_PATH:+:${VK_ADD_LAYER_PATH}}"
-            export MANGOHUD=1
-            export MANGOHUD_CONFIG="${MANGOHUD_CONFIG:-${default_mh_cfg}}"
-            log_info "Telemetría MangoHud activa (HUD: Shift_R+F12, CSV: Shift_L+F2 -> logs/)."
-        elif [[ "${opt_dxvk}" == "1" ]]; then
-            export DXVK_HUD="${DXVK_HUD:-fps,frametimes,gpuload,scale=0.85,opacity=0.8}"
-            log_info "Telemetría DXVK HUD activa (fps, frametimes, gpuload)."
-        elif command -v mangohud >/dev/null 2>&1; then
-            export MANGOHUD_CONFIG="${MANGOHUD_CONFIG:-${default_mh_cfg}}"
-            launch_prefix+=(mangohud --dlsym)
-            log_info "Telemetría MangoHud activa (HUD: Shift_R+F12, CSV: Shift_L+F2 -> logs/)."
-        fi
-    fi
-
-    if [[ "${use_lsfg}" == "1" ]]; then
-        export XDG_DATA_DIRS="${L2_TOOLS_DIR}/lsfg_vk/xdg:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
-        local lsfg_mult="${cli_lsfg_mult:-${LSFG_MULTIPLIER:-2}}"
-        local lsfg_flow="${LSFG_FLOW_SCALE:-0.85}"
-        local lsfg_perf="${LSFG_PERFORMANCE_MODE:-1}"
-        local lsfg_proc="${LSFG_PROCESS:-L2.exe}"
-        local lsfg_present="${cli_lsfg_present:-${LSFG_EXPERIMENTAL_PRESENT_MODE:-fifo}}"
-        if [[ "${lsfg_ver}" == 2.* ]]; then
-            local lsfg_fp16="${L2_LSFG_FP16:-1}"
-            local lsfg_conf="${L2_TOOLS_DIR}/lsfg_vk/conf.toml"
-            local lsfg_pacing="vsync"
-            [[ "${lsfg_present}" == "immediate" || "${lsfg_present}" == "mailbox" ]] && lsfg_pacing="none"
-            python3 -c '
-import json, os, sys
-out, proc, mult, flow, perf, fp16, pacing = sys.argv[1:8]
-tmp = f"{out}.tmp.{os.getpid()}"
-perf_b = "true" if perf in ("1", "true", "True") else "false"
-fp16_b = "true" if fp16 in ("1", "true", "True") else "false"
-with open(tmp, "w", encoding="utf-8") as f:
-    f.write("version = 2\n\n")
-    f.write("[global]\n")
-    f.write(f"allow_fp16 = {fp16_b}\n\n")
-    f.write("[[profile]]\n")
-    f.write("name = \"L2\"\n")
-    f.write(f"active_in = [{json.dumps(proc)}]\n")
-    f.write(f"multiplier = {int(mult)}\n")
-    f.write(f"flow_scale = {float(flow):.2f}\n")
-    f.write(f"performance_mode = {perf_b}\n")
-    f.write(f"pacing_mode = {json.dumps(pacing)}\n")
-os.replace(tmp, out)
-' "${lsfg_conf}" "${lsfg_proc}" "${lsfg_mult}" "${lsfg_flow}" "${lsfg_perf}" "${lsfg_fp16}" "${lsfg_pacing}"
-            export LSFGVK_CONFIG="${lsfg_conf}"
-            export LSFGVK_PROFILE="L2"
-            export LSFGVK_DLL_PATH="${lsfg_lossless_dll}"
-            log_info "Frame Generation (lsfg-vk v${lsfg_ver} x${lsfg_mult} bindless WoW64, proc=${lsfg_proc}, flow=${lsfg_flow}, perf=${lsfg_perf}, fp16=${lsfg_fp16}, pacing=${lsfg_pacing}) activo."
-        else
-            export LSFG_LEGACY=1
-            export LSFG_PROCESS="${lsfg_proc}"
-            export LSFG_DLL_PATH="${lsfg_lossless_dll}"
-            export LSFG_MULTIPLIER="${lsfg_mult}"
-            export LSFG_FLOW_SCALE="${lsfg_flow}"
-            export LSFG_PERFORMANCE_MODE="${lsfg_perf}"
-            export LSFG_EXPERIMENTAL_PRESENT_MODE="${lsfg_present}"
-            log_info "Frame Generation (lsfg-vk x${LSFG_MULTIPLIER} vía capa implícita WoW64 64-bit, proc=${LSFG_PROCESS}, flow=${LSFG_FLOW_SCALE}, perf=${LSFG_PERFORMANCE_MODE}, present=${LSFG_EXPERIMENTAL_PRESENT_MODE}) activo."
-        fi
-    fi
-
-    local effective_vkbasalt="${opt_vkbasalt}"
-    if [[ "${cli_no_vkbasalt}" == "1" || "${L2_VKBASALT:-1}" == "0" ]]; then
-        effective_vkbasalt=0
-    fi
-    # A/B: L2_VKBASALT_CONF=<ruta> usa otra configuración vkBasalt solo para esta sesión
-    local vkb_conf="${L2_VKBASALT_CONF:-${L2_TOOLS_DIR}/vkbasalt/vkBasalt.conf}"
-    # --ab: variantes en caliente con flechas (Up=producción, Down=producción con MXAO de 24 muestras, Left=sonda de profundidad l2dp, Right=off)
-    if [[ "${cli_ab}" == "1" ]]; then
-        vkb_conf="${L2_TOOLS_DIR}/vkbasalt/vkBasalt.ab.conf"
-        # Las LUT candidatas se leen de PNG (config/l2fx/l2_lut.fxh): vkBasalt revienta si falta la textura,
-        # así que se generan antes; si alguna falla, la sesión arranca con la config de producción.
-        # Solo las l2lut_<nombre> que alguna cadena usa (effects, effects2...).
-        local ab_status
-        if ab_status=$(l2py "${SCRIPT_DIR}/gen_color_lut.py" ab-pngs --vkbasalt-conf "${vkb_conf}" \
-                --grades-dir "${L2_CONFIG_DIR}" --out-dir "${L2_TOOLS_DIR}/vkbasalt/reshade-shaders/Textures" 2>&1); then
-            log_info "LUT A/B: ${ab_status}"
-        else
-            log_warn "LUT A/B no disponible (${ab_status}); arrancando sin --ab."
-            vkb_conf="${L2_TOOLS_DIR}/vkbasalt/vkBasalt.conf"
-        fi
-        log_info "Modo A/B: ${vkb_conf}"
-    fi
-    # Ruta absoluta: la capa lee VKBASALT_CONFIG_FILE desde el cwd de Wine, no desde el del lanzador
-    vkb_conf="$(realpath -m -- "${vkb_conf}")"
-    local vkb_chain=""
-    local vkb_toggle="Home"
-    if [[ "${effective_vkbasalt}" == "1" ]]; then
-        if [[ ! -f "${vkb_conf}" ]]; then
-            log_warn "vkBasalt.conf no encontrado (${vkb_conf}); continuando sin vkBasalt (./scripts/apply_tuning.sh <id>)."
-            effective_vkbasalt=0
-        else
-            # La LUT de color debe existir y coincidir con el grade: un .cube ausente = pantalla blanca.
-            # A/B: L2_COLOR_GRADE=<json> usa otro grade solo en esta sesión; nunca puede reescribir la LUT
-            # compartida por defecto (requiere un L2_VKBASALT_CONF con su propio lutFile).
-            local lut_status
-            local grade_json="${L2_COLOR_GRADE:-${L2_CONFIG_DIR}/color_grade.json}"
-            local -a lut_guard=()
-            if [[ -n "${L2_COLOR_GRADE:-}" ]]; then
-                lut_guard=(--forbid-lut "${L2_TOOLS_DIR}/vkbasalt/luts/l2_remaster.cube")
-                log_info "Grade de color alternativo para esta sesión: ${grade_json}"
-            fi
-            if lut_status=$(l2py "${SCRIPT_DIR}/gen_color_lut.py" ensure --vkbasalt-conf "${vkb_conf}" \
-                    --grade "${grade_json}" "${lut_guard[@]}" 2>&1); then
-                log_info "LUT de color vkBasalt: ${lut_status}"
-            else
-                log_error "LUT de color vkBasalt inválida (${lut_status}); continuando sin vkBasalt para evitar pantalla blanca."
-                effective_vkbasalt=0
-            fi
-            # Efectos con profundidad (MXAO): qUINT se descarga en setup_vkbasalt.sh (licencia "All rights
-            # reserved", nunca en el repo) y build_l2fx.py genera tools/vkbasalt/l2fx con la máscara de HUD.
-            # vkBasalt aborta con un .fx ausente: sanitize quita esos efectos en una config de sesión.
-            local l2fx_status vkb_session_conf
-            if l2fx_status=$(l2py "${SCRIPT_DIR}/build_l2fx.py" ensure --quint-dir "${L2_TOOLS_DIR}/vkbasalt/qUINT" \
-                    --out "${L2_TOOLS_DIR}/vkbasalt/l2fx" 2>&1); then
-                log_info "Efectos de profundidad L2: ${l2fx_status}"
-            else
-                log_warn "Efectos de profundidad L2 no disponibles (${l2fx_status}); ejecuta ./scripts/setup_vkbasalt.sh."
-            fi
-            # stdout only: it is a path (errors go to the log as they are)
-            if vkb_session_conf=$(l2py "${SCRIPT_DIR}/build_l2fx.py" sanitize --vkbasalt-conf "${vkb_conf}" \
-                    --out "${L2_TOOLS_DIR}/vkbasalt/session-${s_id}.conf"); then
-                if [[ "${vkb_session_conf}" != "${vkb_conf}" ]]; then
-                    log_warn "vkBasalt: efectos con .fx ausente omitidos en esta sesión (${vkb_session_conf})."
-                    vkb_conf="${vkb_session_conf}"
-                fi
-            else
-                log_error "Config vkBasalt ilegible (${vkb_conf}); continuando sin vkBasalt."
-                effective_vkbasalt=0
-            fi
-            # DXVK 3.2.1 deja el depth en VK_IMAGE_LAYOUT_GENERAL (unified layouts) y vkBasalt asume
-            # DEPTH_STENCIL_ATTACHMENT_OPTIMAL; el defrag podría reubicar la imagen de depth bajo vkBasalt.
-            if [[ "${effective_vkbasalt}" == "1" ]] && l2py "${SCRIPT_DIR}/build_l2fx.py" uses-depth --vkbasalt-conf "${vkb_conf}"; then
-                export DXVK_CONFIG="${DXVK_CONFIG:+${DXVK_CONFIG};}dxvk.enableUnifiedImageLayouts=False;dxvk.enableMemoryDefrag=False"
-                log_info "Captura de profundidad vkBasalt activa (DXVK sin unified image layouts ni defrag)."
-            fi
-            vkb_chain=$(sed -n 's/^[[:space:]]*effects[[:space:]]*=[[:space:]]*//p' "${vkb_conf}" | head -n1)
-            vkb_toggle=$(sed -n 's/^[[:space:]]*toggleKey[[:space:]]*=[[:space:]]*//p' "${vkb_conf}" | head -n1)
-            vkb_toggle="${vkb_toggle:-Home}"  # default de vkBasalt si la config no lo declara
-            # A/B en caliente (vkbasalt-ab-variants.patch): effectsN se elige con variantKeyN (Up/Down/Left por defecto)
-            local vkb_n vkb_key vkb_defaults=(Up Down Left)
-            for vkb_n in 2 3 4 5 6 7 8 9; do
-                grep -qE "^[[:space:]]*effects${vkb_n}[[:space:]]*=" "${vkb_conf}" || break
-                if [[ "${vkb_n}" == "2" ]]; then
-                    vkb_key=$(sed -n 's/^[[:space:]]*variantKey1[[:space:]]*=[[:space:]]*//p' "${vkb_conf}" | head -n1)
-                    vkb_toggle="${vkb_toggle}; A/B 1=${vkb_key:-Up}"
-                fi
-                vkb_key=$(sed -n "s/^[[:space:]]*variantKey${vkb_n}[[:space:]]*=[[:space:]]*//p" "${vkb_conf}" | head -n1)
-                vkb_toggle="${vkb_toggle} ${vkb_n}=${vkb_key:-${vkb_defaults[vkb_n-1]:-?}}"
-            done
-        fi
-    fi
-    if [[ "${effective_vkbasalt}" == "1" ]]; then
-        if [[ "${use_lsfg}" == "1" ]]; then
-            local vb64_so="${L2_TOOLS_DIR}/vkbasalt/install/lib64/libvkbasalt.so"
-            local vb64_json="${L2_TOOLS_DIR}/vkbasalt/xdg64/vulkan/implicit_layer.d/vkBasalt.x86_64.json"
-            if [[ -f "${vb64_so}" && -f "${vb64_json}" ]]; then
-                export ENABLE_VKBASALT=1
-                export VKBASALT_CONFIG_FILE="${vkb_conf}"
-                export XDG_DATA_DIRS="${L2_TOOLS_DIR}/vkbasalt/xdg64:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
-                log_info "vkBasalt 64-bit activo (WoW64, pre-LSFG: ${vkb_chain}, toggle: ${vkb_toggle})."
-            else
-                log_warn "vkBasalt 64-bit no encontrado (ejecuta ./scripts/setup_vkbasalt.sh); continuando sin vkBasalt."
-            fi
-        elif [[ -f "${L2_TOOLS_DIR}/vkbasalt/xdg32/vulkan/implicit_layer.d/vkBasalt.x86.json" && -f "${L2_TOOLS_DIR}/vkbasalt/install/lib32/libvkbasalt.so" ]]; then
-            export ENABLE_VKBASALT=1
-            export VKBASALT_CONFIG_FILE="${vkb_conf}"
-            export XDG_DATA_DIRS="${L2_TOOLS_DIR}/vkbasalt/xdg32:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
-            log_info "vkBasalt 32-bit activo (capa implícita: ${vkb_chain}, toggle: ${vkb_toggle})."
-        elif [[ -f "${L2_TOOLS_DIR}/vkbasalt/install/lib32/libvkbasalt.so" ]]; then
-            export ENABLE_VKBASALT=1
-            export VKBASALT_CONFIG_FILE="${vkb_conf}"
-            export VK_ADD_LAYER_PATH="${L2_TOOLS_DIR}/vkbasalt/layer.d${VK_ADD_LAYER_PATH:+:${VK_ADD_LAYER_PATH}}"
-            export VK_INSTANCE_LAYERS="VK_LAYER_VKBASALT_post_processing${VK_INSTANCE_LAYERS:+:${VK_INSTANCE_LAYERS}}"
-            log_info "vkBasalt 32-bit activo (${vkb_chain}, toggle: ${vkb_toggle})."
-        fi
-    elif [[ "${opt_vkbasalt}" == "1" ]]; then
-        log_info "vkBasalt desactivado por usuario (--no-vkbasalt / L2_VKBASALT=0)."
-    fi
+    run_setup_vulkan_layers
 
     local run_log="${L2_LOGS_DIR}/last_run_${s_id}.log"
     local prev_log="${L2_LOGS_DIR}/prev_run_${s_id}.log"

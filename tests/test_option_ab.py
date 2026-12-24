@@ -25,6 +25,9 @@ BASE = {"Video": {"RenderActorLimited": "6", "IsKeepMinFrameRate": "False"},
         "ClippingRange": {"Terrain": "8.000000", "Actor": "8.000000"}}
 
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from launcher_source import launcher_source, open_launcher  # noqa: E402,F401
+
 class TestAdjust(unittest.TestCase):
     def test_skip_section_case_insensitive(self):
         out = m.adjust_overrides(BASE, skip_sections=["clippingrange"])
@@ -102,7 +105,7 @@ class TestLauncherWiring(unittest.TestCase):
     """l2_ctl.sh run forwards L2_OPTION_SKIP / L2_OPTION_SET (whitespace-separated) to the patcher."""
 
     def test_env_vars_forwarded(self):
-        with open(os.path.join(PROJECT_ROOT, "scripts", "l2_ctl.sh")) as f:
+        with open_launcher() as f:
             text = f.read()
         self.assertIn('for _sec in ${L2_OPTION_SKIP:-}; do _opt_ab+=(--skip-section "${_sec}"); done', text)
         self.assertIn('for _kv in ${L2_OPTION_SET:-}; do _opt_ab+=(--set "${_kv}"); done', text)

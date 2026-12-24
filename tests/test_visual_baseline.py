@@ -87,6 +87,9 @@ def _read(path: str) -> str:
         return f.read()
 
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from launcher_source import launcher_source, open_launcher  # noqa: E402,F401
+
 class TestOptionOverridesPatcher(unittest.TestCase):
     def setUp(self):
         import patch_option_ini  # noqa: E402
@@ -333,7 +336,7 @@ class TestDeclaredVisualBaseline(unittest.TestCase):
         self.assertEqual(active.get("toggleKey"), "Right")
 
     def test_launcher_reports_configured_toggle_key(self):
-        ctl = _read(os.path.join(SCRIPTS_DIR, "l2_ctl.sh"))
+        ctl = launcher_source()
         self.assertNotIn("toggle: Home", ctl, "toggle key must be read from the active vkBasalt config")
         self.assertIn("toggle: ${vkb_toggle}", ctl)
 
@@ -349,7 +352,7 @@ class TestDeclaredVisualBaseline(unittest.TestCase):
         self.assertEqual(int(active["MXAO_GLOBAL_SAMPLE_QUALITY_PRESET"]), 1)  # 8 samples: 24 measured <1 % less grain (2026-12-23)
 
     def test_launcher_builds_and_sanitizes_depth_effects(self):
-        ctl = _read(os.path.join(SCRIPTS_DIR, "l2_ctl.sh"))
+        ctl = launcher_source()
         self.assertIn('build_l2fx.py" ensure', ctl)
         self.assertIn('build_l2fx.py" sanitize --vkbasalt-conf', ctl)
         i_sanitize = ctl.index('build_l2fx.py" sanitize')
@@ -364,14 +367,14 @@ class TestDeclaredVisualBaseline(unittest.TestCase):
     def test_launcher_color_grade_override_cannot_clobber_default_lut(self):
         # L2_COLOR_GRADE=<json> selects another grade for an A/B session; it must never rewrite the
         # shared default LUT (dual-box sessions and the default chain would silently change colour).
-        ctl = _read(os.path.join(SCRIPTS_DIR, "l2_ctl.sh"))
+        ctl = launcher_source()
         self.assertIn('${L2_COLOR_GRADE:-${L2_CONFIG_DIR}/color_grade.json}', ctl)
         self.assertIn('--forbid-lut "${L2_TOOLS_DIR}/vkbasalt/luts/l2_remaster.cube"', ctl)
 
     def test_launcher_ensures_lut_before_enabling_vkbasalt(self):
         # A missing .cube leaves vkBasalt's cube at 255 -> white screen. The launcher must generate or
         # verify the LUT and fall back to no vkBasalt if that fails.
-        ctl = _read(os.path.join(SCRIPTS_DIR, "l2_ctl.sh"))
+        ctl = launcher_source()
         self.assertIn('gen_color_lut.py" ensure --vkbasalt-conf "${vkb_conf}"', ctl)
         self.assertIn('--grade "${grade_json}"', ctl)
         self.assertIn("L2_VKBASALT_CONF", ctl, "A/B override for the vkBasalt config")
@@ -393,7 +396,7 @@ class TestDeclaredVisualBaseline(unittest.TestCase):
 
 class TestEnforcementWiring(unittest.TestCase):
     def test_launch_enforces_overrides_with_opt_out(self):
-        ctl = _read(os.path.join(SCRIPTS_DIR, "l2_ctl.sh"))
+        ctl = launcher_source()
         self.assertIn('--servers-json "${L2_CONFIG_DIR}/servers.json" --server "${s_id}"', ctl)
         self.assertIn("L2_OPTION_OVERRIDES", ctl)
 
@@ -418,7 +421,7 @@ class TestEnforcementWiring(unittest.TestCase):
 
     def test_mangohud_csv_logs_every_frame(self):
         # log_interval=100 sampled ~1 of 6 frames at 60 FPS and hid stutter spikes from A/B measurements
-        ctl = _read(os.path.join(SCRIPTS_DIR, "l2_ctl.sh"))
+        ctl = launcher_source()
         self.assertIn("toggle_logging=Shift_L+F2,log_interval=0", ctl)
         self.assertNotIn("log_interval=100", ctl)
 
@@ -426,13 +429,13 @@ class TestEnforcementWiring(unittest.TestCase):
         # Regression 2026-12-21: cleanup_run runs from the EXIT trap after run_server returned, so the
         # function-local _dualbox_dir was gone and `set -u` aborted with "variable sin asignar" (exit 1),
         # skipping the rest of the cleanup.
-        ctl = _read(os.path.join(SCRIPTS_DIR, "l2_ctl.sh"))
-        body = ctl.split("    cleanup_run() {", 1)[1].split("\n    }\n", 1)[0]
+        ctl = launcher_source()
+        body = ctl.split("\ncleanup_run() {", 1)[1].split("\n}\n", 1)[0]  # scripts/lib/run_cleanup.sh
         for local in ("${_dualbox_dir}", "${client_dir}", "${client_system_dir}", "${s_id}"):
             self.assertNotIn(local, body)
 
     def test_doctor_runs_visual_guard(self):
-        ctl = _read(os.path.join(SCRIPTS_DIR, "l2_ctl.sh"))
+        ctl = launcher_source()
         self.assertIn("visual_guard.py", ctl)
 
 
@@ -575,7 +578,7 @@ class TestRepoServersDeclareSiegeTemplate(unittest.TestCase):
         self.assertEqual(data["modes"]["asedio"].get("dxvk_template"), "dxvk.siege.conf.template")
         apply = _read(os.path.join(SCRIPTS_DIR, "apply_tuning.sh"))
         self.assertIn("dxvk_template", apply, "apply_tuning must read the declarative template")
-        ctl = _read(os.path.join(SCRIPTS_DIR, "l2_ctl.sh"))
+        ctl = launcher_source()
         self.assertIn('export DXVK_CONFIG_FILE="${_mode_dxvk}"', ctl, "run must use the mode's dxvk.conf")
 
 

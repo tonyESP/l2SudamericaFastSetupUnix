@@ -6,6 +6,7 @@ and the 3-layer implicit Vulkan chain (vkBasalt -> lsfg-vk -> MangoHud v0.8.4).
 
 import json
 import os
+import sys
 import subprocess
 import unittest
 
@@ -24,6 +25,9 @@ VKBASALT_XDG64_JSON = os.path.join(
     "vkBasalt.x86_64.json",
 )
 
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from launcher_source import launcher_source, open_launcher  # noqa: E402,F401
 
 class TestVkBasalt64AndLayerChain(unittest.TestCase):
     def test_setup_vkbasalt_script_exists_and_valid(self):
@@ -53,7 +57,7 @@ class TestVkBasalt64AndLayerChain(unittest.TestCase):
         self.assertIn("*new std::recursive_mutex()", patch_txt)
 
     def test_l2_ctl_supports_no_vkbasalt(self):
-        with open(L2_CTL, "r", encoding="utf-8") as f:
+        with open_launcher() as f:
             content = f.read()
 
         for token in ("--no-vkbasalt", "L2_VKBASALT", "vkbasalt/xdg64", "vkbasalt/xdg32"):

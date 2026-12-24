@@ -97,6 +97,9 @@ def _shader_sample(img, n, c):
     return [a[i] + (b[i] - a[i]) * fb for i in range(3)]
 
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from launcher_source import launcher_source  # noqa: E402
+
 class TestPngStrip(unittest.TestCase):
     def test_layout_matches_cube_lookup(self):
         p = copy.deepcopy(_load(GRADE))
@@ -185,8 +188,7 @@ class TestAbWiring(unittest.TestCase):
 
     def test_launcher_ensures_pngs_before_ab(self):
         # which PNGs get built is tested on behaviour (test_color_lut.TestAbPngs); here only that --ab asks for them
-        with open(L2CTL, encoding="utf-8") as f:
-            src = f.read()
+        src = launcher_source()
         self.assertIn('gen_color_lut.py" ab-pngs --vkbasalt-conf "${vkb_conf}"', src)
 
 

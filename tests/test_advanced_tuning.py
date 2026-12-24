@@ -4,6 +4,7 @@ Unit tests for advanced host tuning helpers (sched_ext, sysctl) and opt-in --ref
 """
 
 import os
+import sys
 import subprocess
 import unittest
 
@@ -12,6 +13,9 @@ SETUP_SCX = os.path.join(PROJECT_ROOT, "scripts", "setup_scx.sh")
 SETUP_SYS = os.path.join(PROJECT_ROOT, "scripts", "setup_sys_tuning.sh")
 L2_CTL = os.path.join(PROJECT_ROOT, "scripts", "l2_ctl.sh")
 
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from launcher_source import launcher_source, open_launcher  # noqa: E402,F401
 
 class TestAdvancedTuning(unittest.TestCase):
     def test_setup_scx_script_exists_and_dry_run_works(self):
@@ -79,7 +83,7 @@ class TestAdvancedTuning(unittest.TestCase):
             self.assertIn("kernel.split_lock_mitigate = 0", dry.stdout)
 
     def test_l2_ctl_reports_scx_sysctl_and_supports_opt_in_reflex(self):
-        with open(L2_CTL, "r", encoding="utf-8") as f:
+        with open_launcher() as f:
             content = f.read()
 
         for token in (

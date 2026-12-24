@@ -5,6 +5,7 @@ Unit and integration tests for opt-in lsfg-vk Frame Generation support.
 
 import json
 import os
+import sys
 import subprocess
 import tempfile
 import unittest
@@ -23,6 +24,9 @@ LSFG_LAYER_JSON = os.path.join(
 )
 
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from launcher_source import launcher_source, open_launcher  # noqa: E402,F401
+
 class TestLsfgVkSupport(unittest.TestCase):
     def test_setup_lsfg_script_exists_and_syntax_valid(self):
         self.assertTrue(os.path.isfile(SETUP_LSFG_SH), "scripts/setup_lsfg.sh missing")
@@ -37,7 +41,7 @@ class TestLsfgVkSupport(unittest.TestCase):
         self.assertIn("Lossless.dll", res.stdout)
 
     def test_l2_ctl_supports_lsfg_cli_and_env_directives(self):
-        with open(L2_CTL, "r", encoding="utf-8") as f:
+        with open_launcher() as f:
             content = f.read()
 
         for token in (
@@ -190,7 +194,7 @@ class TestLsfgVkSupport(unittest.TestCase):
         self.assertIn("--v1", help_res.stdout)
 
     def test_l2_ctl_supports_lsfg_v2_conf_toml_and_preserves_v1(self):
-        with open(L2_CTL, "r", encoding="utf-8") as f:
+        with open_launcher() as f:
             content = f.read()
 
         for token in (

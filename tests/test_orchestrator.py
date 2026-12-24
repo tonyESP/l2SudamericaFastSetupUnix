@@ -4,6 +4,7 @@ Integration and CLI behavior tests for l2_ctl orchestrator.
 """
 
 import os
+import sys
 import shutil
 import subprocess
 import unittest
@@ -11,6 +12,9 @@ import unittest
 PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 L2_CTL = os.path.join(PROJECT_ROOT, "scripts", "l2_ctl.sh")
 
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from launcher_source import launcher_source, open_launcher  # noqa: E402,F401
 
 class TestL2CtlOrchestrator(unittest.TestCase):
     def test_l2_ctl_executable(self):
@@ -52,7 +56,7 @@ class TestL2CtlOrchestrator(unittest.TestCase):
         self.assertIn("stop [server_id|all]", res.stdout)
 
     def test_l2_ctl_runtime_hardening_and_global_cleanup_state(self):
-        with open(L2_CTL, "r", encoding="utf-8") as f:
+        with open_launcher() as f:
             content = f.read()
 
         # State used by EXIT trap must NOT be local to cmd_run()
@@ -81,7 +85,7 @@ class TestL2CtlOrchestrator(unittest.TestCase):
         self.assertIn("lsfg-vk", res.stdout)
 
     def test_l2_ctl_detects_ntsync_before_legacy_sync(self):
-        with open(L2_CTL, "r", encoding="utf-8") as f:
+        with open_launcher() as f:
             content = f.read()
         self.assertIn("/dev/ntsync", content)
 
@@ -104,7 +108,7 @@ class TestL2CtlOrchestrator(unittest.TestCase):
         self.assertIn("s/^linux-image-(unsigned-)?//", script_content)
 
     def test_cmd_stop_is_prefix_scoped_and_dll_copy_atomic(self):
-        with open(L2_CTL, "r", encoding="utf-8") as f:
+        with open_launcher() as f:
             content = f.read()
         self.assertNotIn('pkill -15 -f "wineserver"', content)
         self.assertNotIn('pgrep -f "${target}"', content)
