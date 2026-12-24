@@ -1,0 +1,111 @@
+# Índice de Arquitectura — L2 Linux Core
+
+Mapa único del repositorio para cargar **solo el contexto necesario** en cada tarea.
+`tests/test_architecture_index.py` verifica que todo script versionado esté listado aquí y que no queden entradas muertas.
+
+## 1. Enrutado rápido por tarea
+
+| Si tu tarea toca... | Lee primero | Tests clave |
+|---|---|---|
+| Perfiles, modos (`--asedio`, `--wined3d`), plantillas o `Option.ini` | [`CONTRACTS.md`](CONTRACTS.md) §1–3, §7 | `test_l2config.py`, `test_run_modes.py`, `test_run_modes_launcher.py`, `test_render_template.py`, `test_option_ab.py` |
+| Lanzador, dual-box, `stop`, señales o sync NT | [`CONTRACTS.md`](CONTRACTS.md) §4, §6 | `test_launcher_lifecycle.py`, `test_launcher_layers.py`, `test_wine_sync.py`, `test_orchestrator.py` |
+| Red, auth relay, shim C o puente MSN | [`CONTRACTS.md`](CONTRACTS.md) §4–5, [`../MSN_BRIDGE_SPEC.md`](../MSN_BRIDGE_SPEC.md) | `test_auth_proxy.py`, `test_listen_port.py`, `test_msn_bridge.py`, `test_leak_probe.py` |
+| Gráficos, shaders, LUT, `vkBasalt` o A/B | [`CONTRACTS.md`](CONTRACTS.md) §6, [`../SHADER_ROADMAP.md`](../SHADER_ROADMAP.md), [`../DECISIONS.md`](../DECISIONS.md) | `test_visual_baseline.py`, `test_l2fx.py`, `test_color_lut.py`, `test_bloom.py`, `test_gi.py`, `test_world_sharpen.py`, `test_vkbasalt_variants.py` |
+| Actualizador oficial, `qol_overlay` o descargas | [`STANDARDS.md`](STANDARDS.md) §4, [`../DECISIONS.md`](../DECISIONS.md) | `test_updater.py`, `test_qol_overlay.py`, `test_downloader.py` |
+| Instalador Windows (`setup_windows.ps1`) | [`CONTRACTS.md`](CONTRACTS.md) §1, §3, [`STANDARDS.md`](STANDARDS.md) §3 | `test_windows_setup.py` |
+| CI, verificación, `mypy` o compilación offline `fxc` | [`STANDARDS.md`](STANDARDS.md) §5, skill `l2-dev-verification` | `test_dependencies.py`, `test_dev_scripts.py`, `test_fxc_support.py` |
+| Nueva feature o refactor no trivial | [`STANDARDS.md`](STANDARDS.md), [`specs/TEMPLATE.md`](specs/TEMPLATE.md) | `test_architecture_index.py` |
+
+## 2. Mapa de subsistemas
+
+### 2.1 Configuración, plantillas y modos
+
+| Archivo | Responsabilidad única |
+|---|---|
+| `config/servers.json` | Fuente declarativa de perfiles, modos, `qol_overlay`, `updater` y `option_overrides`. |
+| `scripts/l2config.py` | Único lector y validador de esquema de `servers.json`; `resolve(data, profile, mode)`. |
+| `scripts/run_modes.py` | Serialización `CLAVE=VALOR` para el lanzador y cambio crash-safe de slots de `Option.ini`. |
+| `scripts/render_template.py` | Renderizado atómico de `@L2_ROOT@` (rechaza marcadores `@L2_*@` desconocidos). |
+| `scripts/patch_option_ini.py` | Crash-guards UE2.5, `option_overrides` del perfil/modo y overrides A/B de una variable. |
+| `scripts/adapt_display.py` | Resolución/Hz y `d3d9.maxFrameRate` (detección `xrandr` y herencia `--like-*`). |
+
+### 2.2 Orquestación, aprovisionamiento y ciclo de vida
+
+| Archivo | Responsabilidad única |
+|---|---|
+| `quick_setup.sh` | Setup inicial interactivo o desatendido (`--non-interactive`, `--deck`, `--client-path`). |
+| `scripts/l2_ctl.sh` | CLI principal (`list`, `doctor`, `prewarm`, `download`, `update`, `setup`, `run`, `stop`). |
+| `scripts/env.sh` | Rutas base del proyecto y variables de offload NVIDIA en hosts híbridos. |
+| `scripts/apply_tuning.sh` | Despliegue atómico de plantillas DXVK/vkBasalt, `Option.ini` diario, LUT y `qol_overlay`. |
+| `scripts/provision_prefix.sh` | Creación de prefijos Wine aislados (base y `--wow64`), winetricks y claves de registro. |
+| `scripts/lib/run_args.sh` | Parseo y validación de flags CLI de `l2_ctl.sh run`. |
+| `scripts/lib/run_cleanup.sh` | Limpieza en traps (`EXIT`/`INT`/`TERM`), archivos `*.port`, slot y ruptura de hardlinks. |
+| `scripts/lib/run_net.sh` | Precarga del shim, arranque del auth relay por prefijo, puente MSN y muestreador `ss`. |
+| `scripts/lib/run_layers.sh` | Capas Vulkan implícitas (`MangoHud` opt-in, `lsfg-vk`, `vkBasalt`), LUT, `l2fx` y depth. |
+| `scripts/lib/dualbox.sh` | Contabilidad de slots (`slot_<N>.pid`), conflicto de modo y relay compartido por prefijo. |
+| `scripts/lib/client.sh` | Consulta `client_in_use` para detectar sesiones `L2.exe` abiertas de un cliente. |
+| `scripts/lib/wine_sync.sh` | Detección real de `ntsync`/`fsync`/`esync` en los binarios del runner Wine. |
+| `scripts/lib/lsfg_common.sh` | Descubrimiento compartido de `Lossless.dll` (Steam o copia local). |
+| `scripts/setup_runner.sh` | Descarga e instalación del runner Kron4ek Wine Staging por defecto. |
+| `scripts/setup_dxvk.sh` | Descarga verificada por SHA-256 e instalación de DXVK `v3.2.1` (32-bit). |
+| `scripts/setup_mangohud.sh` | Instalación local sin root de MangoHud `v0.8.4` y manifiestos XDG. |
+| `scripts/setup_vkbasalt.sh` | Descarga de qUINT fijado, parches y compilación de `vkBasalt` 32/64-bit. |
+| `scripts/setup_lsfg.sh` | Instalación de `lsfg-vk` v1/v2 como capa implícita y runner WoW64 puro. |
+| `scripts/setup_scx.sh` | Instalación/activación opcional de planificadores `sched_ext` (`scx_lavd`/`scx_bpfland`). |
+| `scripts/setup_sys_tuning.sh` | Perfil `sysctl` reversible (BBR/TCP/VM y `split_lock_mitigate`). |
+| `scripts/enable_ntsync_hwe.sh` | Asistente para habilitar `/dev/ntsync` mediante kernel HWE. |
+
+### 2.3 Red, proxy, shim C y puente MSN
+
+| Archivo | Responsabilidad única |
+|---|---|
+| `tools/shims/l2_auth_redir.c` | Shim `LD_PRELOAD` (`TCP_NODELAY`, `QUICKACK`, DSCP EF, redirección auth/MSN, ABI v2). |
+| `scripts/l2_auth_proxy.py` | Relay TCP local (`127.0.0.1`) hacia el AuthServer para evitar bugs de `WSAAsyncSelect`. |
+| `scripts/listen_port.py` | Enlace de puerto libre sin carrera TOCTOU y escritura atómica del fichero `.port`. |
+| `scripts/l2_msn_bridge.py` | Puente MSNP8/Passport local con Switchboard cerrado (privacidad Opcode `0xCE`). |
+| `scripts/l2_leak_probe.py` | Verificador empírico de correlación para auditar fugas del puente MSN. |
+| `scripts/relay_ctl.sh` | Control del relay WireGuard opcional hacia São Paulo. |
+
+### 2.4 Gráficos, shaders, telemetría y A/B
+
+| Archivo | Responsabilidad única |
+|---|---|
+| `config/l2fx/` | Shaders ReShade FX propios (`l2_bloom.fx`, `l2_gi.fx`, `l2_world_sharpen.fx`, `l2_atmos.fx`, `l2_depth_probe.fx`, `l2_lut.fxh`, `l2_lut_prev.fx`). |
+| `scripts/build_l2fx.py` | Wrappers con máscara de HUD para qUINT, `sanitize` de todas las cadenas y detección de depth. |
+| `scripts/build_fxc.sh` | Compila el compilador offline `tools/vkbasalt/fxc/fxc` desde `scripts/fxc/fxc.cpp`. |
+| `scripts/gen_color_lut.py` | Hornea `config/color_grade.json` a LUT `.cube` 64³ y tiras PNG A/B con sello SHA-256. |
+| `scripts/vkbasalt_conf.py` | Lector compartido de `vkBasalt.conf` para todas las cadenas (`effects`, `effects2`...). |
+| `scripts/visual_guard.py` | Auditoría read-only de deriva entre plantillas, LUT, `Option.ini`, `qol_overlay` y despliegue. |
+| `scripts/lsfg_conf.py` | Generación validada y atómica de `conf.toml` para `lsfg-vk` v2. |
+| `scripts/bloom_model.py` | Modelo offline de `l2bloom` (pirámide entera y vistas previas). |
+| `scripts/gi_model.py` | Modelo offline de `l2gi` (gather bilateral por log-profundidad). |
+| `scripts/atmos_model.py` | Modelo offline de `l2atmos` (herramienta de evaluación atmosférica). |
+| `scripts/depth_probe.py` | Análisis de capturas de `l2_depth_probe.fx` para verificar Z y máscaras. |
+| `scripts/ab_capture.py` | Bucle de captura A/B vía `XGetImage` usando solo teclas `XF86Launch5..8`. |
+| `scripts/ab_cost.py` | Medición emparejada de coste GPU (ms/frame) entre variantes `--ab` con `nvidia-smi`. |
+| `scripts/perf_probe.py` | Muestreador externo de `nvidia-smi` y CPU por hilo para clasificar cuellos de FPS. |
+
+### 2.5 Updater, QoL y descarga de clientes
+
+| Archivo | Responsabilidad única |
+|---|---|
+| `scripts/l2_updater.py` | Sincronización MD5 desde `updater.ini`, espejo multi-perfil y parche no-AGP de `D3DDrv.dll`. |
+| `scripts/qol_overlay.py` | Aplicación/verificación por MD5 del mapa de catacumbas (respaldo `.official`). |
+| `scripts/l2paths.py` | Utilidades compartidas: rutas seguras, resolución case-insensitive, MD5 y escritura atómica. |
+| `scripts/download_clients.sh` | Descarga, verificación SHA-256 y staging de clientes desde `config/downloads.json`. |
+
+### 2.6 Windows y verificación / CI
+
+| Archivo | Responsabilidad única |
+|---|---|
+| `setup_windows.ps1` | Instalador y lanzador Windows (DXVK verificado, slots por modo, mutex, `VirtualStore`). |
+| `setup_windows.cmd` | Wrapper CRLF que invoca `setup_windows.ps1` con `-ExecutionPolicy Bypass`. |
+| `scripts/dev/ci_verify.sh` | Job completo de CI Linux (`bash -n`, ShellCheck, shim 64-bit, `mypy`, `fxc`, unittest). |
+| `scripts/dev/ci_replay.sh` | Ejecuta `scripts/dev/ci_verify.sh` en un contenedor `python:3.12` limpio. |
+| `scripts/dev/ci_fxc.sh` | Descarga fuentes fijadas por commit y compila `fxc` para CI. |
+| `scripts/dev/get_pwsh.sh` | Descarga PowerShell 7 fijado por versión y SHA-256 para probar Windows en Linux. |
+
+## 3. Git vs Engram (dónde vive el conocimiento)
+
+- **Git (`docs/architecture/`, `docs/DECISIONS.md`)**: verdad vigente, contratos, estándares, mapa del código y decisiones cerradas con su evidencia. Cambia en el mismo commit que el código.
+- **Engram (MCP)**: memoria episódica entre sesiones (hipótesis abiertas, notas de partidas, preferencias del usuario, resúmenes de sesión). Consultar antes de re-investigar; consolidar aquí lo que se convierta en regla permanente.

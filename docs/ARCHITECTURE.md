@@ -4,53 +4,23 @@ Este documento describe la arquitectura de software, aislamiento y ejecución de
 
 ---
 
-## 1. Diagrama de Aislamiento y Componentes
+## 1. Mapa de Aislamiento y Componentes
 
-Para permitir perfiles gráficos, QoL y pruebas de sandbox sin conflictos de configuración, DLLs o archivos de registro, se aplica un modelo de **prefijos Wine aislados por perfil**:
+El inventario completo y verificado por test (`tests/test_architecture_index.py`) vive en [`docs/architecture/`](architecture/INDEX.md):
+- **Mapa de módulos y enrutado por tarea**: [`architecture/INDEX.md`](architecture/INDEX.md)
+- **Estándares de ingeniería (Python, Bash, PowerShell, seguridad, TDD)**: [`architecture/STANDARDS.md`](architecture/STANDARDS.md)
+- **Contratos entre subsistemas**: [`architecture/CONTRACTS.md`](architecture/CONTRACTS.md)
+- **Registro de decisiones y mediciones**: [`DECISIONS.md`](DECISIONS.md)
+- **Plantilla SDD para cambios futuros**: [`architecture/specs/TEMPLATE.md`](architecture/specs/TEMPLATE.md)
 
 ```text
 <raíz del repo>/
-│
-├── config/
-│   ├── servers.json              <── Perfiles (2 clientes), modos de arranque, qol_overlay y updater
-│   ├── downloads.json            <── Paridad 1:1 con servers.json (orígenes/mirrors)
-│   ├── dxvk*.conf.template       <── Plantillas DXVK v3.2.1 (diario y asedio)
-│   ├── Option*.ini.template      <── Plantillas UE2.5 (diario y asedio)
-│   └── vkBasalt.conf.template    <── Cadena de post-procesado 32-bit y 64-bit WoW64
-│
-├── scripts/
-│   ├── l2_ctl.sh                 <── CLI central (setup, run, stop, update, doctor)
-│   ├── env.sh                    <── Variables de GPU NVIDIA y paths globales
-│   ├── patch_option_ini.py       <── Crash-guard atómico e idempotente de Option.ini
-│   ├── provision_prefix.sh       <── Generador desatendido de Wineprefix (win32 / --wow64)
-│   ├── setup_runner.sh           <── Descarga e instala Kron4ek wine-11.22-staging-amd64
-│   ├── setup_dxvk.sh             <── Descarga y despliega DXVK v3.2.1 32-bit
-│   ├── setup_lsfg.sh             <── Instala lsfg-vk v1.0.0/v2.0.0 implícito + runner WoW64 puro
-│   ├── setup_scx.sh              <── Instala/activa sched_ext (scx_lavd / scx_bpfland, clang-20 + rustup)
-│   ├── setup_sys_tuning.sh       <── Perfil sysctl reversible (BBR/FQ/TCP/VM + split_lock_mitigate=0)
-│   ├── setup_vkbasalt.sh         <── Compila vkBasalt 64-bit parcheado + clona shaders + xdg32/xdg64
-│   ├── setup_mangohud.sh         <── Instala MangoHud v0.8.4 local (sin sudo) + manifiestos xdg
-│   ├── adapt_display.py          <── Ajusta Option.ini/dxvk.conf a resolución/Hz (--borderless en Deck)
-│   ├── enable_ntsync_hwe.sh      <── Helper para kernel HWE >= 6.14 (/dev/ntsync)
-│   ├── l2_updater.py             <── Updater inteligente atómico y multi-perfil
-│   ├── l2_auth_proxy.py          <── Relay TCP (límite 64 conns, sin timeout de inactividad por defecto)
-│   ├── run_modes.py              <── Modos de arranque y slots de Option.ini por modo
-│   ├── qol_overlay.py            <── Mapa de catacumbas declarado (MD5 fijado, oficial en .official)
-│   ├── lib/lsfg_common.sh        <── Descubrimiento compartido de Lossless.dll
-│   ├── lib/dualbox.sh            <── Slots dual-box, relay por prefijo, launch.lock
-│   ├── lib/wine_sync.sh          <── ntsync/esync/fsync según lo que soporta el runner
-│   └── apply_tuning.sh           <── Inyector de plantillas externas (ban-safe)
-│
-├── tools/
-│   ├── runners/                  <── Kron4ek wine-11.22-staging-amd64 y *-wow64
-│   ├── dxvk_32/                  <── d3d9.dll y dxgi.dll (DXVK v3.2.1)
-│   ├── mangohud/xdg/             <── Capa implícita MangoHud v0.8.4 (prioridad sobre sistema)
-│   ├── lsfg_vk/xdg/              <── Capa implícita lsfg-vk v1.0.0 (gitignored)
-│   ├── patches/                  <── Parches de texto versionados (vkbasalt-lsfg-compat.patch)
-│   └── shims/                    <── l2_auth_redir.c (binarios .so locales, gitignored)
-│
-├── prefixes/                     <── Prefijos Wine aislados (<id> y <id>-wow64)
-└── clients/                      <── Clientes (l2suda-optimizado, l2suda-optimizado-plus)
+├── config/       <── servers.json, downloads.json, plantillas (@L2_ROOT@) y shaders config/l2fx/
+├── scripts/      <── Orquestación (l2_ctl.sh, lib/*.sh), utilidades Python y scripts/dev/ (CI)
+├── tools/        <── runners/, dxvk_32/, mangohud/, lsfg_vk/, patches/ y shims/ (l2_auth_redir.c)
+├── prefixes/     <── Prefijos Wine aislados (<id> y <id>-wow64)
+├── clients/      <── Clientes (l2suda-optimizado, l2suda-optimizado-plus)
+└── docs/         <── architecture/ (SDD), DECISIONS.md, guías y especificaciones
 ```
 
 ---

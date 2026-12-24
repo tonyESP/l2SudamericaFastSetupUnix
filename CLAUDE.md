@@ -3,6 +3,7 @@
 Shared source of truth for every agent (Claude Code, Antigravity, Cursor…):
 - Engineering standards & invariants: @AGENTS.md
 - Always-on rules: @.agents/rules/engineering_discipline.md
+- Architecture & SDD docs (read only the slice your task needs): `docs/architecture/INDEX.md` (module map), `STANDARDS.md` (Python/Bash/PS/security), `CONTRACTS.md` (boundaries), `docs/DECISIONS.md` (evidence & discards).
 - Skills live in `.agents/skills/` (Antigravity reads them natively; Claude Code via the `.claude/skills -> ../.agents/skills` symlink). Edit them only there.
 - Pending work backlog (prioritised, with evidence): `docs/PENDING_TASKS.md`. Graphics plan: `docs/SHADER_ROADMAP.md`.
 - Persistent memory: both agents share the Engram MCP server (`engram`, project `l2`). Search it (`mem_search`/`mem_context`) before re-investigating past work.
