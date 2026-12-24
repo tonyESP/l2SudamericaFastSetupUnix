@@ -5,7 +5,7 @@
 set -euo pipefail
 
 cd "$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)"
-shell_files=(quick_setup.sh scripts/*.sh scripts/lib/*.sh scripts/dev/*.sh tools/relay/setup_vps.sh)
+shell_files=(quick_setup.sh scripts/*.sh scripts/lib/*.sh scripts/dev/*.sh)
 
 echo "::group::Bash syntax check"
 # one call per file: `bash -n a.sh b.sh` only parses a.sh (b.sh is an argument to it)

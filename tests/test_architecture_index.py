@@ -23,7 +23,6 @@ EXTRA_INDEXED_FILES = (
     "setup_windows.ps1",
     "setup_windows.cmd",
     "tools/shims/l2_auth_redir.c",
-    "tools/relay/setup_vps.sh",
 )
 
 _SCRIPT_EXTS = (".py", ".sh", ".cpp", ".c")

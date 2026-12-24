@@ -114,11 +114,12 @@ Los modos cambian cómo arranca el mismo cliente, sin copiarlo:
 - En Giran lleno el juego va a 44–49 FPS, limitado por un solo hilo del motor (la GPU va al ~40 %); fuera de las
   ciudades se mantiene en el tope de 60.
 - Sin foco de ventana, L2 baja a 1 FPS a propósito.
-- Algunas salidas del juego terminan forzadas tras guardar la configuración; se está investigando.
+- Con MangoHud cargado (`--mangohud`), la mayoría de las salidas terminan forzadas (`rc=137`) tras guardar la
+  configuración; por eso es opcional y viene apagado.
 - Windows no tiene la cadena de efectos: vkBasalt solo existe en Linux y los shaders propios no se han probado con
   ReShade. Tampoco hay dual-box ni ajustes de red.
-- El relay de baja latencia para jugadores en Europa ([`docs/ROUTING_RELAY_GUIDE.md`](docs/ROUTING_RELAY_GUIDE.md))
-  está pendiente de revalidar.
+- Desde Europa el ping ronda los 230 ms: el servidor de juego está en São Paulo y la ruta cruza el Atlántico hasta
+  Fortaleza. No hay relay que lo mejore (ver `docs/DECISIONS.md`, §Red).
 
 Trabajo pendiente, con prioridades y evidencias: [`docs/PENDING_TASKS.md`](docs/PENDING_TASKS.md).
 

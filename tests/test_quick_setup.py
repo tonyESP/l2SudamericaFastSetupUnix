@@ -68,16 +68,11 @@ class TestQuickSetup(unittest.TestCase):
         forbidden_extensions = (".zip", ".rar", ".7z", ".iso", ".tar.gz", ".tar.xz", ".so", ".key", ".pem")
         for f in files:
             self.assertFalse(f.endswith(forbidden_extensions), f"Forbidden archive/binary/key tracked in git: {f}")
-            self.assertFalse(
-                f.startswith("config/relay/") and f.endswith(".conf"),
-                f"Live WireGuard config tracked in git: {f}",
-            )
             self.assertFalse(f.startswith("clients/") and not f.endswith(".gitkeep"), f"Client file tracked: {f}")
             self.assertFalse(f.startswith("prefixes/") and not f.endswith(".gitkeep"), f"Prefix file tracked: {f}")
             self.assertFalse(f == ".env" or f.endswith(".local") or f.endswith(".local.json"), f"Secret file tracked: {f}")
 
         for ignored_sample in (
-            "config/relay/wg-l2suda.conf",
             "tools/shims/lib/x86_64-linux-gnu/l2_auth_redir.so",
             "tools/shims/lib/i386-linux-gnu/l2_auth_redir.so",
         ):

@@ -9,7 +9,7 @@ Orden recomendado: **P0 → P1 → P2**. Dentro de cada prioridad, de arriba aba
 
 ## ▶ Próxima sesión
 
-- **Siguiente**: T6 (CSV de MangoHud en la sesión e inventario; este último espera la decisión ban-safe sobre Ver413), T5 (revalidar el relay de São Paulo: necesita partida) o T2 (tirones). T1 cerrado como compromiso aceptado y lote 4 completo con prueba real (2026-12-24, ver Hechas).
+- **Siguiente**: T6 (CSV de MangoHud en la sesión e inventario; este último espera la decisión ban-safe sobre Ver413), o T2 (tirones en campo). T1 cerrado como compromiso aceptado y lote 4 completo con prueba real (2026-12-24, ver Hechas).
 - Recuento de T4: con MangoHud cargado, 5 de 7 salidas han acabado en `rc=137` (la de Giran, 2026-12-24 14:06, también). Confirma la decisión de dejarlo opt-in.
 
 - **Review duro 2026-12-23: lote 4 (arquitectura), hecho 2026-12-24.** Lotes 1–3 hechos (ver "Hechas"). Informe completo en Engram (`review/2026-12-23-hard-review`, #847). Orden acordado, cada paso con TDD y verificación según la skill `l2-dev-verification`:
@@ -68,15 +68,6 @@ Orden recomendado: **P0 → P1 → P2**. Dentro de cada prioridad, de arriba aba
 
 ---
 
-## P2 — Red
-
-### T5. Revalidar el relay de São Paulo y la telemetría de red
-- **Contexto**: relay WireGuard con *split-tunneling* hacia São Paulo (España → Argentina de 262 ms a ~150–170 ms, Engram 2026-11-18); shim `l2_auth_redir.so` (`TCP_NODELAY`, `QUICKACK`, DSCP EF); `docs/ROUTING_RELAY_GUIDE.md`.
-- **Primer paso**: comprobar con `ss -tin` en partida que la ruta y el RTT actuales siguen siendo los esperados. Revisar si conviene elegir la ruta automáticamente (relay sí/no según RTT medido al arrancar).
-- **Hecho cuando**: hay una medición actual documentada y una decisión sobre la selección automática de ruta.
-
----
-
 ## P2 — Proyectos a medias
 
 ### T6. Motor de estadísticas PvE/PvP (fair-play)
@@ -111,6 +102,7 @@ Orden recomendado: **P0 → P1 → P2**. Dentro de cada prioridad, de arriba aba
 
 ## Hechas
 
+- **T5, relay de São Paulo: eliminado** (2026-12-24, decisión del usuario): nunca se desplegó y su premisa era falsa. El servidor de juego (`172.233.14.135:7777`) ya está en Linode São Paulo; `45.235.99.29` es solo el login. Medición y ruta en `docs/DECISIONS.md` §Red. Borrados `relay_ctl.sh`, `tools/relay/setup_vps.sh`, la plantilla WireGuard, la guía y `test_relay.py`.
 - **T1, FPS por debajo de 60 en Giran: compromiso aceptado** (2026-12-24, decisión del usuario: "no va mal, es la limitación del multinúcleo"). Medido con `perf_probe` + MangoHud en la plaza de Giran, en el peor caso (entrando y saliendo de la plaza, cámara al tope): 211 s con foco, FPS mediana 56. 49 % del tiempo a 60 (GPU 39 %, hilo 64 %); 46 % limitado por el hilo principal de `L2.exe` (99 % de un núcleo, mediana 38 FPS, GPU 36 %); 2 % tirones, todos en los 15 s de carga y con 0 MB de disco. La GPU no es el límite: la cadena vkBasalt no cuesta FPS en Giran, y hay ~60 % de GPU libre para efectos futuros. Palanca opcional, no aplicada: `RenderActorLimited=5` (menos actores lejanos), candidata para asedios. Evidencia previa (CSV 2026-12-21: medianas 42–53 FPS, no es *thermal throttling*) en el historial de git de este archivo.
 - **T4b, relays `l2_auth_proxy` huérfanos** (2026-12-23, `a67588e`; cerrado 2026-12-24): el relay es del prefijo (`relay_<prefijo>.pid`), lo para el último lanzador que sale y `stop` suelta los de lanzadores forzados (`TestSharedRelay`). Lo que quedaba abierto (relays de antes del cambio, sin fichero) ya no puede repetirse: el 2026-12-24 no queda ninguno vivo y todo relay nuevo tiene fichero.
 - **T4, SIGKILL (`rc=137`) al salir** (2026-12-24): era MangoHud. Con él cargado, 4 de 6 salidas acabaron en 137. Bash decía `Terminado (killed)` y no hubo OOM. La traza `WINEDEBUG=+timestamp,+seh,+process` del cierre de Windows era idéntica línea por línea en las salidas limpias y en las de 137. El perfil plus (3 de 3 con 137) salió limpio sin capas y también con solo vkBasalt. Mitigación: MangoHud opt-in (`--mangohud` / `L2_MANGOHUD=1`; test `test_launcher_layers`). Falta la prueba inversa (plus con solo MangoHud → 137): si vuelve a aparecer un 137 sin MangoHud, reabrir. Mecanismo probable, sin comprobar en el código de Wine: wineserver mata con SIGKILL un proceso que tarda en salir, con el hilo NVML de MangoHud colgado al cerrar.

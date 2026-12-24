@@ -68,8 +68,6 @@ Mapa único del repositorio para cargar **solo el contexto necesario** en cada t
 | `scripts/listen_port.py` | Enlace de puerto libre sin carrera TOCTOU y escritura atómica del fichero `.port`. |
 | `scripts/l2_msn_bridge.py` | Puente MSNP8/Passport local con Switchboard cerrado (privacidad Opcode `0xCE`). *Deuda: ~1693 LOC tipo God Module (ver §3.1 y `docs/PENDING_TASKS.md`).* |
 | `scripts/l2_leak_probe.py` | Verificador empírico de correlación para auditar fugas del puente MSN. |
-| `scripts/relay_ctl.sh` | Control del relay WireGuard opcional hacia São Paulo. |
-| `tools/relay/setup_vps.sh` | Provisionamiento del extremo VPS WireGuard para el relay opcional hacia São Paulo. |
 
 ### 2.4 Gráficos, shaders, telemetría y A/B
 

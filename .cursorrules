@@ -4,7 +4,7 @@
 Always follow:
 1. Context routing: read only the slice you need from `docs/architecture/INDEX.md`, `STANDARDS.md`, `CONTRACTS.md`, and `REVIEW.md`.
 2. Setup & tests: `./quick_setup.sh --non-interactive`, `python3 -m mypy`, `python3 -m unittest discover -s tests -p "test_*.py" -v`.
-3. Never commit `clients/`, `prefixes/`, `downloads/`, `tools/lsfg_vk/`, `data/`, `tools/shims/**/*.so`, `config/relay/*.conf`, keys, archives, `.log`, or `.env`.
+3. Never commit `clients/`, `prefixes/`, `downloads/`, `tools/lsfg_vk/`, `data/`, `tools/shims/**/*.so`, keys, archives, `.log`, or `.env`.
 4. Ban-safe policy: never modify `L2.exe`, `l2.ini`, `CliExt.dll`, or UI/script packages directly. Only 2 declared exceptions (user decision 2026-12-23): catacomb map (`qol_overlay`: `L2Font-e.utx` + `zonename-e.dat`, MD5-pinned, `.official` backup) and `D3DDrv.dll` no-AGP patch (`l2_updater.patch_noagp`, `.orig` backup).
 5. Engine crash-guards: `StartupFullScreen=False`, `UseAGP=False`, `GPUAnimation=False`, `PostProc=0`, `d3d9.deviceLossOnFocusLoss = False`, `UseTakeFocus=N`.
 6. Modern stack invariants (`DXVK v3.2.1` + `NTSYNC` + `lsfg-vk`):

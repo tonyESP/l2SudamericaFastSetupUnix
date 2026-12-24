@@ -32,6 +32,7 @@ Modos (`"modes"` en `servers.json`, `scripts/run_modes.py`):
 ## 2. Solución al Bloqueo de Login (`WSAAsyncSelect`) y Red Transatlántica
 
 ### Diagnóstico de Login y Latencia Real (`45.235.99.29`)
+- Ojo: `45.235.99.29` es solo el **servidor de login** (`:2106`). La partida va a otra máquina, `172.233.14.135:7777` (Linode/Akamai São Paulo, `minrtt` ~225–230 ms desde España, medido 2026-12-24; ver `docs/DECISIONS.md` §Red).
 - `l2.lineage2sudamerica.com` (`45.235.99.29`, Argentina) tiene un suelo físico (`minrtt` BBR medido en vivo con `ss -tin`) de **~270.5 ms** y un SYN-proxy anti-DDoS en el puerto `2106`.
 - Wine sobrescribía `WSAAsyncSelect(FD_CONNECT)` con `FD_READ` antes de recibir el `SYN-ACK`, bloqueando el login.
 - Además, las capturas en vivo sobre el puerto `7777` mostraron **`ato:40`** (Delayed ACK de Linux de hasta 40 ms), que penalizaba el encadenado rápido de paquetes de *target* (`Action` → `MyTargetSelected`) y *skills*.

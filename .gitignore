@@ -52,8 +52,6 @@ __pycache__/
 *.local.json
 config/*.local.json
 config/credentials.json
-config/relay/*.conf
-!config/relay/*.conf.template
 *.key
 *.pem
 
