@@ -50,14 +50,16 @@ def message_problems(message: str) -> List[str]:
     return problems
 
 
-def plan_checks(existing: Sequence[str], have: Callable[[str], bool]) -> List[List[str]]:
-    """Commands for the staged files that still exist, in a fixed order; tools that `have` denies are left out."""
+def plan_checks(existing: Sequence[str], have: Callable[[str], bool],
+                mypy_python: Optional[str] = None) -> List[List[str]]:
+    """Commands for the staged files that still exist, in a fixed order; tools that `have` denies are left out.
+    mypy runs with `mypy_python` (the project .venv when there is one, see mypy_python())."""
     shell = [p for p in existing if p.endswith(".sh") or p == "quick_setup.sh"]
     plan: List[List[str]] = [["bash", "-n", p] for p in shell]
     if shell and have("shellcheck"):
         plan.append(["shellcheck", "--severity=error", *shell])
     if any(p.startswith("scripts/") and p.endswith(".py") for p in existing) and have("mypy"):
-        plan.append([sys.executable, "-m", "mypy"])
+        plan.append([mypy_python or sys.executable, "-m", "mypy"])
     if any(p.startswith(_DOCS_GUARD_PREFIXES) or p in _DOCS_GUARD_FILES for p in existing):
         plan.append([sys.executable, "-m", "unittest", "-q", "tests.test_architecture_index"])
     if "config/servers.json" in existing:
@@ -65,9 +67,17 @@ def plan_checks(existing: Sequence[str], have: Callable[[str], bool]) -> List[Li
     return plan
 
 
+def mypy_python(root: str) -> Optional[str]:
+    """The interpreter that has mypy: the project venv (scripts/dev/setup_venv.sh) first, then this python."""
+    venv = os.path.join(root, ".venv", "bin")
+    if os.access(os.path.join(venv, "mypy"), os.X_OK) and os.access(os.path.join(venv, "python"), os.X_OK):
+        return os.path.join(venv, "python")
+    return sys.executable if importlib.util.find_spec("mypy") is not None else None
+
+
 def _have(tool: str) -> bool:
     if tool == "mypy":
-        return importlib.util.find_spec("mypy") is not None
+        return mypy_python(os.getcwd()) is not None
     return shutil.which(tool) is not None
 
 
@@ -89,7 +99,7 @@ def pre_commit() -> int:
         if tool in wanted and not _have(tool):
             print(f"[pre-commit] {tool} no está instalado: se salta (el CI lo ejecuta).", file=sys.stderr)
     failed = []
-    for cmd in plan_checks(existing, _have):
+    for cmd in plan_checks(existing, _have, mypy_python(os.getcwd())):
         if subprocess.run(cmd).returncode != 0:
             failed.append(" ".join(cmd))
     if failed:

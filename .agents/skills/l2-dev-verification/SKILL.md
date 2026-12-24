@@ -11,7 +11,7 @@ Procedimiento que se usó en el review duro del 2026-12-23 (lotes 1–3). Orden:
 - Hooks de git (`git config core.hooksPath scripts/dev/git-hooks`, lógica en `scripts/dev/precommit.py`): rechazan rutas prohibidas y mensajes con `feat:`/`Co-Authored-By`, y pasan `bash -n`, ShellCheck, mypy, la guarda de documentación y `l2config validate` sobre lo cambiado. Si falta una herramienta la saltan con aviso. Nunca `--no-verify` sin permiso del usuario.
 - Guarda de Claude Code (`scripts/dev/claude_guard.py`, `.claude/settings.json`): deniega escrituras en `clients/`/`prefixes/` y, con `L2.exe` abierto, la edición en sitio del lanzador. Si deniega algo legítimo, corrige la guarda con su test; no la esquives.
 - **`ci_replay.sh` antes de cada push, siempre**: los tests locales ven archivos que solo existen en tu disco (restos ignorados por git). El 2026-12-25 un test de rutas pasó en local y falló en el CI por un binario antiguo fuera de git.
-- En esta máquina: ShellCheck 0.9.0 instalado; mypy no (lo ejecutan el CI y `ci_replay.sh`; en local, un venv con `requirements-dev.txt`).
+- Herramientas locales: ShellCheck del sistema; mypy y Pillow del CI en `.venv` (`scripts/dev/setup_venv.sh`), que el pre-commit usa solo. A mano: `.venv/bin/python -m mypy`.
 
 ## 1. Suite local
 

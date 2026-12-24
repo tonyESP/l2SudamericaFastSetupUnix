@@ -45,6 +45,21 @@ class TestRules(unittest.TestCase):
         self.assertIn("bash -n scripts/l2_ctl.sh", cmds)
         self.assertFalse(any(c.startswith("shellcheck") or "mypy" in c for c in cmds))
 
+    def test_mypy_runs_with_the_given_interpreter(self):
+        plan = precommit.plan_checks(["scripts/x.py"], have=lambda tool: True, mypy_python="/r/.venv/bin/python")
+        self.assertIn(["/r/.venv/bin/python", "-m", "mypy"], plan)
+
+    def test_project_venv_is_preferred_for_mypy(self):
+        with tempfile.TemporaryDirectory() as root:
+            self.assertNotEqual(precommit.mypy_python(root), os.path.join(root, ".venv", "bin", "python"))
+            bin_dir = os.path.join(root, ".venv", "bin")
+            os.makedirs(bin_dir)
+            for name in ("python", "mypy"):
+                with open(os.path.join(bin_dir, name), "w") as f:
+                    f.write("#!/bin/sh\n")
+                os.chmod(os.path.join(bin_dir, name), 0o755)
+            self.assertEqual(precommit.mypy_python(root), os.path.join(bin_dir, "python"))
+
     def test_deleted_files_are_not_checked(self):
         # plan_checks gets only files that exist in the working tree
         self.assertEqual(precommit.plan_checks([], have=lambda tool: True), [])

@@ -72,3 +72,6 @@ tools/shims/**/*.so
 
 # Session statistics (scripts/l2_stats.py)
 data/
+
+# Project dev venv (scripts/dev/setup_venv.sh)
+.venv/
