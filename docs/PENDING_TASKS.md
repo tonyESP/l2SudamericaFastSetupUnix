@@ -10,7 +10,7 @@ Orden recomendado: **P0 → P1 → P2**. Dentro de cada prioridad, de arriba aba
 ## ▶ Próxima sesión
 
 - **Siguiente: T1** (A/B de `RenderActorLimited=5` en Giran con `perf_probe`; MangoHud ahora con `--mangohud`). T4 resuelto 2026-12-24 (ver Hechas).
-- **Después: lote 4**, solo los pasos que reducen bugs (2–4 y `fxc` en CI); el resto, solo si no retrasa la vuelta a **T1** (cuello de CPU en Giran). Los bugs del review externo están hechos (ver "Hechas").
+- **Después: lote 4**, pasos 2 → 3 → 4 (reducen bugs; `fxc` en CI ya está hecho); después mypy (6) y, al cerrar, el 7; el resto, solo si no retrasa la vuelta a **T1** (cuello de CPU en Giran). Los bugs del review externo están hechos (ver "Hechas").
 
 - **Review duro 2026-12-23: lote 4 (arquitectura), pendiente.** Lotes 1–3 hechos (ver "Hechas"). Informe completo en Engram (`review/2026-12-23-hard-review`, #847). Orden acordado, cada paso con TDD y verificación según la skill `l2-dev-verification`:
   1. ~~**Ampliar el harness**~~ **hecho 2026-12-24 (`3d72c23`)**: `tests/test_launcher_layers.py` comprueba en el entorno real de wine el orden de capas, LSFG fuera de `VK_INSTANCE_LAYERS`, runner/prefijo WoW64 y `DXVK_CONFIG` con depth (`--wined3d` ya lo cubría `test_run_modes_launcher`); fuera los tests de grep. Encontró un bug real: la ruta de la config de sesión de vkBasalt se capturaba con `2>&1` y cualquier aviso de `ld.so` (shim no precargable) la corrompía y tumbaba el lanzador; los helpers Python corren ahora sin `LD_PRELOAD` (`l2py`).
