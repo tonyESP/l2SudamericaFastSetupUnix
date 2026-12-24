@@ -31,7 +31,7 @@
       "ram_prewarm": true,
       "wine_esync": true,
       "wine_fsync": true,
-      "nvidia_af_16x": true,
+      "nvidia_shader_cache": true,
       "auth_proxy": {
         "host": "l2.lineage2sudamerica.com",
         "port": 2106
@@ -108,7 +108,7 @@
       "ram_prewarm": true,
       "wine_esync": true,
       "wine_fsync": true,
-      "nvidia_af_16x": true,
+      "nvidia_shader_cache": true,
       "auth_proxy": {
         "host": "l2.lineage2sudamerica.com",
         "port": 2106

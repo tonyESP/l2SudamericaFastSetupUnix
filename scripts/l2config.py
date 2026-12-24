@@ -36,7 +36,7 @@ _CHECKS = {
         for keys in v.values()),
 }
 
-FLAGS = ("dxvk", "mangohud", "wine_esync", "wine_fsync", "nvidia_af_16x", "gamemode", "cpu_pinning",
+FLAGS = ("dxvk", "mangohud", "wine_esync", "wine_fsync", "nvidia_shader_cache", "gamemode", "cpu_pinning",
          "tcp_nodelay", "ram_prewarm", "vkbasalt", "lsfg")
 TOP_SCHEMA = {"version": "str", "default_runner": "str", "servers": "dict", "modes": "dict"}
 PROFILE_SCHEMA: Dict[str, str] = {

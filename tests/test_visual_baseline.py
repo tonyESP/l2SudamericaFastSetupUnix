@@ -391,7 +391,8 @@ class TestDeclaredVisualBaseline(unittest.TestCase):
         for sid in VISUAL_PROFILES:
             self.assertTrue(self.servers[sid].get("dxvk"), sid)
             self.assertTrue(self.servers[sid].get("vkbasalt"), sid)
-            self.assertTrue(self.servers[sid].get("nvidia_af_16x"), sid)
+            self.assertTrue(self.servers[sid].get("nvidia_shader_cache"), sid)
+            self.assertNotIn("nvidia_af_16x", self.servers[sid], "renamed: it never forced AF under DXVK")
 
 
 class TestEnforcementWiring(unittest.TestCase):

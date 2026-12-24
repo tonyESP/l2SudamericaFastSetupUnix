@@ -362,7 +362,7 @@ cmd_run() {
     fi
 
     local exe_rel="" runner_name="" proxy_host="" proxy_port="" opt_dxvk="" opt_mangohud="" opt_esync="" opt_fsync=""
-    local opt_af16x="" opt_gamemode="" opt_cpu_pinning="" opt_tcp_nodelay="" opt_ram_prewarm="" opt_vkbasalt="" opt_lsfg=""
+    local opt_nv_cache="" opt_gamemode="" opt_cpu_pinning="" opt_tcp_nodelay="" opt_ram_prewarm="" opt_vkbasalt="" opt_lsfg=""
     local mode_option_slot="" mode_option_template="" mode_dxvk_template=""
     local _cfg_key _cfg_val _cfg_n=0
     while IFS='=' read -r _cfg_key _cfg_val; do
@@ -376,7 +376,7 @@ cmd_run() {
             mangohud) opt_mangohud="${_cfg_val}" ;;
             wine_esync) opt_esync="${_cfg_val}" ;;
             wine_fsync) opt_fsync="${_cfg_val}" ;;
-            nvidia_af_16x) opt_af16x="${_cfg_val}" ;;
+            nvidia_shader_cache) opt_nv_cache="${_cfg_val}" ;;
             gamemode) opt_gamemode="${_cfg_val}" ;;
             cpu_pinning) opt_cpu_pinning="${_cfg_val}" ;;
             tcp_nodelay) opt_tcp_nodelay="${_cfg_val}" ;;
@@ -646,7 +646,9 @@ cmd_run() {
             fi
             ;;
     esac
-    if [[ "${opt_af16x}" == "1" ]]; then
+    # NVIDIA driver shader cache on disk (GL and Vulkan drivers honour __GL_SHADER_DISK_CACHE*); AF 16x only for
+    # WineD3D: under DXVK anisotropic filtering comes from dxvk.conf (d3d9.samplerAnisotropy)
+    if [[ "${opt_nv_cache}" == "1" ]]; then
         export __GL_SHADER_DISK_CACHE=1
         export __GL_SHADER_DISK_CACHE_SKIP_CLEANUP=1
         export __GL_SHADER_DISK_CACHE_PATH="${L2_TOOLS_DIR}/dxvk_cache"
