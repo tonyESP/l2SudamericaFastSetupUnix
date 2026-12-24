@@ -218,6 +218,22 @@ class TestArchitectureDocs(unittest.TestCase):
             with self.subTest(file="CLAUDE.md", target=target):
                 self.assertIn(target, claude_text)
 
+    def test_backlog_holds_only_open_work(self) -> None:
+        # docs/PENDING_TASKS.md is read at the start of most tasks: closed work is one line, its evidence lives in
+        # docs/DECISIONS.md, so the file cannot grow back into a history log (context rot)
+        path = os.path.join(ROOT, "docs", "PENDING_TASKS.md")
+        size = os.path.getsize(path)
+        self.assertLess(size, 12000, f"PENDING_TASKS.md supera 12000 bytes ({size}): mover evidencia a DECISIONS.md")
+        text = _read(path)
+        self.assertIn("\n## Hechas\n", text)
+        done = text.split("\n## Hechas\n", 1)[1]
+        for line in done.splitlines():
+            if not line.strip():
+                continue
+            with self.subTest(line=line[:60]):
+                self.assertTrue(line.startswith("- "), "Hechas: una viñeta por entrada, sin sub-viñetas")
+                self.assertLessEqual(len(line), 320, "Hechas: una línea corta; la evidencia va a DECISIONS.md")
+
 
 if __name__ == "__main__":
     unittest.main()

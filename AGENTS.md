@@ -29,6 +29,12 @@ Este archivo es el **Tier 0** (siempre cargado): contiene solo reglas no negocia
 | Memoria episódica entre sesiones | Engram MCP (`mem_context` / `mem_search`) antes de re-investigar |
 | Roadmap de shaders / tareas pendientes | [`docs/SHADER_ROADMAP.md`](docs/SHADER_ROADMAP.md) · [`docs/PENDING_TASKS.md`](docs/PENDING_TASKS.md) |
 
+### Flujo de una tarea (también para subagentes)
+1. **Qué hacer**: el encargo recibido o [`docs/PENDING_TASKS.md`](docs/PENDING_TASKS.md) (solo trabajo abierto, por prioridad). Antes de investigar, `mem_search` en Engram.
+2. **Qué leer**: la fila de [`INDEX.md`](docs/architecture/INDEX.md) §1 para tu tarea y solo las secciones que enlaza. No cargues documentos enteros "por si acaso"; [`DECISIONS.md`](docs/DECISIONS.md) se consulta con `grep`, viñeta a viñeta.
+3. **Cómo hacerlo**: TDD y verificación según la skill `l2-dev-verification` (incluye cómo trabajar si el usuario está jugando).
+4. **Cómo cerrarlo, en el mismo commit**: código + test + el documento que cambia — `INDEX.md` si creas o borras un script, `CONTRACTS.md` si cambia una interfaz, `DECISIONS.md` con la evidencia, una línea en "Hechas" de `PENDING_TASKS.md`. Cada dato vive en un solo sitio; los demás enlazan.
+
 ---
 
 ## 3. Comandos base

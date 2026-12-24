@@ -1,16 +1,8 @@
 # Cursor AI Rules for L2 Linux Core
-# Full directives, invariants and module map: AGENTS.md and docs/architecture/INDEX.md.
+# Single source of rules and invariants: AGENTS.md (Cursor also reads it natively). This file only points there,
+# so the rules cannot drift between agents. Do not copy invariants here.
 
-Always follow:
-1. Context routing: read only the slice you need from `docs/architecture/INDEX.md`, `STANDARDS.md`, `CONTRACTS.md`, and `REVIEW.md`.
-2. Setup & tests: `./quick_setup.sh --non-interactive`, `python3 -m mypy`, `python3 -m unittest discover -s tests -p "test_*.py" -v`.
-3. Never commit `clients/`, `prefixes/`, `downloads/`, `tools/lsfg_vk/`, `data/`, `tools/shims/**/*.so`, keys, archives, `.log`, or `.env`.
-4. Ban-safe policy: never modify `L2.exe`, `l2.ini`, `CliExt.dll`, or UI/script packages directly. Only 2 declared exceptions (user decision 2026-12-23): catacomb map (`qol_overlay`: `L2Font-e.utx` + `zonename-e.dat`, MD5-pinned, `.official` backup) and `D3DDrv.dll` no-AGP patch (`l2_updater.patch_noagp`, `.orig` backup).
-5. Engine crash-guards: `StartupFullScreen=False`, `UseAGP=False`, `GPUAnimation=False`, `PostProc=0`, `d3d9.deviceLossOnFocusLoss = False`, `UseTakeFocus=N`.
-6. Modern stack invariants (`DXVK v3.2.1` + `NTSYNC` + `lsfg-vk`):
-   - Do not use dead DXVK 3.2.1 keys (`dxvk.latencySleep`, `d3d9.cachedDynamicBuffers`, `DXVK_FRAME_RATE`) and avoid `d3d9.cachedWriteOnlyBuffers = True` (keep default `False`). Use `DXVK_CONFIG="d3d9.maxFrameRate=..."`.
-   - NT sync follows real runner support (`scripts/lib/wine_sync.sh`: `wine-11.22-staging` unsets `WINEESYNC`/`WINEFSYNC` and uses `/dev/ntsync`; GE runners keep `fsync`/`esync`).
-   - `lsfg-vk` requires pure WoW64 (`wine-11.22-staging-amd64-wow64`) + isolated `prefixes/<id>-wow64` (`#arch=win64`), loaded as an implicit Vulkan layer via `XDG_DATA_DIRS` (never `VK_INSTANCE_LAYERS`), with `LSFG_EXPERIMENTAL_PRESENT_MODE=fifo` by default.
-   - Mandatory 3-layer implicit Vulkan order in `XDG_DATA_DIRS`: `vkbasalt/xdg64:lsfg_vk/xdg:mangohud/xdg:...` (`DXVK -> vkBasalt 64-bit -> lsfg-vk -> MangoHud v0.8.4 -> ICD`). Build `vkBasalt` via `./scripts/setup_vkbasalt.sh` with `vkbasalt-lsfg-compat.patch` then `vkbasalt-ab-variants.patch` (toggle `Right`, NOT `Home` / `--no-vkbasalt`).
-   - MangoHud is opt-in (`--mangohud` / `L2_MANGOHUD=1`; loaded, it caused `rc=137` exits on 5 of 7 runs).
-7. Smart updater & stats: `./scripts/l2_ctl.sh update [--check]` preserves QoL files and DXVK DLLs; session stats go to `data/l2_stats.db` (`./scripts/l2_ctl.sh stats`).
+1. Read AGENTS.md first: directive, invariants (ban-safe, crash-guards, Vulkan layer order, git hygiene) and the
+   "Flujo de una tarea" section.
+2. Then only the slice your task needs, routed by docs/architecture/INDEX.md §1.
+3. Setup and checks: ./quick_setup.sh --non-interactive | python3 -m mypy | python3 -m unittest discover -s tests -p "test_*.py"

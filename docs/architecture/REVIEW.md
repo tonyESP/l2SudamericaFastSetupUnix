@@ -12,6 +12,13 @@ Basado en *Google Engineering Practices — Code Review Guidelines*: el revisor 
 3. **Verificación empírica obligatoria**: ningún hallazgo ni "todo OK" se afirma sin ejecutar el comando o leer el código/log real.
 4. **Cero *rubber-stamp***: si todo está bien, decir exactamente qué se verificó y qué quedó sin probar (p. ej. Windows PS 5.1 o juego real).
 
+### Encargo a un subagente
+Un subagente nace con `CLAUDE.md` + `AGENTS.md` y nada más: el encargo le da lo que no puede deducir, y nada que ya esté en esos dos archivos. Plantilla:
+- **Objetivo y "hecho cuando"**: una frase cada uno (si viene del backlog, el id: `T8, viñeta 3`).
+- **Dónde mirar**: la fila de `INDEX.md` §1 y los archivos exactos. Lo ya investigado en la sesión (rutas, causas descartadas, comandos que fallan) se le pasa: no debe re-descubrirlo.
+- **Límites**: rama o worktree propio si hay riesgo; si el usuario está jugando, nada que toque el lanzador en sitio ni procesos ajenos; sin `push` ni commits en `main` salvo que se pida.
+- **Qué devolver**: qué cambió (archivos y commit), qué se verificó con qué comando y qué quedó sin probar.
+
 ---
 
 ## 2. Niveles de severidad
