@@ -14,6 +14,7 @@ Mapa único del repositorio para cargar **solo el contexto necesario** en cada t
 | Actualizador oficial, `qol_overlay` o descargas | [`STANDARDS.md`](STANDARDS.md) §4, [`../DECISIONS.md`](../DECISIONS.md) | `test_updater.py`, `test_qol_overlay.py`, `test_downloader.py` |
 | Instalador Windows (`setup_windows.ps1`) | [`CONTRACTS.md`](CONTRACTS.md) §1, §3, [`STANDARDS.md`](STANDARDS.md) §3 | `test_windows_setup.py` |
 | CI, verificación, `mypy` o compilación offline `fxc` | [`STANDARDS.md`](STANDARDS.md) §5, skill `l2-dev-verification` | `test_dependencies.py`, `test_dev_scripts.py`, `test_fxc_support.py` |
+| Code review / auditoría multi-agente | [`REVIEW.md`](REVIEW.md), [`STANDARDS.md`](STANDARDS.md), [`CONTRACTS.md`](CONTRACTS.md) | `test_architecture_index.py` |
 | Nueva feature o refactor no trivial | [`STANDARDS.md`](STANDARDS.md), [`specs/TEMPLATE.md`](specs/TEMPLATE.md) | `test_architecture_index.py` |
 
 ## 2. Mapa de subsistemas
@@ -105,7 +106,23 @@ Mapa único del repositorio para cargar **solo el contexto necesario** en cada t
 | `scripts/dev/ci_fxc.sh` | Descarga fuentes fijadas por commit y compila `fxc` para CI. |
 | `scripts/dev/get_pwsh.sh` | Descarga PowerShell 7 fijado por versión y SHA-256 para probar Windows en Linux. |
 
-## 3. Git vs Engram (dónde vive el conocimiento)
+## 3. Patrones de diseño implementados
+
+Patrones ya presentes en el código (con sus símbolos reales) para reutilizarlos antes de inventar uno nuevo:
+
+| Patrón | Dónde vive | Por qué se usa aquí |
+|---|---|---|
+| Configuración declarativa (*Open/Closed*) | `config/servers.json`, `scripts/l2config.py` (`PROFILE_SCHEMA`, `MODE_SCHEMA`, `resolve`) | Añadir perfiles o modos sin ramificar el motor (`if profile == ...`). |
+| *Parse, Don't Validate* + excepciones de dominio | `scripts/l2config.py` (`ConfigError`, `UnknownProfile`, `UnknownMode`), `scripts/l2paths.py` (`validate_rel_path`) | Rechazar typos, tipos inválidos y *path traversal* una sola vez en la frontera. |
+| *Functional Core / Imperative Shell* | `scripts/l2config.py`, `scripts/render_template.py`, `scripts/lsfg_conf.py`, `scripts/qol_overlay.py`, `scripts/bloom_model.py`, `scripts/gi_model.py` | Lógica pura y determinista testeable sin Wine, GPU ni sistema real. |
+| *Plugin / Strategy* (ABC) + *Dependency Inversion* | `scripts/l2_msn_bridge.py` (`MsnContactPlugin`, `SystemLinuxPlugin`, `AiWikiPlugin`, `ProbePlugin`; `TelemetryProvider`/`HostTelemetryProvider`; `AiChatClient`/`GeminiAiClient`) | Contactos y proveedores sustituibles en tests sin red ni hardware real. |
+| *Value Objects* y DTOs de resultado | `scripts/qol_overlay.py` (`Overlay`, `Report`), `scripts/l2_updater.py` (`MirrorSpec`) | Contratos de datos inmutables y explícitos frente a diccionarios sueltos. |
+| Máquina de estados crash-safe (swap con marcador) | `scripts/run_modes.py` (`select_option_ini`) ↔ `setup_windows.ps1` (`Select-OptionSlot`) | Un corte en cualquier paso deja estado recuperable; validada en 128 estados. |
+| Proxy local, interceptor y *bind-then-report* | `scripts/l2_auth_proxy.py`, `tools/shims/l2_auth_redir.c`, `scripts/listen_port.py` | Evitar bugs de `WSAAsyncSelect` y carreras TOCTOU al asignar puertos. |
+| Escritura atómica y renderizado de plantillas | `scripts/l2paths.py` (`atomic_write_bytes`, `atomic_mirror_file`), `scripts/render_template.py` (`render`, `write_atomic`) | Evitar archivos corruptos a medio escribir y romper *hardlinks* compartidos. |
+| Harness hermético y decorador de compuerta | `tests/launcher_tree.py`, `tests/fxc_support.py` (`needs_fxc`) | Probar el lanzador real sin tocar partidas abiertas y convertir saltos en fallos con `L2_REQUIRE_FXC=1`. |
+
+## 4. Git vs Engram (dónde vive el conocimiento)
 
 - **Git (`docs/architecture/`, `docs/DECISIONS.md`)**: verdad vigente, contratos, estándares, mapa del código y decisiones cerradas con su evidencia. Cambia en el mismo commit que el código.
 - **Engram (MCP)**: memoria episódica entre sesiones (hipótesis abiertas, notas de partidas, preferencias del usuario, resúmenes de sesión). Consultar antes de re-investigar; consolidar aquí lo que se convierta en regla permanente.

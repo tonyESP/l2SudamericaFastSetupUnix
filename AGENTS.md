@@ -23,6 +23,7 @@ Este archivo es el **Tier 0** (siempre cargado): contiene solo reglas no negocia
 | Contratos entre subsistemas (`servers.json`, slots, dual-box, Vulkan, MSN) | [`docs/architecture/CONTRACTS.md`](docs/architecture/CONTRACTS.md) |
 | Por qué se tomó cada decisión, mediciones y descartes | [`docs/DECISIONS.md`](docs/DECISIONS.md) |
 | Plantilla SDD para cambios no triviales | [`docs/architecture/specs/TEMPLATE.md`](docs/architecture/specs/TEMPLATE.md) |
+| Guía de code review multi-agente y prioridades | [`docs/architecture/REVIEW.md`](docs/architecture/REVIEW.md) |
 | Stack moderno (DXVK, NTSYNC, `sched_ext`, `--lsfg`) | [`docs/MODERN_STACK_GUIDE.md`](docs/MODERN_STACK_GUIDE.md) |
 | Roadmap de shaders / tareas pendientes | [`docs/SHADER_ROADMAP.md`](docs/SHADER_ROADMAP.md) · [`docs/PENDING_TASKS.md`](docs/PENDING_TASKS.md) |
 

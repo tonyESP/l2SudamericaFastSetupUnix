@@ -5,6 +5,20 @@ Para saber qué archivo tocar o qué contrato aplica, consulta [`INDEX.md`](INDE
 
 ---
 
+## 0. Prevalencia tecnológica (Python-first)
+
+El proyecto aplica la regla práctica del *Google Shell Style Guide*: cada lenguaje se usa donde aporta más fiabilidad, con **Python 3.12 (stdlib)** como opción por defecto para toda lógica nueva.
+
+| Tecnología | Cuándo usarla | Límite explícito |
+|---|---|---|
+| **Python 3.12 (stdlib)** | Opción principal para datos, parsing (JSON/INI/TOML), validación, red, ficheros atómicos, generación de configs, modelos y tests. | Sin dependencias de terceros en runtime (`requirements-dev.txt` solo dev/CI). |
+| **Bash** | Orquestación mínima de procesos, `export` de entorno para Wine/Vulkan y pegamento de setup del SO. | Si un script supera ~100 líneas o requiere lógica/datos no triviales, migrar esa parte a Python. |
+| **C** | Exclusivamente intercepción `LD_PRELOAD` de sockets (`tools/shims/l2_auth_redir.c`). | Compilado con flags de endurecimiento y ABI versionada. |
+| **PowerShell 5.1+** | Exclusivamente instalador/lanzador nativo en Windows (`setup_windows.ps1`). | Solo ASCII, sin módulos frágiles y con paridad diferencial frente a Python. |
+| **ReShadeFX / HLSL** | Exclusivamente shaders de post-procesado (`config/l2fx/`). | Validados con `fxc` en CI (`L2_REQUIRE_FXC=1`). |
+
+---
+
 ## 1. Python (Especificación, Clean Code y Clean Architecture)
 
 ### Entorno y tipado
@@ -69,3 +83,15 @@ Este repositorio es una colección de herramientas CLI y de sistemas, no una apl
 - **Tests herméticos**: sin red externa, sin GPU obligatoria y sin depender de D-Bus ni de una partida abierta del usuario.
 - **CI unificado**: `scripts/dev/ci_verify.sh` es la única definición del job Linux (ejecutado por `.github/workflows/ci.yml` y `scripts/dev/ci_replay.sh`), con `L2_REQUIRE_FXC=1` para que un salto en tests de shaders falle el build.
 - **Higiene de commits**: asuntos cortos e imperativos, sin prefijos `feat:`/`fix:` ni líneas `Co-Authored-By`.
+
+---
+
+## 6. Referencias clásicas de ingeniería
+
+Lecturas base detrás de los estándares y patrones de este repositorio (aplicar con criterio pragmático, nunca como ceremonia):
+
+- **Python**: PEP 8 (estilo), PEP 20 (*The Zen of Python*), PEP 484 y PEP 544 (`Protocol`, preferir composición sobre herencia), PEP 557 (`dataclasses`), Gary Bernhardt (*Boundaries: Functional Core, Imperative Shell*), Alexis King (*Parse, don't validate*), Harry Percival & Bob Gregory (*Architecture Patterns with Python*).
+- **Bash / Shell**: *Google Shell Style Guide* (`https://google.github.io/styleguide/shellguide.html`), *ShellCheck Wiki* (`https://www.shellcheck.net/wiki/`).
+- **PowerShell**: *PowerShell Practice and Style Guide* (PoshCode).
+- **C y Seguridad**: OpenSSF *Compiler Options Hardening Guide for C and C++* (`https://best.openssf.org/Compiler-Hardening-Guides/Compiler-Options-Hardening-Guide-for-C-and-C++.html`), CWE-22 (*Path Traversal* / *tar-slip*), CWE-367 (*TOCTOU*), CWE-377 (*Insecure Temporary File*).
+- **Arquitectura y Code Review**: *Google Engineering Practices — Code Review Guidelines* (`https://google.github.io/eng-practices/`), Michael Nygard (*Documenting Architecture Decisions*).

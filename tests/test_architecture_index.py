@@ -15,6 +15,7 @@ REQUIRED_DOCS = (
     "docs/architecture/INDEX.md",
     "docs/architecture/STANDARDS.md",
     "docs/architecture/CONTRACTS.md",
+    "docs/architecture/REVIEW.md",
     "docs/architecture/specs/TEMPLATE.md",
 )
 
@@ -90,12 +91,19 @@ class TestArchitectureDocs(unittest.TestCase):
             "docs/architecture/INDEX.md",
             "docs/architecture/STANDARDS.md",
             "docs/architecture/CONTRACTS.md",
+            "docs/architecture/REVIEW.md",
             "docs/DECISIONS.md",
         ):
             with self.subTest(file="AGENTS.md", target=target):
                 self.assertIn(target, agents_text)
         claude_text = _read(CLAUDE_PATH)
         self.assertIn("docs/architecture/INDEX.md", claude_text)
+
+    def test_index_documents_implemented_patterns(self) -> None:
+        index_text = _read(INDEX_PATH)
+        for symbol in ("MsnContactPlugin", "select_option_ini"):
+            with self.subTest(symbol=symbol):
+                self.assertIn(symbol, index_text)
 
 
 if __name__ == "__main__":

@@ -10,6 +10,7 @@ El inventario completo y verificado por test (`tests/test_architecture_index.py`
 - **Mapa de módulos y enrutado por tarea**: [`architecture/INDEX.md`](architecture/INDEX.md)
 - **Estándares de ingeniería (Python, Bash, PowerShell, seguridad, TDD)**: [`architecture/STANDARDS.md`](architecture/STANDARDS.md)
 - **Contratos entre subsistemas**: [`architecture/CONTRACTS.md`](architecture/CONTRACTS.md)
+- **Guía de code review multi-agente**: [`architecture/REVIEW.md`](architecture/REVIEW.md)
 - **Registro de decisiones y mediciones**: [`DECISIONS.md`](DECISIONS.md)
 - **Plantilla SDD para cambios futuros**: [`architecture/specs/TEMPLATE.md`](architecture/specs/TEMPLATE.md)
 
