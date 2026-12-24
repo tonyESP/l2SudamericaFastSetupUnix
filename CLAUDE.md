@@ -28,6 +28,7 @@ Full procedure (launcher harness, ShellCheck vs HEAD, reading CI failures withou
 - With Frame Gen (WoW64):    `./scripts/l2_ctl.sh run l2suda-optimizado-plus --lsfg` *(add `--no-vkbasalt` to disable post-processing)*
 - Graphics A/B (arrow keys):  `./scripts/l2_ctl.sh run l2suda-optimizado-plus --ab` *(↑ prod · ↓ variant 2 · ← variant 3 · → off; roadmap: `docs/SHADER_ROADMAP.md`)*
 - Auto A/B capture loop:      `./scripts/ab_capture.py --scene <name>` *(client launched with `--ab`, character parked; only spare XF86Launch keys, no game input)*
+- FPS/frametime telemetry:   `./scripts/l2_ctl.sh run l2suda-optimizado --mangohud` *(MangoHud is opt-in since 2026-12-24: loaded, it made most exits end in SIGKILL rc=137; CSV with Shift_L+F2)*
 - PvP Reflex A/B (no LSFG):  `./scripts/l2_ctl.sh run l2suda-optimizado --reflex` *(experimental `VK_NV_low_latency2`)*
 - RAM Page-Cache Pre-Warm:   `./scripts/l2_ctl.sh prewarm l2suda-optimizado-plus`
 - Siege / Ultra-FPS:         `./scripts/l2_ctl.sh run l2suda-optimizado --asedio` *(own Option.ini per mode; no Vulkan: `--wined3d`)*

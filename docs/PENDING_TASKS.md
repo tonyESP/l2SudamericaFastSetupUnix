@@ -9,7 +9,7 @@ Orden recomendado: **P0 → P1 → P2**. Dentro de cada prioridad, de arriba aba
 
 ## ▶ Próxima sesión
 
-- **Siguiente: T4** (SIGKILL al salir, 4 de 5 salidas): las dos salidas de diagnóstico (`WINEDEBUG=+seh,+process`; y `--no-vkbasalt` con `MANGOHUD=0`) van antes que todo lo demás. Hipótesis a contrastar primero: autoterminación del cliente (`TerminateProcess` sobre sí mismo, que wineserver ejecuta con SIGKILL), lo que lo haría inocuo. En la misma sesión de juego, el A/B de **T1** en Giran (`RenderActorLimited=5` con `perf_probe`).
+- **Siguiente: T1** (A/B de `RenderActorLimited=5` en Giran con `perf_probe`; MangoHud ahora con `--mangohud`). T4 resuelto 2026-12-24 (ver Hechas).
 - **Después: lote 4**, solo los pasos que reducen bugs (2–4 y `fxc` en CI); el resto, solo si no retrasa la vuelta a **T1** (cuello de CPU en Giran). Los bugs del review externo están hechos (ver "Hechas").
 
 - **Review duro 2026-12-23: lote 4 (arquitectura), pendiente.** Lotes 1–3 hechos (ver "Hechas"). Informe completo en Engram (`review/2026-12-23-hard-review`, #847). Orden acordado, cada paso con TDD y verificación según la skill `l2-dev-verification`:
@@ -95,14 +95,6 @@ Orden recomendado: **P0 → P1 → P2**. Dentro de cada prioridad, de arriba aba
 
 ## P2 — Estabilidad
 
-### T4. SIGKILL (rc=137) al salir del juego (no solo en Giran)
-- 2026-12-23: dos salidas seguidas con `rc=137` (SIGKILL); en la segunda el cliente escribió `Option.ini` 1 s antes, así que algo mata el proceso tras el guardado normal. No quedaron relays huérfanos. La tercera salida del día (14:17, sesión `--ab`) fue limpia, `rc=0`: el fallo no es sistemático.
-- 2026-12-23 23:42: otra salida con `rc=137` desde **Timak Outpost** (zona de campo, no ciudad), sesión normal sin `--ab`; `Option.ini` guardado 1 s antes (23:42:58 → 23:42:59). **Descarta la hipótesis de ciudad densa**: el SIGKILL llega tras el guardado normal en cualquier zona. Llevamos 3 de 4 salidas de hoy con 137. Hipótesis nuevas que contrastar: el propio Wine/wineserver matando el proceso al cerrar (p. ej. un hilo colgado en la salida, `CliExt.dll`, la capa vkBasalt/MangoHud al destruir el swapchain). Inocuo para la configuración: se guarda antes.
-- 2026-12-24 00:25: de nuevo `rc=137` tras salir desde el menú del juego, sesión normal con toda la cadena vkBasalt; `Option.ini` escrito en el mismo segundo. Van **4 de 5** salidas con 137 (2026-12-23/24): es sistemático, no ocasional. 2026-12-24 12:03: salida **limpia** (`rc=0`) tras 52 min, sesión normal sin `--ab` y con toda la cadena: van 4 de 6; ni `--ab` ni la cadena vkBasalt bastan para explicarlo. El lanzador limpia bien igualmente (relay, slot, procesos). **Prioridad**: las dos salidas de diagnóstico de abajo van antes que el resto del lote 4 (así figura en "Próxima sesión").
-- **Estado**: solo silenciado (`ShowCrashDialog=0` en `user.reg`), no corregido. Diagnóstico previo: destrucción de muchos actores/mallas dinámicas al cerrar en ciudades densas (Engram, "Diagnosed Giran Exit GPF").
-- **Primer paso**: salir una vez con `WINEDEBUG=+seh,+process` (cualquier zona) y guardar la traza; otra vez con `--no-vkbasalt` y `MANGOHUD=0` para descartar las capas Vulkan. Valorar si afecta a la persistencia de `Option.ini`/UI (el cliente guarda al salir).
-- **Hecho cuando**: se entiende la causa y, o bien hay mitigación ban-safe, o se documenta que es inocuo (no pierde configuración).
-
 ### T4b. Relays `l2_auth_proxy` huérfanos — **casi hecho (2026-12-23, `a67588e`)**
 - Hoy el relay es del prefijo (`relay_<prefijo>.pid`): lo para el último lanzador que sale, y `stop` suelta los que queden de lanzadores forzados (test `TestSharedRelay`). Queda abierto: relays de antes de este cambio, sin fichero, siguen siendo invisibles para `stop`.
 - **Evidencia (2026-12-22)**: tras salidas forzadas (rc=137) quedaron 9 relays en 21060–21068 y `l2_ctl.sh stop all` no los veía; el siguiente login se quedaba colgado (cuenta aún "online"). Se mataron a mano por PID.
@@ -143,6 +135,7 @@ Orden recomendado: **P0 → P1 → P2**. Dentro de cada prioridad, de arriba aba
 
 ## Hechas
 
+- **T4, SIGKILL (`rc=137`) al salir** (2026-12-24): era MangoHud. Con él cargado, 4 de 6 salidas acabaron en 137. Bash decía `Terminado (killed)` y no hubo OOM. La traza `WINEDEBUG=+timestamp,+seh,+process` del cierre de Windows era idéntica línea por línea en las salidas limpias y en las de 137. El perfil plus (3 de 3 con 137) salió limpio sin capas y también con solo vkBasalt. Mitigación: MangoHud opt-in (`--mangohud` / `L2_MANGOHUD=1`; test `test_launcher_layers`). Falta la prueba inversa (plus con solo MangoHud → 137): si vuelve a aparecer un 137 sin MangoHud, reabrir. Mecanismo probable, sin comprobar en el código de Wine: wineserver mata con SIGKILL un proceso que tarda en salir, con el hilo NVML de MangoHud colgado al cerrar.
 - **Texel de la pirámide en `l2bloom`** (2026-12-24, `fc7f0cb`): `L2B_TEXEL` desde el tamaño entero real del nivel (Down5 a 1008 px: 1/7, no 1/7.875), tests que evalúan las macros a 5 resoluciones (`tests/hlsl_expr.py`). `l2_gi.fx` no cambia (ya usaba `L2G_TSIZE`; ajustar el tap a la esquina desplazaría hasta 1 texel). Los modelos offline usaban otra rejilla (PIL `reduce` redondea hacia arriba) y `resize(BOX)` en float borraba una luz aislada: ahora `pyramid()`/`box_resize` con los tamaños del shader. Diferencia del modelo en capturas reales: bloom máx. 8/255 junto a luces, HUD bit-exacto. Sin A/B in-game (arreglo de corrección; mirar antorchas en la próxima partida).
 - **Bugs del review externo** (2026-12-23, `69d39ca`…`ef0f8f6`), cada uno con su test primero:
   - `flock -w 5` bajo `set -e` ya no aborta `stop` ni el cleanup: avisa y suelta el relay.

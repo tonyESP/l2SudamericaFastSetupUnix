@@ -20,6 +20,7 @@ cannot tell a saturated UE2.5 main thread from a busy GPU or a disk stall. This 
              sin-foco  the game window was not focused (L2 throttles itself to 1 FPS; excluded)
 Usage:
   ./scripts/perf_probe.py record [--period 0.5]        # start before or after the game, Ctrl+C to stop
+  (the MangoHud CSV needs the client launched with `l2_ctl.sh run <id> --mangohud`, then Shift_L+F2)
   ./scripts/perf_probe.py analyze [--mangohud CSV] [--probe JSONL] [--json]   # default: latest of each in logs/
 Caveat: a Wine thread that spins while waiting also reads ~100 %, so "cpu-hilo" means "one thread is the
 bottleneck or spins"; the thread name (L2.exe main thread vs dxvk-cs / dxvk-submit) says which.

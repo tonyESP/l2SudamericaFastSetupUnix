@@ -330,6 +330,7 @@ cmd_run() {
     local cli_reflex=0
     local cli_msn=0
     local cli_ab=0
+    local cli_mangohud=0
     local cli_mode=""
     while [[ $# -gt 0 ]]; do
         case "$1" in
@@ -355,6 +356,9 @@ cmd_run() {
                 ;;
             --no-vkbasalt)
                 cli_no_vkbasalt=1
+                ;;
+            --mangohud)
+                cli_mangohud=1
                 ;;
             --reflex)
                 cli_reflex=1
@@ -1004,7 +1008,12 @@ cmd_run() {
     #   3. vkbasalt/xdg* -> prepended last (innermost, closest to DXVK)
     # Final XDG_DATA_DIRS: vkbasalt/xdg64:lsfg_vk/xdg:mangohud/xdg:...
     # Runtime chain: DXVK -> vkBasalt 64-bit -> lsfg-vk -> MangoHud v0.8.4 -> ICD
-    if [[ "${opt_mangohud}" == "1" ]]; then
+    # MangoHud is opt-in (--mangohud / L2_MANGOHUD=1) on top of the profile's "mangohud" flag: loaded, 4 of 6 exits
+    # ended in SIGKILL (rc=137, wineserver killing a process slow to exit) and none without it (2026-12-24), and
+    # its NVML thread burns ~20-25 % of a core without reading this hybrid laptop's GPU. Turn it on to measure.
+    if [[ "${opt_mangohud}" == "1" && "${cli_mangohud}" != "1" && "${L2_MANGOHUD:-0}" != "1" ]]; then
+        log_info "MangoHud desactivado (para medir FPS: --mangohud o L2_MANGOHUD=1)."
+    elif [[ "${opt_mangohud}" == "1" ]]; then
         local default_mh_cfg="position=top-right,fps,fps_metrics=0.01,frametime,frame_timing=1,cpu_stats,gpu_stats,font_size=18,background_alpha=0.45,toggle_hud=Shift_R+F12,output_folder=${L2_LOGS_DIR},toggle_logging=Shift_L+F2,log_interval=0"
         if [[ "${opt_dxvk}" == "1" && -d "${L2_TOOLS_DIR}/mangohud/xdg/vulkan/implicit_layer.d" ]]; then
             export XDG_DATA_DIRS="${L2_TOOLS_DIR}/mangohud/xdg:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
@@ -1442,7 +1451,7 @@ else:
 }
 
 usage() {
-    echo "Uso: $0 {list|doctor|prewarm [server_id]|download <args>|update [id|all] [--check]|setup <server_id>|run <server_id> [--asedio|--wined3d|--mode M] [--lsfg] [--no-vkbasalt] [--reflex] [--msn] [--ab]|stop [server_id|all]}"
+    echo "Uso: $0 {list|doctor|prewarm [server_id]|download <args>|update [id|all] [--check]|setup <server_id>|run <server_id> [--asedio|--wined3d|--mode M] [--lsfg] [--no-vkbasalt] [--mangohud] [--reflex] [--msn] [--ab]|stop [server_id|all]}"
     echo ""
     echo "Comandos:"
     echo "  list                     Lista los servidores y el estado de clientes y prefijos"
@@ -1451,7 +1460,7 @@ usage() {
     echo "  download <args>          Gestiona la descarga y extracción de clientes (download_clients.sh)"
     echo "  update [id|all] [--check] Sincroniza parches oficiales, espeja perfiles preservando QoL y re-parchea D3DDrv.dll"
     echo "  setup <server_id>        Aprovisiona de forma desatendida el prefijo Wine y aplica el fine-tuning"
-    echo "  run <server_id> [--lsfg] Lanza el juego con aceleración NVIDIA y DXVK (opcional: --lsfg [--lsfg-mult N] [--no-vkbasalt] [--reflex] [--msn] [--ab])"
+    echo "  run <server_id> [--lsfg] Lanza el juego con aceleración NVIDIA y DXVK (opcional: --lsfg [--lsfg-mult N] [--no-vkbasalt] [--mangohud] [--reflex] [--msn] [--ab])"
     echo "                           Modos: --asedio (máximos FPS, Option.ini propio), --wined3d (sin Vulkan)"
     echo "  stop [server_id|all]     Detiene limpiamente las instancias de L2 y libera bloqueos dual-box"
     echo ""
