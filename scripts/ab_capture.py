@@ -26,7 +26,7 @@ import re
 import sys
 import time
 from dataclasses import dataclass
-from typing import Dict, List, Optional, Sequence
+from typing import Dict, List, Optional, Sequence, TypedDict
 
 PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 DEFAULT_CONF = os.path.join(PROJECT_ROOT, "tools", "vkbasalt", "vkBasalt.ab.conf")
@@ -97,7 +97,12 @@ def _spare(binding: str, what: str) -> str:
     raise ValueError(f"{what} = '{binding}' no tiene tecla de reserva XF86* (la config A/B debe declararla)")
 
 
-def spare_keys(conf: Dict[str, str]) -> Dict[str, object]:
+class SpareKeys(TypedDict):
+    toggle: str                # key that turns the whole chain off (XF86Launch*)
+    variants: Dict[int, str]   # variant number -> its spare key
+
+
+def spare_keys(conf: Dict[str, str]) -> SpareKeys:
     chains = variant_chains(conf)
     if len(chains) < 2:
         raise ValueError("la config no declara effects2: no hay variantes que comparar (¿lanzado sin --ab?)")
@@ -139,19 +144,23 @@ RESET_ATTEMPTS = 3
 STEP_ATTEMPTS = 2
 
 
-def perform(step: Step, xs, log, keys: Dict[str, object], timeout: float = 2.0) -> bool:
+def perform(step: Step, xs, log, keys: SpareKeys, timeout: float = 2.0) -> bool:
     """Press the key(s) of one plan step until the layer log confirms it. A lost press is retried; a toggle is
     retried only after a full timeout without its log line (a late line would otherwise toggle twice)."""
-    variants = keys["variants"]  # type: ignore[index]
+    variants = keys["variants"]
     if step.action == "reset":
         for _ in range(RESET_ATTEMPTS):
-            xs.press(variants[2])                          # type: ignore[index]
+            xs.press(variants[2])
             log.wait_for("effect variant 2", timeout=timeout / 2)
-            xs.press(variants[1])                          # type: ignore[index]
+            xs.press(variants[1])
             if log.wait_for(step.expect, timeout=timeout):
                 return True
         return False
-    key = keys["toggle"] if step.action == "toggle" else variants[step.variant]  # type: ignore[index]
+    if step.action == "toggle":
+        key = keys["toggle"]
+    else:
+        assert step.variant is not None, step
+        key = variants[step.variant]
     for _ in range(STEP_ATTEMPTS):
         xs.press(key)
         if step.expect is None or log.wait_for(step.expect, timeout=timeout):

@@ -328,6 +328,7 @@ def render_png(params: Params):
         raise ValueError(f"lut_size {n} fuera de rango para PNG [2,128]")
     img = Image.new("RGB", (n * n, n))
     px = img.load()
+    assert px is not None
     inv = 1.0 / (n - 1)
     for b in range(n):
         for gg in range(n):

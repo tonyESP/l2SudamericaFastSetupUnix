@@ -15,7 +15,7 @@ import json
 import math
 import os
 import sys
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, Iterable, List, Optional, Tuple, cast
 
 from PIL import Image
 
@@ -86,7 +86,7 @@ def analyze(img: Image.Image) -> Dict[str, object]:
 def preview(img: Image.Image) -> Image.Image:
     """False colour for eyes: world grey by log-depth (white = far), HUD black, sky blue, near-sky magenta."""
     out = []
-    for r, g, b in img.convert("RGB").getdata():
+    for r, g, b in cast(Iterable[Tuple[int, int, int]], img.convert("RGB").getdata()):
         cls, omd = decode(r, g, b)
         if cls == "hud":
             out.append(HUD_RGB)

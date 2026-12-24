@@ -26,7 +26,7 @@ import subprocess
 import sys
 import threading
 import time
-from typing import Dict, List, Optional, Sequence, Tuple
+from typing import Dict, List, Optional, Sequence, Tuple, TypedDict
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import ab_capture as abc  # noqa: E402
@@ -78,7 +78,13 @@ def paired_delta(a: Sequence[float], b: Sequence[float]) -> Tuple[float, float]:
     return mean, _T95.get(n - 1, 2.0) * sd / math.sqrt(n)
 
 
-def summarize(cycles: List[Dict[str, float]], pairs: Sequence[Tuple[str, str]]) -> Dict[str, object]:
+class Summary(TypedDict):
+    cycles: int                              # cycles that measured every mode of every pair
+    modes: Dict[str, float]                  # mode -> mean GPU ms per frame
+    deltas: Dict[str, Tuple[float, float]]   # "a-b" -> (mean difference, 95 % half-width)
+
+
+def summarize(cycles: List[Dict[str, float]], pairs: Sequence[Tuple[str, str]]) -> Summary:
     full = [c for c in cycles if all(k in c for p in pairs for k in p)]
     modes = sorted({k for c in cycles for k in c})
     return {
@@ -131,7 +137,7 @@ class Switcher:
     Mirrors basalt.cpp: selecting the ACTIVE variant with effects on logs nothing (so it is skipped), selecting
     any variant while effects are off turns them on and logs "effect variant N"."""
 
-    def __init__(self, xs, log, keys: Dict[str, object]) -> None:
+    def __init__(self, xs, log, keys: abc.SpareKeys) -> None:
         self.xs, self.log, self.keys = xs, log, keys
         self.on, self.active = True, 1
 
@@ -212,9 +218,9 @@ def run(args: argparse.Namespace) -> int:
     s = summarize(cycles, pairs)
     print(f"\nCoste GPU por frame (ms a reloj máximo {clock_max:.0f} MHz, {args.fps:.0f} FPS, "
           f"{s['cycles']} ciclos):")
-    for k, v in s["modes"].items():  # type: ignore[union-attr]
+    for k, v in s["modes"].items():
         print(f"  {labels[k]:>14s}: {v:.2f} ms")
-    for k, (mean, half) in s["deltas"].items():  # type: ignore[union-attr]
+    for k, (mean, half) in s["deltas"].items():
         a, b = k.split("-")
         print(f"  {labels[a]} - {labels[b]}: {mean:+.2f} ± {half:.2f} ms")
     os.makedirs(args.out, exist_ok=True)

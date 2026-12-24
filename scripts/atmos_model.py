@@ -169,7 +169,7 @@ def local_fog_grid(lin: List[List[RGBf]], sky: List[List[bool]],
                     gs += g
             local = _desat([acc[i] / ws for i in range(3)], p["L2A_FOG_DESAT"]) if ws > 0 else glob
             trust = min((ws / gs) / LOCAL_MIN, 1.0)
-            orow.append(tuple(glob[i] + (local[i] - glob[i]) * trust for i in range(3)))  # type: ignore[misc]
+            orow.append(tuple(glob[i] + (local[i] - glob[i]) * trust for i in range(3)))
         out.append(orow)
     return out  # type: ignore[return-value]
 

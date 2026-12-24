@@ -61,6 +61,16 @@ class TestDeclaredDependencies(unittest.TestCase):
                    if DIST_OF.get(mod, mod).lower() not in reqs}
         self.assertEqual(missing, {}, "add these to requirements-dev.txt (CI installs only what is declared)")
 
+    def test_ci_type_checks_the_tools(self):
+        # mypy.ini sets the files (scripts/) and the strictness; CI fails on any type error before the unit tests
+        with open(os.path.join(PROJECT_ROOT, "scripts", "dev", "ci_verify.sh"), encoding="utf-8") as f:
+            job = f.read()
+        self.assertIn("python3 -m mypy\n", job)
+        self.assertLess(job.index("python3 -m mypy"), job.index("python3 -m unittest"))
+        with open(REQS, encoding="utf-8") as f:
+            self.assertRegex(f.read(), r"(?m)^mypy==\d")
+        self.assertTrue(os.path.isfile(os.path.join(PROJECT_ROOT, "mypy.ini")))
+
     def test_ci_pins_exact_versions(self):
         for name, line in declared().items():
             self.assertRegex(line, r"==\d", f"{name}: pin an exact version so CI is reproducible")

@@ -2,3 +2,5 @@
 # Runtime scripts only need the standard library; the offline image models and their tests need Pillow.
 # Dev machine runs the system Pillow 10.2 (Ubuntu/Mint python3-pil); both versions pass the suite.
 pillow==13.0.0
+# Static types of scripts/ (mypy.ini), checked by the CI job before the unit tests.
+mypy==2.5.0

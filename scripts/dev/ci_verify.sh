@@ -27,6 +27,10 @@ gcc -shared -fPIC -O2 -Wall -Wextra -Werror \
     -o tools/shims/lib/x86_64-linux-gnu/l2_auth_redir.so -ldl
 echo "::endgroup::"
 
+echo "::group::Static types (mypy.ini: scripts/)"
+python3 -m mypy
+echo "::endgroup::"
+
 echo "::group::Build the offline shader compiler (fxc)"
 scripts/dev/ci_fxc.sh
 echo "::endgroup::"

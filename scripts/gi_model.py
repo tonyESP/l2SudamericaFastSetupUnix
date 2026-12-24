@@ -160,7 +160,7 @@ def apply(img: Image.Image, depth: List[List[float]], params: Optional[Dict[str,
     px = list(img.getdata())
     lin = [tuple((v / 255.0) ** GAMMA for v in c) for c in px]
     dflat = [depth[i // w][i % w] for i in range(w * h)]
-    pyr = Pyramid(lin, dflat, (w, h))  # type: ignore[arg-type]
+    pyr = Pyramid(lin, dflat, (w, h))
     out = []
     for i, src in enumerate(px):
         d = dflat[i]
@@ -168,7 +168,7 @@ def apply(img: Image.Image, depth: List[List[float]], params: Optional[Dict[str,
             out.append(src)
             continue
         env = pyr.gather(i % w, i // w, log_z(d), p["L2G_SIGMA"])
-        res = shade(lin[i], env, p) if env else None  # type: ignore[arg-type]
+        res = shade(lin[i], env, p) if env else None
         if res is None:
             out.append(src)
             continue
@@ -182,15 +182,15 @@ def apply(img: Image.Image, depth: List[List[float]], params: Optional[Dict[str,
 def preview(capture_dir: str, params: Optional[Dict[str, float]] = None, grade: bool = True,
             scale: int = 1, out: Optional[str] = None) -> str:
     import bloom_model as bm  # same directory: probe decoding and grade
-    img = Image.open(os.path.join(capture_dir, "0_off_0.png")).convert("RGB")
+    img: Image.Image = Image.open(os.path.join(capture_dir, "0_off_0.png")).convert("RGB")
     probe = [f for f in sorted(os.listdir(capture_dir))
              if "l2dp" in f and f.endswith(".png") and "preview" not in f]
     if not probe:
         raise SystemExit(f"sin captura de la sonda l2dp en {capture_dir} (profundidad)")
-    pr = Image.open(os.path.join(capture_dir, probe[0]))
+    pr: Image.Image = Image.open(os.path.join(capture_dir, probe[0]))
     if scale > 1:
         size = (img.size[0] // scale, img.size[1] // scale)
-        img, pr = img.resize(size, Image.NEAREST), pr.resize(size, Image.NEAREST)
+        img, pr = img.resize(size, Image.Resampling.NEAREST), pr.resize(size, Image.Resampling.NEAREST)
     res = apply(img, bm._probe_depth(pr), params)
     if grade:
         res = bm._grade(res, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),

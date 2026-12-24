@@ -20,7 +20,7 @@ import argparse
 import json
 import os
 import sys
-from typing import Dict, List, Optional, Sequence, Tuple
+from typing import Dict, Iterable, List, Optional, Sequence, Tuple, cast
 
 from PIL import Image
 
@@ -176,8 +176,8 @@ def bloom_buffer(emit: List[List[RGBf]], size: Tuple[int, int]) -> List[Image.Im
     up = down[-1]
     for lvl in range(LEVELS - 2, -1, -1):
         sz = down[lvl][0].size
-        up = [_add(u.resize(sz, Image.BILINEAR), d) for u, d in zip(up, down[lvl])]
-    return [pl.resize(size, Image.BILINEAR) for pl in up]
+        up = [_add(u.resize(sz, Image.Resampling.BILINEAR), d) for u, d in zip(up, down[lvl])]
+    return [pl.resize(size, Image.Resampling.BILINEAR) for pl in up]
 
 
 def _add(a: Image.Image, b: Image.Image) -> Image.Image:
@@ -193,7 +193,7 @@ def apply(img: Image.Image, depth: List[List[float]], params: Optional[Dict[str,
     px = list(img.getdata())
     lin = [[tuple((v / 255.0) ** GAMMA for v in px[y * w + x]) for x in range(w)] for y in range(h)]
     hud = [[depth[y][x] <= HUD_DEPTH for x in range(w)] for y in range(h)]
-    grid = grid_luma(lin, hud)  # type: ignore[arg-type]
+    grid = grid_luma(lin, hud)
     sky_k = p["L2B_SKY"]
     qw, qh = (w + BLOCK - 1) // BLOCK, (h + BLOCK - 1) // BLOCK
     zero = (0.0, 0.0, 0.0)
@@ -273,7 +273,7 @@ def _grade(img: Image.Image, grade_json: str) -> Image.Image:
         params = json.load(f)
     cache: Dict[Tuple[int, int, int], Tuple[int, int, int]] = {}
     out = []
-    for c in img.getdata():
+    for c in cast(Iterable[Tuple[int, int, int]], img.getdata()):
         if c not in cache:
             cache[c] = tuple(min(255, max(0, int(round(v * 255))))  # type: ignore[assignment]
                              for v in g.grade(tuple(v / 255 for v in c), params))
