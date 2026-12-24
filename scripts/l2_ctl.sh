@@ -410,9 +410,10 @@ cmd_run() {
         exit 1
     fi
 
-    # Perfil + modo (servers.json "modes": --asedio, --wined3d) resueltos por run_modes.py
-    local cfg_json _cfg_rc=0
-    cfg_json=$(l2py "${SCRIPT_DIR}/run_modes.py" config "${L2_CONFIG_DIR}/servers.json" "${s_id}" "${cli_mode}") || _cfg_rc=$?
+    # Perfil + modo (servers.json "modes": --asedio, --wined3d) resueltos por run_modes.py -> l2config.py, como
+    # líneas CLAVE=VALOR (CONFIG_FIELDS): un campo desconocido o ausente aborta en vez de desplazar los demás
+    local cfg_kv _cfg_rc=0
+    cfg_kv=$(l2py "${SCRIPT_DIR}/run_modes.py" config "${L2_CONFIG_DIR}/servers.json" "${s_id}" "${cli_mode}") || _cfg_rc=$?
     if (( _cfg_rc == 1 )); then
         log_error "config/servers.json no es válido (errores arriba; ./scripts/l2config.py validate)."
         exit 1
@@ -424,29 +425,42 @@ cmd_run() {
         exit 1
     fi
 
-    local exe_rel runner_name proxy_host proxy_port opt_dxvk opt_mangohud opt_esync opt_fsync opt_af16x opt_gamemode opt_cpu_pinning opt_tcp_nodelay opt_ram_prewarm opt_vkbasalt opt_lsfg
-    local mode_option_slot mode_option_template mode_dxvk_template
-    {
-        read -r exe_rel
-        read -r runner_name
-        read -r proxy_host
-        read -r proxy_port
-        read -r opt_dxvk
-        read -r opt_mangohud
-        read -r opt_esync
-        read -r opt_fsync
-        read -r opt_af16x
-        read -r opt_gamemode
-        read -r opt_cpu_pinning
-        read -r opt_tcp_nodelay
-        read -r opt_ram_prewarm
-        read -r opt_vkbasalt
-        read -r opt_lsfg
-        read -r mode_option_slot
-        # sin modo, las plantillas van vacías al final y $(...) se come esos saltos de línea: read llega a EOF
-        read -r mode_option_template || mode_option_template=""
-        read -r mode_dxvk_template || mode_dxvk_template=""
-    } <<< "${cfg_json}"
+    local exe_rel="" runner_name="" proxy_host="" proxy_port="" opt_dxvk="" opt_mangohud="" opt_esync="" opt_fsync=""
+    local opt_af16x="" opt_gamemode="" opt_cpu_pinning="" opt_tcp_nodelay="" opt_ram_prewarm="" opt_vkbasalt="" opt_lsfg=""
+    local mode_option_slot="" mode_option_template="" mode_dxvk_template=""
+    local _cfg_key _cfg_val _cfg_n=0
+    while IFS='=' read -r _cfg_key _cfg_val; do
+        [[ -z "${_cfg_key}" ]] && continue
+        case "${_cfg_key}" in
+            executable) exe_rel="${_cfg_val}" ;;
+            runner) runner_name="${_cfg_val}" ;;
+            proxy_host) proxy_host="${_cfg_val}" ;;
+            proxy_port) proxy_port="${_cfg_val}" ;;
+            dxvk) opt_dxvk="${_cfg_val}" ;;
+            mangohud) opt_mangohud="${_cfg_val}" ;;
+            wine_esync) opt_esync="${_cfg_val}" ;;
+            wine_fsync) opt_fsync="${_cfg_val}" ;;
+            nvidia_af_16x) opt_af16x="${_cfg_val}" ;;
+            gamemode) opt_gamemode="${_cfg_val}" ;;
+            cpu_pinning) opt_cpu_pinning="${_cfg_val}" ;;
+            tcp_nodelay) opt_tcp_nodelay="${_cfg_val}" ;;
+            ram_prewarm) opt_ram_prewarm="${_cfg_val}" ;;
+            vkbasalt) opt_vkbasalt="${_cfg_val}" ;;
+            lsfg) opt_lsfg="${_cfg_val}" ;;
+            option_slot) mode_option_slot="${_cfg_val}" ;;
+            option_template) mode_option_template="${_cfg_val}" ;;
+            dxvk_template) mode_dxvk_template="${_cfg_val}" ;;
+            *)
+                log_error "run_modes.py config devolvió un campo desconocido: '${_cfg_key}'"
+                exit 1
+                ;;
+        esac
+        _cfg_n=$((_cfg_n + 1))
+    done <<< "${cfg_kv}"
+    if (( _cfg_n != 18 )) || [[ -z "${exe_rel}" || -z "${mode_option_slot}" ]]; then
+        log_error "run_modes.py config devolvió ${_cfg_n} de 18 campos: lanzador y run_modes.py desincronizados."
+        exit 1
+    fi
     if [[ -n "${cli_mode}" ]]; then
         log_info "Modo de arranque: ${cli_mode}"
     fi

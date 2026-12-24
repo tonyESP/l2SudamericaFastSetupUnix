@@ -6,7 +6,7 @@ uses the siege templates; wined3d drops DXVK). A mode with option_template has i
 slot changes, the active Option.ini is stored as Option.<old>.ini and Option.<new>.ini (or the template) takes its
 place, so in-game changes in one mode never leak into the other. Profiles without a mode use slot "diario".
 
-  run_modes.py config <servers.json> <profile> <mode|"">   one value per line, in CONFIG_FIELDS order
+  run_modes.py config <servers.json> <profile> <mode|"">   KEY=VALUE lines, every CONFIG_FIELDS name in order
   run_modes.py option <system_dir> <slot> [--template F]    prints switched | unchanged | recovered | seeded
   run_modes.py get <servers.json> <profile> <mode|""> <field>  one value, by CONFIG_FIELDS name
   run_modes.py profiles <servers.json>                     one profile id per line
@@ -17,7 +17,7 @@ import os
 import re
 import shutil
 import sys
-from typing import Any, List, Mapping, Optional
+from typing import Any, List, Mapping, Optional, Tuple
 
 import l2config
 from l2config import DEFAULT_SLOT, FLAGS, MODE_KEYS  # noqa: F401  (re-exported for the tests)
@@ -28,12 +28,17 @@ CONFIG_FIELDS = ("executable", "runner", "proxy_host", "proxy_port") + FLAGS + (
 _SLOT_RE = re.compile(r"^[a-z0-9_-]+$")
 
 
-def config_lines(data: Mapping[str, Any], profile: str, mode: str) -> List[str]:
+def config_pairs(data: Mapping[str, Any], profile: str, mode: str) -> List[Tuple[str, str]]:
+    """The launcher's fields as (CONFIG_FIELDS name, value); ValueError if a value would break KEY=VALUE lines."""
     cfg = l2config.resolve(data, profile, mode)
     values = [cfg["executable"], cfg["runner"], cfg["auth_proxy"]["host"], str(cfg["auth_proxy"]["port"])]
     values += ["1" if cfg[k] else "0" for k in FLAGS]
     values += [cfg["option_slot"], cfg["option_template"], cfg["mode_dxvk_template"]]
-    return [str(v) for v in values]
+    pairs = list(zip(CONFIG_FIELDS, (str(v) for v in values)))
+    for key, value in pairs:
+        if "\n" in value or "\r" in value:
+            raise ValueError(f"{profile}: '{key}' contiene un salto de línea")
+    return pairs
 
 
 def _write_atomic(path: str, data: bytes) -> None:
@@ -139,17 +144,20 @@ def main(argv: List[str]) -> int:
 
     if args.cmd in ("config", "get"):
         try:
-            lines = config_lines(data, args.profile, args.mode)
+            pairs = config_pairs(data, args.profile, args.mode)
         except l2config.UnknownProfile as exc:
             print(exc.args[0], file=sys.stderr)
             return 2
         except l2config.UnknownMode as exc:
             print(exc.args[0], file=sys.stderr)
             return 3
+        except ValueError as exc:
+            print(f"[servers.json] {exc}", file=sys.stderr)
+            return 1
         if args.cmd == "get":
-            print(dict(zip(CONFIG_FIELDS, lines))[args.field])
+            print(dict(pairs)[args.field])
         else:
-            print("\n".join(lines))
+            print("\n".join(f"{k}={v}" for k, v in pairs))
         return 0
 
     try:

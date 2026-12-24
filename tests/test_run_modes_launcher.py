@@ -77,6 +77,23 @@ class TestLauncherModes(unittest.TestCase):
         self.assertEqual(res.returncode, 1)
         self.assertIn("Modo de arranque no válido", res.stdout + res.stderr)
 
+    def fake_config(self, body):
+        # run_modes.py config replaced in the tree by a script printing `body`: the launcher must not start wine
+        path = os.path.join(self.t.root, "scripts", "run_modes.py")
+        with open(path, "w") as f:
+            f.write("import sys\nif sys.argv[1] == 'config':\n    sys.stdout.write(%r)\n" % body)
+        res = self.t.run()
+        self.assertEqual(res.returncode, 1, res.stdout + res.stderr)
+        self.assertFalse(os.path.exists(os.path.join(self.t.root, "wine_env.txt")), "wine must not run")
+        return res.stdout + res.stderr
+
+    def test_unknown_config_field_aborts(self):
+        self.assertIn("campo desconocido: 'turbo'", self.fake_config("executable=system/L2.exe\nturbo=1\n"))
+
+    def test_missing_config_field_aborts(self):
+        # the old positional read shifted every later value instead (a missing runner became the proxy host)
+        self.assertIn("desincronizados", self.fake_config("executable=system/L2.exe\noption_slot=diario\n"))
+
     def test_switch_refused_while_this_client_runs(self):
         holder = self.t.hold_game()  # an L2.exe of this client started outside the launcher
         self.addCleanup(stop_process, holder)

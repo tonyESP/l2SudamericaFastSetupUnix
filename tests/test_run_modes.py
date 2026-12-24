@@ -178,22 +178,31 @@ class TestCli(unittest.TestCase):
     def run_cli(self, *args):
         return subprocess.run([sys.executable, SCRIPT, *args], capture_output=True, text=True)
 
-    def test_config_prints_launcher_fields(self):
-        res = self.run_cli("config", SERVERS, "l2suda-optimizado", "asedio")
+    def config(self, profile, mode):
+        res = self.run_cli("config", SERVERS, profile, mode)
         self.assertEqual(res.returncode, 0, res.stderr)
-        lines = res.stdout.splitlines()
-        self.assertEqual(len(lines), len(run_modes.CONFIG_FIELDS))
-        f = dict(zip(run_modes.CONFIG_FIELDS, lines))
+        pairs = [line.split("=", 1) for line in res.stdout.splitlines()]
+        self.assertTrue(all(len(p) == 2 for p in pairs), res.stdout)
+        self.assertEqual([k for k, _ in pairs], list(run_modes.CONFIG_FIELDS), "every field, named, in order")
+        return dict(pairs)
+
+    def test_config_prints_launcher_fields(self):
+        f = self.config("l2suda-optimizado", "asedio")
         self.assertEqual(f["vkbasalt"], "0")
         self.assertEqual(f["dxvk"], "1")
         self.assertEqual(f["option_slot"], "asedio")
         self.assertEqual(f["dxvk_template"], "dxvk.siege.conf.template")
 
     def test_config_daily(self):
-        res = self.run_cli("config", SERVERS, "l2suda-optimizado", "")
-        f = dict(zip(run_modes.CONFIG_FIELDS, res.stdout.splitlines()))
+        f = self.config("l2suda-optimizado", "")
         self.assertEqual((f["vkbasalt"], f["option_slot"], f["dxvk_template"]), ("1", "diario", ""))
         self.assertEqual(f["option_template"], "Option.optimized.ini.template", "a missing Option.ini is seeded")
+
+    def test_config_refuses_values_that_break_the_protocol(self):
+        data = load()
+        data["servers"]["l2suda-optimizado"]["runner"] = "wine\nopt_lsfg=1"
+        with self.assertRaises(ValueError):
+            run_modes.config_pairs(data, "l2suda-optimizado", "")
 
     def test_get_one_field_by_name(self):
         res = self.run_cli("get", SERVERS, "l2suda-optimizado", "asedio", "option_template")
