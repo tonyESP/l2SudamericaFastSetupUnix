@@ -55,17 +55,10 @@ else
 fi
 
 # Locate Wine runner (honor servers.json declared runner before falling back to current/system)
-DECLARED_RUNNER=$(python3 -c '
-import json, sys
-cfg_path, server_id = sys.argv[1], sys.argv[2]
-try:
-    with open(cfg_path, "r", encoding="utf-8") as f:
-        data = json.load(f)
-    srv = data.get("servers", {}).get(server_id, {})
-    print(srv.get("runner") or data.get("default_runner", ""))
-except Exception:
-    pass
-' "${L2_CONFIG_DIR}/servers.json" "${SERVER_ID}")
+if ! DECLARED_RUNNER=$(python3 "${SCRIPT_DIR}/l2config.py" --servers-json "${L2_CONFIG_DIR}/servers.json" get "${SERVER_ID}" runner); then
+    log_error "No se pudo leer el perfil ${SERVER_ID} de config/servers.json (errores arriba)."
+    exit 1
+fi
 
 RUNNER_BIN=""
 if [[ "${WOW64_MODE}" == "1" ]]; then
@@ -102,17 +95,10 @@ fi
 "${WINESERVER}" -w
 
 # Extract winetricks packages dynamically from config/servers.json (SOLID Open/Closed)
-TRICKS_STR=$(python3 -c '
-import json, sys
-cfg_path, server_id = sys.argv[1], sys.argv[2]
-try:
-    with open(cfg_path, "r", encoding="utf-8") as f:
-        data = json.load(f)
-    tricks = data.get("servers", {}).get(server_id, {}).get("winetricks", [])
-    print(" ".join(tricks))
-except Exception:
-    pass
-' "${L2_CONFIG_DIR}/servers.json" "${SERVER_ID}")
+if ! TRICKS_STR=$(python3 "${SCRIPT_DIR}/l2config.py" --servers-json "${L2_CONFIG_DIR}/servers.json" get "${SERVER_ID}" winetricks | tr '\n' ' '); then
+    log_error "No se pudo leer winetricks de ${SERVER_ID} en config/servers.json."
+    exit 1
+fi
 
 TRICKS=()
 if [[ -n "${TRICKS_STR}" ]]; then

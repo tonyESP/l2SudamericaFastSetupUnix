@@ -18,6 +18,9 @@ import re
 import sys
 from typing import Dict, List, Optional
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import l2config  # noqa: E402
+
 TEMPLATE_ROOT = "/mnt/disk4u/L2"
 DEFAULT_DXVK_TEMPLATE = "dxvk.conf.template"
 Finding = Dict[str, str]
@@ -102,13 +105,21 @@ def _qol_findings(root: str, sid: str, srv: dict) -> List[Finding]:
                        + f" (./scripts/qol_overlay.py apply {sid}; se reaplica en cada 'l2_ctl.sh run')"}]
 
 
+def _error_profile(err: str) -> str:
+    """Profile an l2config error is about ("servers.<id>: ..."), or "-" for the rest of servers.json."""
+    where = err.split(":", 1)[0]
+    return where.split(".", 1)[1] if where.startswith("servers.") else "-"
+
+
 def audit(root: str) -> List[Finding]:
     findings: List[Finding] = []
     cfg = os.path.join(root, "config")
-    servers_text = _read(os.path.join(cfg, "servers.json"))
-    if servers_text is None:
+    if not os.path.isfile(os.path.join(cfg, "servers.json")):
         return [{"server": "-", "kind": "config", "detail": "config/servers.json no encontrado"}]
-    servers = json.loads(servers_text).get("servers", {})
+    try:
+        servers = l2config.load(os.path.join(cfg, "servers.json"))["servers"]
+    except l2config.ConfigError as exc:
+        return [{"server": _error_profile(err), "kind": "config", "detail": err} for err in exc.errors]
 
     for sid, srv in servers.items():
         sysdir = os.path.join(root, "clients", sid, "system")

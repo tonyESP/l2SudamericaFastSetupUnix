@@ -8,12 +8,14 @@ snapping [ClippingRange] back to slider-representable values).
 """
 
 import argparse
-import json
 import os
 import re
 import sys
 import tempfile
 from typing import Dict, List, Mapping, Optional, Sequence, Tuple
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import l2config  # noqa: E402
 
 CRASH_GUARDS: List[Tuple[str, str]] = [
     ("UseAGP", "False"),
@@ -149,12 +151,7 @@ def load_server_overrides(servers_json: str, server_id: str, mode: str = "") -> 
     """``option_overrides`` of a profile, or of its launch mode when the mode declares them (servers.json "modes").
 
     Raises KeyError if the profile or the mode is unknown."""
-    with open(servers_json, "r", encoding="utf-8") as f:
-        data = json.load(f)
-    srv = data["servers"][server_id]
-    if mode:
-        srv = {**srv, **data.get("modes", {})[mode]}
-    return srv.get("option_overrides", {}) or {}
+    return l2config.resolve(l2config.load(servers_json), server_id, mode)["option_overrides"]
 
 
 def main(argv: List[str]) -> int:
@@ -177,6 +174,9 @@ def main(argv: List[str]) -> int:
             overrides = load_server_overrides(args.servers_json, args.server, args.mode)
         except KeyError:
             print(f"[patch_option_ini] unknown server id or mode: {args.server} {args.mode}".rstrip(), file=sys.stderr)
+            return 2
+        except l2config.ConfigError as exc:
+            print(f"[patch_option_ini] config/servers.json no válido: {exc}", file=sys.stderr)
             return 2
     try:
         if args.skip_section or args.set:

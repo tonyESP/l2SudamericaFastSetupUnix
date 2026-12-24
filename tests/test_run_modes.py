@@ -64,31 +64,6 @@ class TestDeclaration(unittest.TestCase):
             self.assertLessEqual(set(m), allowed, name)
 
 
-class TestResolve(unittest.TestCase):
-    def test_overlay(self):
-        srv = {"dxvk": True, "vkbasalt": True, "option_overrides": {"Video": {"A": "1"}}}
-        modes = {"asedio": {"vkbasalt": False, "option_overrides": {}, "description": "x"}}
-        out = run_modes.resolve(srv, modes, "asedio")
-        self.assertEqual(out["vkbasalt"], False)
-        self.assertEqual(out["dxvk"], True)
-        self.assertEqual(out["option_overrides"], {})
-        self.assertEqual(srv["vkbasalt"], True, "input not mutated")
-
-    def test_no_mode_is_identity(self):
-        srv = {"dxvk": True}
-        self.assertEqual(run_modes.resolve(srv, {}, ""), srv)
-
-    def test_unknown_mode(self):
-        with self.assertRaises(KeyError):
-            run_modes.resolve({}, {"asedio": {}}, "turbo")
-
-    def test_option_slot(self):
-        modes = load()["modes"]
-        self.assertEqual(run_modes.option_slot(modes, ""), "diario")
-        self.assertEqual(run_modes.option_slot(modes, "wined3d"), "diario")
-        self.assertEqual(run_modes.option_slot(modes, "asedio"), "asedio")
-
-
 class TestOptionSwap(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()

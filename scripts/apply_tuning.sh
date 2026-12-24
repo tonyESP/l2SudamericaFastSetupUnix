@@ -22,11 +22,13 @@ if [[ -z "${SERVER_ID}" ]]; then
 fi
 
 # Validar el perfil ANTES de cualquier escritura (option_overrides/dxvk_template son declarativos por perfil)
-if ! python3 -c '
-import json, sys
-sys.exit(0 if sys.argv[2] in json.load(open(sys.argv[1], encoding="utf-8")).get("servers", {}) else 1)
-' "${L2_CONFIG_DIR}/servers.json" "${SERVER_ID}"; then
+cfg_rc=0
+python3 "${SCRIPT_DIR}/l2config.py" --servers-json "${L2_CONFIG_DIR}/servers.json" check "${SERVER_ID}" || cfg_rc=$?
+if (( cfg_rc == 2 )); then
     log_error "Perfil desconocido en config/servers.json: ${SERVER_ID}"
+    exit 1
+elif (( cfg_rc != 0 )); then
+    log_error "config/servers.json no es válido (errores arriba)."
     exit 1
 fi
 
@@ -42,18 +44,14 @@ log_info "Aplicando fine-tuning a: ${SERVER_ID}..."
 
 DXVK_TEMPLATE="${L2_CONFIG_DIR}/dxvk.conf.template"
 # Plantilla DXVK declarativa por perfil (servers.json: dxvk_template); la misma fuente la audita visual_guard.py
-DXVK_TEMPLATE_NAME=$(python3 -c '
-import json, sys
-srv = json.load(open(sys.argv[1], encoding="utf-8")).get("servers", {}).get(sys.argv[2], {})
-print(srv.get("dxvk_template", "dxvk.conf.template"))
-' "${L2_CONFIG_DIR}/servers.json" "${SERVER_ID}")
+DXVK_TEMPLATE_NAME=$(python3 "${SCRIPT_DIR}/l2config.py" --servers-json "${L2_CONFIG_DIR}/servers.json" get "${SERVER_ID}" dxvk_template)
 if [[ "${DXVK_TEMPLATE_NAME}" == */* || ! -f "${L2_CONFIG_DIR}/${DXVK_TEMPLATE_NAME}" ]]; then
     log_error "dxvk_template inválido para ${SERVER_ID}: ${DXVK_TEMPLATE_NAME}"
     exit 1
 fi
 DXVK_TEMPLATE="${L2_CONFIG_DIR}/${DXVK_TEMPLATE_NAME}"
 # Plantilla del Option.ini diario, declarada por perfil (servers.json: option_template)
-OPT_TEMPLATE_NAME=$(python3 "${SCRIPT_DIR}/run_modes.py" get "${L2_CONFIG_DIR}/servers.json" "${SERVER_ID}" "" option_template)
+OPT_TEMPLATE_NAME=$(python3 "${SCRIPT_DIR}/l2config.py" --servers-json "${L2_CONFIG_DIR}/servers.json" get "${SERVER_ID}" option_template)
 OPT_TEMPLATE="${L2_CONFIG_DIR}/${OPT_TEMPLATE_NAME:-Option.optimized.ini.template}"
 if [[ "${OPT_TEMPLATE_NAME}" == */* || ! -f "${OPT_TEMPLATE}" ]]; then
     log_error "option_template inválido para ${SERVER_ID}: ${OPT_TEMPLATE_NAME}"

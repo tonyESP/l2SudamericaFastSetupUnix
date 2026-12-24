@@ -6,7 +6,6 @@ import concurrent.futures
 from dataclasses import dataclass, field
 import gzip
 import hashlib
-import json
 import os
 import re
 import sys
@@ -15,6 +14,7 @@ import urllib.request
 from typing import Dict, Iterable, List, Optional, Set, Tuple
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import l2config  # noqa: E402
 import qol_overlay  # noqa: E402
 from l2paths import (  # noqa: F401  (re-exported: tests and callers use the updater's names)
     atomic_mirror_file as _atomic_mirror_file,
@@ -161,10 +161,7 @@ def load_update_plan(
     config_path: str, project_root: str, server_id: str
 ) -> Tuple[str, Set[str], List[MirrorSpec]]:
     """Build declarative update plan (target_dir, preserve_files, mirrors) from config/servers.json."""
-    with open(config_path, "r", encoding="utf-8") as f:
-        data = json.load(f)
-
-    servers = data.get("servers", {})
+    servers = l2config.load(config_path)["servers"]
     if server_id not in servers:
         raise KeyError(f"Servidor no encontrado en servers.json: {server_id}")
 

@@ -413,7 +413,10 @@ cmd_run() {
     # Perfil + modo (servers.json "modes": --asedio, --wined3d) resueltos por run_modes.py
     local cfg_json _cfg_rc=0
     cfg_json=$(l2py "${SCRIPT_DIR}/run_modes.py" config "${L2_CONFIG_DIR}/servers.json" "${s_id}" "${cli_mode}") || _cfg_rc=$?
-    if (( _cfg_rc == 2 )); then
+    if (( _cfg_rc == 1 )); then
+        log_error "config/servers.json no es válido (errores arriba; ./scripts/l2config.py validate)."
+        exit 1
+    elif (( _cfg_rc == 2 )); then
         log_error "Perfil no encontrado en servers.json: ${s_id}"
         exit 1
     elif (( _cfg_rc != 0 )); then

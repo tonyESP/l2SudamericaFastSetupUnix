@@ -13,45 +13,26 @@ place, so in-game changes in one mode never leak into the other. Profiles withou
   run_modes.py active <system_dir>                         prints the slot Option.ini belongs to
 """
 import argparse
-import json
 import os
 import re
 import shutil
 import sys
-from typing import Any, Dict, List, Mapping, Optional
+from typing import Any, List, Mapping, Optional
+
+import l2config
+from l2config import DEFAULT_SLOT, FLAGS, MODE_KEYS  # noqa: F401  (re-exported for the tests)
 
 MARKER = ".l2_option_mode"
-DEFAULT_SLOT = "diario"
-MODE_KEYS = ("description", "dxvk", "vkbasalt", "mangohud", "lsfg", "option_template", "dxvk_template",
-             "option_overrides")
-FLAGS = ("dxvk", "mangohud", "wine_esync", "wine_fsync", "nvidia_af_16x", "gamemode", "cpu_pinning",
-         "tcp_nodelay", "ram_prewarm", "vkbasalt", "lsfg")
 CONFIG_FIELDS = ("executable", "runner", "proxy_host", "proxy_port") + FLAGS + (
     "option_slot", "option_template", "dxvk_template")
 _SLOT_RE = re.compile(r"^[a-z0-9_-]+$")
 
 
-def resolve(srv: Mapping[str, Any], modes: Mapping[str, Mapping[str, Any]], mode: str) -> Dict[str, Any]:
-    """Profile settings with the mode's keys on top; KeyError for an unknown mode."""
-    out = dict(srv)
-    if mode:
-        out.update(modes[mode])
-    return out
-
-
-def option_slot(modes: Mapping[str, Mapping[str, Any]], mode: str) -> str:
-    return mode if mode and modes.get(mode, {}).get("option_template") else DEFAULT_SLOT
-
-
 def config_lines(data: Mapping[str, Any], profile: str, mode: str) -> List[str]:
-    modes = data.get("modes", {})
-    cfg = resolve(data["servers"][profile], modes, mode)
-    proxy = cfg.get("auth_proxy") or {}
-    values = [cfg.get("executable", "system/l2.exe"), cfg.get("runner", ""), proxy.get("host", ""),
-              str(proxy.get("port", 2106))]
-    values += ["1" if cfg.get(k) else "0" for k in FLAGS]
-    values += [option_slot(modes, mode), cfg.get("option_template", ""),
-               cfg.get("dxvk_template", "") if mode else ""]
+    cfg = l2config.resolve(data, profile, mode)
+    values = [cfg["executable"], cfg["runner"], cfg["auth_proxy"]["host"], str(cfg["auth_proxy"]["port"])]
+    values += ["1" if cfg[k] else "0" for k in FLAGS]
+    values += [cfg["option_slot"], cfg["option_template"], cfg["mode_dxvk_template"]]
     return [str(v) for v in values]
 
 
@@ -141,9 +122,15 @@ def main(argv: List[str]) -> int:
     a.add_argument("system_dir")
     args = parser.parse_args(argv[1:])
 
+    if args.cmd in ("profiles", "config", "get"):
+        try:
+            data = l2config.load(args.servers_json)
+        except l2config.ConfigError as exc:
+            for err in exc.errors:
+                print(f"[servers.json] {err}", file=sys.stderr)
+            return 1
     if args.cmd == "profiles":
-        with open(args.servers_json, encoding="utf-8") as f:
-            print("\n".join(json.load(f).get("servers", {})))
+        print("\n".join(l2config.profiles(data)))
         return 0
 
     if args.cmd == "active":
@@ -151,16 +138,14 @@ def main(argv: List[str]) -> int:
         return 0
 
     if args.cmd in ("config", "get"):
-        with open(args.servers_json, encoding="utf-8") as f:
-            data = json.load(f)
-        if args.profile not in data.get("servers", {}):
-            print(f"perfil desconocido: {args.profile}", file=sys.stderr)
+        try:
+            lines = config_lines(data, args.profile, args.mode)
+        except l2config.UnknownProfile as exc:
+            print(exc.args[0], file=sys.stderr)
             return 2
-        if args.mode and args.mode not in data.get("modes", {}):
-            print(f"modo desconocido: {args.mode} (disponibles: {', '.join(sorted(data.get('modes', {})))})",
-                  file=sys.stderr)
+        except l2config.UnknownMode as exc:
+            print(exc.args[0], file=sys.stderr)
             return 3
-        lines = config_lines(data, args.profile, args.mode)
         if args.cmd == "get":
             print(dict(zip(CONFIG_FIELDS, lines))[args.field])
         else:

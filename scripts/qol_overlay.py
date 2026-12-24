@@ -12,7 +12,6 @@ exactly these paths (preserved()). Executables, DLLs and the protected files can
 """
 import argparse
 import glob
-import json
 import os
 import re
 import sys
@@ -20,6 +19,7 @@ from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Set
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import l2config  # noqa: E402
 from l2paths import atomic_mirror_file, file_md5, norm_rel, resolve_case_insensitive  # noqa: E402
 
 PROTECTED = {"system\\l2.exe", "system\\l2.ini", "system\\cliext.dll"}
@@ -61,8 +61,7 @@ def parse(srv: dict) -> Optional[Overlay]:
 
 
 def load(servers_json: str, profile: str) -> Optional[Overlay]:
-    with open(servers_json, encoding="utf-8") as f:
-        servers = json.load(f).get("servers", {})
+    servers = l2config.load(servers_json)["servers"]
     if profile not in servers:
         raise KeyError(profile)
     return parse(servers[profile])
