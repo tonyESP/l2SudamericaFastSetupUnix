@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The Linux CI job (lint, shim build, unit tests), run by .github/workflows/ci.yml and by ci_replay.sh so the two
-# cannot drift. Expects python deps from requirements-dev.txt plus gcc, g++, git, shellcheck and iproute2, and network
-# access to GitHub (scripts/dev/ci_fxc.sh). Run from anywhere.
+# cannot drift. Expects python deps from requirements-dev.txt plus gcc, g++, spirv-headers, git, shellcheck and
+# iproute2, and network access to GitHub (scripts/dev/ci_fxc.sh fetches the shader compiler sources). Run from anywhere.
 set -euo pipefail
 
 cd "$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)"
