@@ -62,10 +62,10 @@ class TestTuningTemplates(unittest.TestCase):
             with open(desktop_path, "r", encoding="utf-8") as f:
                 d_content = f.read()
             self.assertIn(f"Name={name}\n", d_content)
-            self.assertIn(f"Exec=/mnt/disk4u/L2/scripts/l2_ctl.sh {run}", d_content)
-            # The repo .desktop files are templates with the canonical /mnt/disk4u/L2 prefix (like Exec above):
+            self.assertIn(f"Exec=@L2_ROOT@/scripts/l2_ctl.sh {run}", d_content)
+            # The repo .desktop files are templates with the @L2_ROOT@ placeholder (like Exec above):
             # quick_setup.sh render_desktop rewrites it to the real checkout. Comparing with PROJECT_ROOT broke CI.
-            self.assertIn("Icon=/mnt/disk4u/L2/config/l2-icon.png", d_content)
+            self.assertIn("Icon=@L2_ROOT@/config/l2-icon.png", d_content)
 
     def test_reproducible_profile_templates_exist(self):
         checks = {

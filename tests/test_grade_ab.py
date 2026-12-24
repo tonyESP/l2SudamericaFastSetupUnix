@@ -184,7 +184,7 @@ class TestAbWiring(unittest.TestCase):
         ab = _kv(AB_TMPL)
         # declared tools; the variant chains belong to the effect under test (tests/test_bloom.py)
         for name in CANDIDATES:
-            self.assertEqual(ab[f"l2lut_{name}"], f"/mnt/disk4u/L2/config/l2fx/l2_lut_{name}.fx")
+            self.assertEqual(ab[f"l2lut_{name}"], f"@L2_ROOT@/config/l2fx/l2_lut_{name}.fx")
 
     def test_launcher_ensures_pngs_before_ab(self):
         # which PNGs get built is tested on behaviour (test_color_lut.TestAbPngs); here only that --ab asks for them

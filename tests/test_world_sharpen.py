@@ -114,7 +114,7 @@ class TestAbConfig(unittest.TestCase):
         self.assertEqual(ab["effects"], prod["effects"].replace("dls", "l2ws"))
         self.assertEqual(ab.get("depthCapture"), "on", "the mask needs the depth buffer")
         self.assertTrue(ab["l2ws"].endswith("/config/l2fx/l2_world_sharpen.fx"))
-        self.assertTrue(ab["l2ws"].startswith("/mnt/disk4u/L2/"), "root placeholder is rewritten on deploy")
+        self.assertTrue(ab["l2ws"].startswith("@L2_ROOT@/"), "root placeholder is rewritten on deploy")
         shared = {k: v for k, v in ab.items() if k != "effects" and k not in AB_ONLY_KEYS
                   and not k.startswith("L2WS_")}
         prod_rest = {k: v for k, v in prod.items() if k != "effects"}

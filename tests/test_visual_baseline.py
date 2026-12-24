@@ -454,7 +454,7 @@ class TestVisualGuardAudit(unittest.TestCase):
         os.makedirs(os.path.join(root, "clients", "p1", "system"))
         self._w("config/dxvk.conf.template", "d3d9.samplerAnisotropy = 16\n")
         self._w("config/dxvk.siege.conf.template", "d3d9.samplerAnisotropy = 4\n")
-        self._w("config/vkBasalt.conf.template", "effects = cas\nx = /mnt/disk4u/L2/tools\n")
+        self._w("config/vkBasalt.conf.template", "effects = cas\nx = @L2_ROOT@/tools\n")
         self._w("tools/vkbasalt/vkBasalt.conf", f"effects = cas\nx = {root}/tools\n")
         self._w("clients/p1/system/dxvk.conf", "d3d9.samplerAnisotropy = 16\n")
         self._w("clients/p1/system/Option.ini", "[ClippingRange]\r\nTerrain=10.000000\r\n")
@@ -518,9 +518,9 @@ class TestVisualGuardAudit(unittest.TestCase):
     def test_missing_or_stale_lut_is_reported(self):
         import gen_color_lut  # noqa: E402
         lut = os.path.join(self.root, "tools", "vkbasalt", "luts", "l2_remaster.cube")
-        tmpl = "effects = lut:cas\nlutFile = \"/mnt/disk4u/L2/tools/vkbasalt/luts/l2_remaster.cube\"\n"
+        tmpl = "effects = lut:cas\nlutFile = \"@L2_ROOT@/tools/vkbasalt/luts/l2_remaster.cube\"\n"
         self._w("config/vkBasalt.conf.template", tmpl)
-        self._w("tools/vkbasalt/vkBasalt.conf", tmpl.replace("/mnt/disk4u/L2", self.root))
+        self._w("tools/vkbasalt/vkBasalt.conf", tmpl.replace("@L2_ROOT@", self.root))
         grade = {"tonemap": {}, "vibrance": {"Vibrance": 0.0}, "curves": {"Contrast": 0.0}, "lut_size": 2}
         self._w("config/color_grade.json", json.dumps(grade))
         self.assertTrue(any(f["kind"] == "vkbasalt" and "LUT" in f["detail"] for f in self.vg.audit(self.root)))

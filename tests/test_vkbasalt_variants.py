@@ -144,7 +144,7 @@ class TestAbConfig(unittest.TestCase):
         # 2026-12-23: Down = production with MXAO at 24 samples instead of 8 (only the sample-quality uniform differs,
         # own name in the l2_mxao_ab.fx wrapper). Measured: <1 % less grain, +0.27 ms -> production stays at 8.
         self.assertEqual(self.ab["effects2"].split(":"), ["mxaoab" if e == "mxao" else e for e in prod_chain])
-        self.assertEqual(self.ab["mxaoab"], "/mnt/disk4u/L2/tools/vkbasalt/l2fx/l2_mxao_ab.fx")
+        self.assertEqual(self.ab["mxaoab"], "@L2_ROOT@/tools/vkbasalt/l2fx/l2_mxao_ab.fx")
         self.assertEqual(int(self.prod["MXAO_GLOBAL_SAMPLE_QUALITY_PRESET"]), 1)
         self.assertEqual(int(self.ab["MXAOAB_SAMPLE_QUALITY"]), 3)
         self.assertEqual(self.ab["effects3"].split(":"), ["l2dp"])

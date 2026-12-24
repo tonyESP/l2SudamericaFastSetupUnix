@@ -314,14 +314,8 @@ if [[ -f "${VKBASALT_LIB32}" ]]; then
 fi
 
 if [[ ! -f "${VKBASALT_CONF}" && -f "${L2_CONFIG_DIR}/vkBasalt.conf.template" ]]; then
-    python3 -c '
-import sys
-src, dst, root = sys.argv[1:4]
-with open(src, "r", encoding="utf-8") as f:
-    text = f.read()
-with open(dst, "w", encoding="utf-8") as f:
-    f.write(text.replace("/mnt/disk4u/L2", root))
-' "${L2_CONFIG_DIR}/vkBasalt.conf.template" "${VKBASALT_CONF}" "${L2_PROJECT_ROOT}"
+    python3 "${SCRIPT_DIR}/render_template.py" "${L2_CONFIG_DIR}/vkBasalt.conf.template" "${VKBASALT_CONF}" \
+        --root "${L2_PROJECT_ROOT}"
     log_success "vkBasalt.conf generado desde plantilla en ${VKBASALT_CONF}"
 fi
 

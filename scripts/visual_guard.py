@@ -20,8 +20,8 @@ from typing import Dict, List, Optional
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import l2config  # noqa: E402
+import render_template  # noqa: E402
 
-TEMPLATE_ROOT = "/mnt/disk4u/L2"
 DEFAULT_DXVK_TEMPLATE = "dxvk.conf.template"
 Finding = Dict[str, str]
 
@@ -171,8 +171,12 @@ def audit(root: str) -> List[Finding]:
                 "detail": "tools/vkbasalt/vkBasalt.conf no existe (SMAA/Deband/CAS inactivos; ./scripts/apply_tuning.sh <id>)",
             })
         elif tmpl is not None and live is not None:
-            expected = tmpl.replace(TEMPLATE_ROOT, os.path.abspath(root))
-            if _norm(live) != _norm(expected):
+            try:
+                expected = render_template.render(tmpl, os.path.abspath(root))
+            except ValueError as exc:
+                expected = None
+                findings.append({"server": "*", "kind": "config", "detail": f"vkBasalt.conf.template: {exc}"})
+            if expected is not None and _norm(live) != _norm(expected):
                 findings.append({
                     "server": "*", "kind": "vkbasalt",
                     "detail": "tools/vkbasalt/vkBasalt.conf difiere de config/vkBasalt.conf.template",

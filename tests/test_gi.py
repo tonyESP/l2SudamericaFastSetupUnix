@@ -260,7 +260,7 @@ class TestAbConfig(unittest.TestCase):
         prod_kv = _kv(_read(PROD_TMPL))
         prod = prod_kv["effects"].split(":")
         self.assertEqual(prod[prod.index("smaa") + 1:prod.index("smaa") + 3], ["l2gi", "l2bloom"])
-        self.assertEqual(prod_kv["l2gi"], "/mnt/disk4u/L2/config/l2fx/l2_gi.fx")
+        self.assertEqual(prod_kv["l2gi"], "@L2_ROOT@/config/l2fx/l2_gi.fx")
         for k, v in gm.DEFAULTS.items():
             self.assertAlmostEqual(float(prod_kv[k]), v, places=9, msg=k)
         self.assertEqual(prod_kv["L2G_DEBUG"], "0")

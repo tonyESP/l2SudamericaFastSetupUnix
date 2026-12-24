@@ -53,25 +53,11 @@ run_setup_vulkan_layers() {
             local lsfg_conf="${L2_TOOLS_DIR}/lsfg_vk/conf.toml"
             local lsfg_pacing="vsync"
             [[ "${lsfg_present}" == "immediate" || "${lsfg_present}" == "mailbox" ]] && lsfg_pacing="none"
-            python3 -c '
-import json, os, sys
-out, proc, mult, flow, perf, fp16, pacing = sys.argv[1:8]
-tmp = f"{out}.tmp.{os.getpid()}"
-perf_b = "true" if perf in ("1", "true", "True") else "false"
-fp16_b = "true" if fp16 in ("1", "true", "True") else "false"
-with open(tmp, "w", encoding="utf-8") as f:
-    f.write("version = 2\n\n")
-    f.write("[global]\n")
-    f.write(f"allow_fp16 = {fp16_b}\n\n")
-    f.write("[[profile]]\n")
-    f.write("name = \"L2\"\n")
-    f.write(f"active_in = [{json.dumps(proc)}]\n")
-    f.write(f"multiplier = {int(mult)}\n")
-    f.write(f"flow_scale = {float(flow):.2f}\n")
-    f.write(f"performance_mode = {perf_b}\n")
-    f.write(f"pacing_mode = {json.dumps(pacing)}\n")
-os.replace(tmp, out)
-' "${lsfg_conf}" "${lsfg_proc}" "${lsfg_mult}" "${lsfg_flow}" "${lsfg_perf}" "${lsfg_fp16}" "${lsfg_pacing}"
+            if ! l2py "${SCRIPT_DIR}/lsfg_conf.py" "${lsfg_conf}" "${lsfg_proc}" "${lsfg_mult}" "${lsfg_flow}" \
+                    "${lsfg_perf}" "${lsfg_fp16}" "${lsfg_pacing}"; then
+                log_error "Configuración de lsfg-vk no válida (LSFG_FLOW_SCALE/LSFG_PERFORMANCE_MODE/L2_LSFG_FP16)."
+                exit 1
+            fi
             export LSFGVK_CONFIG="${lsfg_conf}"
             export LSFGVK_PROFILE="L2"
             export LSFGVK_DLL_PATH="${lsfg_lossless_dll}"

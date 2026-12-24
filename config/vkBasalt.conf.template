@@ -3,15 +3,15 @@
 # Chain: MXAO (ambient occlusion, needs depth) -> SMAA -> l2gi (fake GI) -> l2bloom (glare) -> deband -> colour LUT -> DLS sharpen
 effects = mxao:smaa:l2gi:l2bloom:deband:lut:dls
 
-reshadeTexturePath = "/mnt/disk4u/L2/tools/vkbasalt/reshade-shaders/Textures"
-reshadeIncludePath = "/mnt/disk4u/L2/tools/vkbasalt/reshade-shaders/Shaders"
+reshadeTexturePath = "@L2_ROOT@/tools/vkbasalt/reshade-shaders/Textures"
+reshadeIncludePath = "@L2_ROOT@/tools/vkbasalt/reshade-shaders/Shaders"
 depthCapture = on
 
 # qUINT MXAO (downloaded at a pinned commit by setup_vkbasalt.sh; built with the L2 HUD mask by
 # scripts/build_l2fx.py). A2c approved in-game 2026-12-21: ~2x the local darkening of A2b
 # (0.8/2.0/0.4), no halos on HUD/nameplates/flat floor, whole chain ~1.5 ms on the T1200.
 # Depth capture needs DXVK unified image layouts + memory defrag off: l2_ctl.sh adds it to DXVK_CONFIG.
-mxao = "/mnt/disk4u/L2/tools/vkbasalt/l2fx/l2_mxao.fx"
+mxao = "@L2_ROOT@/tools/vkbasalt/l2fx/l2_mxao.fx"
 MXAO_GLOBAL_SAMPLE_QUALITY_PRESET = 1
 MXAO_SAMPLE_RADIUS = 3.0
 MXAO_SSAO_AMOUNT = 1.2
@@ -22,7 +22,7 @@ MXAO_FADE_DEPTH_END = 0.6
 # config/l2fx/l2_gi.fx. Shadows take the colour of surfaces at a similar depth, deep shadows get a little fill with
 # their own hue; HUD/sky/lit surfaces untouched. Offline preview: scripts/gi_model.py <capture_dir>.
 # L2G_DEBUG = 1 shows the gathered environment alone.
-l2gi = "/mnt/disk4u/L2/config/l2fx/l2_gi.fx"
+l2gi = "@L2_ROOT@/config/l2fx/l2_gi.fx"
 L2G_BLEED = 1.0
 L2G_FILL = 0.12
 L2G_SIGMA = 0.35
@@ -31,7 +31,7 @@ L2G_DEBUG = 0
 # l2bloom (approved in-game 2026-12-22, Goddard temple): glare only around real light sources (fire, lanterns,
 # magic, festive lights), config/l2fx/l2_bloom.fx. HUD masked by depth; nameplates/skin/white cloth/sky held back.
 # Offline preview: scripts/bloom_model.py <capture_dir>. L2B_DEBUG = 1 shows the glow alone.
-l2bloom = "/mnt/disk4u/L2/config/l2fx/l2_bloom.fx"
+l2bloom = "@L2_ROOT@/config/l2fx/l2_bloom.fx"
 L2B_THRESHOLD = 6.0
 L2B_KNEE = 0.25
 L2B_RELATIVE = 1.5
@@ -43,7 +43,7 @@ L2B_DEBUG = 0
 # Colour grade (former Tonemap Gamma 0.96/Exposure 0.04/Saturation 0.08 + Vibrance 0.34 + Curves 0.32)
 # baked into a 64^3 LUT by scripts/gen_color_lut.py from config/color_grade.json.
 # l2_ctl.sh run / apply_tuning.sh regenerate it when the grade changes (missing LUT = white screen).
-lutFile = "/mnt/disk4u/L2/tools/vkbasalt/luts/l2_remaster.cube"
+lutFile = "@L2_ROOT@/tools/vkbasalt/luts/l2_remaster.cube"
 
 # Built-in SPIR-V deband (runs before the LUT to eliminate 8-bit sky/fog banding without softening UI text)
 # avg/mid 1.2/1.1 (was 2.4/2.2): same banding removal, far more low-contrast texture detail kept (numeric model

@@ -241,7 +241,7 @@ class TestAbConfig(unittest.TestCase):
         # Lost the in-game A/B on 2026-12-22 (player preferred production; it doubled native fog and washed
         # landmarks drawn up to the terrain limit). Kept declared so it can be swapped back into a variant.
         ab = _kv(_read(AB_TMPL))
-        self.assertEqual(ab["l2atmos"], "/mnt/disk4u/L2/config/l2fx/l2_atmos.fx")
+        self.assertEqual(ab["l2atmos"], "@L2_ROOT@/config/l2fx/l2_atmos.fx")
         for k in ("effects", "effects2", "effects3"):
             self.assertNotIn("l2atmos", ab[k].split(":"))
         self.assertNotIn("l2atmos", _kv(_read(PROD_TMPL))["effects"].split(":"))

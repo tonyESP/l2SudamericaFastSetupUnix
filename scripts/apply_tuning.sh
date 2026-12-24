@@ -95,30 +95,18 @@ if ! python3 "${SCRIPT_DIR}/qol_overlay.py" apply "${SERVER_ID}"; then
     log_warn "QoL de ${SERVER_ID} incompleto: falta el pack en downloads/ (o un cliente con el archivo exacto)."
 fi
 
-# 3. Inyectar vkBasalt.conf adaptado al directorio actual (sin depender de /mnt/disk4u/L2)
+# 3. Inyectar vkBasalt.conf con @L2_ROOT@ resuelto al directorio del proyecto (scripts/render_template.py)
 if [[ -f "${L2_CONFIG_DIR}/vkBasalt.conf.template" && -d "${L2_TOOLS_DIR}/vkbasalt" ]]; then
-    python3 -c '
-import sys
-src, dst, root = sys.argv[1:4]
-with open(src, "r", encoding="utf-8") as f:
-    text = f.read()
-with open(dst, "w", encoding="utf-8") as f:
-    f.write(text.replace("/mnt/disk4u/L2", root))
-' "${L2_CONFIG_DIR}/vkBasalt.conf.template" "${L2_TOOLS_DIR}/vkbasalt/vkBasalt.conf" "${L2_PROJECT_ROOT}"
+    python3 "${SCRIPT_DIR}/render_template.py" "${L2_CONFIG_DIR}/vkBasalt.conf.template" \
+        "${L2_TOOLS_DIR}/vkbasalt/vkBasalt.conf" --root "${L2_PROJECT_ROOT}"
     log_success "vkBasalt.conf actualizado en ${L2_TOOLS_DIR}/vkbasalt/vkBasalt.conf"
     # Configs A/B (no tocan producción):
     #   worldsharp: dls -> l2ws        L2_VKBASALT_CONF=tools/vkbasalt/vkBasalt.worldsharp.conf
     #   ab: variantes en caliente con flechas (vkbasalt-ab-variants.patch)  L2_VKBASALT_CONF=tools/vkbasalt/vkBasalt.ab.conf
     for ab_name in worldsharp ab; do
         [[ -f "${L2_CONFIG_DIR}/vkBasalt.${ab_name}.conf.template" ]] || continue
-        python3 -c '
-import sys
-src, dst, root = sys.argv[1:4]
-with open(src, "r", encoding="utf-8") as f:
-    text = f.read()
-with open(dst, "w", encoding="utf-8") as f:
-    f.write(text.replace("/mnt/disk4u/L2", root))
-' "${L2_CONFIG_DIR}/vkBasalt.${ab_name}.conf.template" "${L2_TOOLS_DIR}/vkbasalt/vkBasalt.${ab_name}.conf" "${L2_PROJECT_ROOT}"
+        python3 "${SCRIPT_DIR}/render_template.py" "${L2_CONFIG_DIR}/vkBasalt.${ab_name}.conf.template" \
+            "${L2_TOOLS_DIR}/vkbasalt/vkBasalt.${ab_name}.conf" --root "${L2_PROJECT_ROOT}"
         log_success "Config A/B vkBasalt.${ab_name}.conf actualizada (L2_VKBASALT_CONF=${L2_TOOLS_DIR}/vkbasalt/vkBasalt.${ab_name}.conf)"
     done
     # LUT de color (tonemap+vibrance+curves horneados): sin el .cube vkBasalt pinta la pantalla en blanco

@@ -112,7 +112,7 @@ class TestShader(unittest.TestCase):
 
     def test_ab_config_declares_probe(self):
         conf = _read(AB_TMPL)
-        self.assertIn('l2dp = "/mnt/disk4u/L2/config/l2fx/l2_depth_probe.fx"', conf)
+        self.assertIn('l2dp = "@L2_ROOT@/config/l2fx/l2_depth_probe.fx"', conf)
 
 
 @needs_fxc

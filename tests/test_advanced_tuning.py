@@ -99,7 +99,7 @@ class TestAdvancedTuning(unittest.TestCase):
             "L2_PREWARM_DELAY",
             "toggle_logging=Shift_L+F2",
             "output_folder=",
-            "json.dumps(proc)",
+            "lsfg_conf.py",  # quoting of the process name: tests/test_lsfg_conf.py
         ):
             self.assertIn(token, content, f"Missing '{token}' in scripts/l2_ctl.sh")
 

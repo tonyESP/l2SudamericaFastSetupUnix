@@ -224,7 +224,7 @@ check_cmd winetricks winetricks || log_info "  (winetricks se descargará autom�
 
 # Check multilib i386 if dpkg exists
 if command -v dpkg >/dev/null 2>&1; then
-    if dpkg --print-foreign-architectures | grep -q "i386"; then
+    if grep -q "i386" <<< "$(dpkg --print-foreign-architectures 2>/dev/null)"; then
         echo -e "  [OK] Arquitectura multiarch i386 habilitada"
     else
         echo -e "  ${C_YELLOW}[AVISO]${C_RESET} multiarch i386 no está habilitada. Ejecuta: sudo dpkg --add-architecture i386"
@@ -268,6 +268,7 @@ if [[ ${DRY_RUN} -eq 0 ]]; then
     
     # If gcc and gcc-multilib are present, compile for maximum reliability
     if command -v gcc >/dev/null 2>&1 && [[ -f "${L2_TOOLS_DIR}/shims/l2_auth_redir.c" ]]; then
+        # shellcheck disable=SC2054  # -Wl,... takes commas: they are linker options, not array separators
         HARDEN_FLAGS=(-Wall -Wextra -Werror -fstack-protector-strong -D_FORTIFY_SOURCE=2 -Wl,-z,relro,-z,now -Wl,--strip-all)
         if gcc -m32 -shared -fPIC -O2 "${HARDEN_FLAGS[@]}" "${L2_TOOLS_DIR}/shims/l2_auth_redir.c" -o "${SHIM_32}" -ldl 2>/dev/null; then
             gcc -shared -fPIC -O2 "${HARDEN_FLAGS[@]}" "${L2_TOOLS_DIR}/shims/l2_auth_redir.c" -o "${SHIM_64}" -ldl 2>/dev/null || true
@@ -387,7 +388,7 @@ else
         mkdir -p "${OPTI_CLIENT_DIR}"
         if [[ -d "${CANDIDATE_ARCHIVE}" ]]; then
             log_info "Copiando carpeta de juego..."
-            cp -rn "${CANDIDATE_ARCHIVE}"/* "${OPTI_CLIENT_DIR}/" 2>/dev/null || true
+            cp -Rn "${CANDIDATE_ARCHIVE}"/* "${OPTI_CLIENT_DIR}/" 2>/dev/null || true
         else
             log_info "Extrayendo archivo comprimido (${CANDIDATE_ARCHIVE})..."
             if command -v unrar >/dev/null 2>&1 && [[ "${CANDIDATE_ARCHIVE,,}" == *.rar ]]; then
@@ -406,7 +407,7 @@ else
         if [[ -n "${NESTED_SYSTEM}" ]]; then
             NESTED_DIR="$(dirname "${NESTED_SYSTEM}")"
             log_info "Normalizando subdirectorio anidado: ${NESTED_DIR} -> ${OPTI_CLIENT_DIR}"
-            if cp -rn "${NESTED_DIR}"/* "${OPTI_CLIENT_DIR}/"; then
+            if cp -Rn "${NESTED_DIR}"/* "${OPTI_CLIENT_DIR}/"; then
                 rm -rf "${NESTED_DIR}"
             else
                 log_warn "Copia parcial al normalizar ${NESTED_DIR}; se conserva el directorio para evitar pérdida de datos."
@@ -479,15 +480,7 @@ render_desktop() {
     local src="$1"
     local dst="$2"
     local root="$3"
-    python3 -c '
-import sys
-src, dst, root = sys.argv[1:4]
-with open(src, "r", encoding="utf-8") as f:
-    text = f.read()
-with open(dst, "w", encoding="utf-8") as f:
-    f.write(text.replace("/mnt/disk4u/L2", root))
-' "${src}" "${dst}" "${root}"
-    chmod +x "${dst}"
+    python3 "${SCRIPT_DIR}/scripts/render_template.py" "${src}" "${dst}" --root "${root}" --mode 755
 }
 
 if [[ ${DRY_RUN} -eq 0 ]]; then
