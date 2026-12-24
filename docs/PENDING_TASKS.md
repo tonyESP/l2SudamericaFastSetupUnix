@@ -9,10 +9,10 @@ Orden recomendado: **P0 → P1 → P2**. Dentro de cada prioridad, de arriba aba
 
 ## ▶ Próxima sesión
 
-- **Siguiente: T1** (A/B de `RenderActorLimited=5` en Giran con `perf_probe`; MangoHud ahora con `--mangohud`). T4 resuelto 2026-12-24 (ver Hechas).
-- **Después: lote 4**, pasos 2 → 3 → 4 (reducen bugs; `fxc` en CI ya está hecho); después mypy (6) y, al cerrar, el 7; el resto, solo si no retrasa la vuelta a **T1** (cuello de CPU en Giran). Los bugs del review externo están hechos (ver "Hechas").
+- **Siguiente**: T6 (CSV de MangoHud en la sesión e inventario; este último espera la decisión ban-safe sobre Ver413), T5 (revalidar el relay de São Paulo: necesita partida) o T2 (tirones). T1 cerrado como compromiso aceptado y lote 4 completo con prueba real (2026-12-24, ver Hechas).
+- Recuento de T4: con MangoHud cargado, 5 de 7 salidas han acabado en `rc=137` (la de Giran, 2026-12-24 14:06, también). Confirma la decisión de dejarlo opt-in.
 
-- **Review duro 2026-12-23: lote 4 (arquitectura), pendiente.** Lotes 1–3 hechos (ver "Hechas"). Informe completo en Engram (`review/2026-12-23-hard-review`, #847). Orden acordado, cada paso con TDD y verificación según la skill `l2-dev-verification`:
+- **Review duro 2026-12-23: lote 4 (arquitectura), hecho 2026-12-24.** Lotes 1–3 hechos (ver "Hechas"). Informe completo en Engram (`review/2026-12-23-hard-review`, #847). Orden acordado, cada paso con TDD y verificación según la skill `l2-dev-verification`:
   1. ~~**Ampliar el harness**~~ **hecho 2026-12-24 (`3d72c23`)**: `tests/test_launcher_layers.py` comprueba en el entorno real de wine el orden de capas, LSFG fuera de `VK_INSTANCE_LAYERS`, runner/prefijo WoW64 y `DXVK_CONFIG` con depth (`--wined3d` ya lo cubría `test_run_modes_launcher`); fuera los tests de grep. Encontró un bug real: la ruta de la config de sesión de vkBasalt se capturaba con `2>&1` y cualquier aviso de `ld.so` (shim no precargable) la corrompía y tumbaba el lanzador; los helpers Python corren ahora sin `LD_PRELOAD` (`l2py`).
   2. ~~**`scripts/l2config.py`**~~ **hecho 2026-12-24**: único lector de `servers.json`, con esquema (claves desconocidas = error con la lista de válidas, tipos, plantillas como nombre de archivo existente en `config/`, `client_dir`/`prefix_dir` dentro de su carpeta), valores por defecto y una sola `resolve(perfil, modo)` (con `option_slot` y `mode_dxvk_template` derivados). Lo usan `run_modes`, `patch_option_ini`, `apply_tuning.sh`, `provision_prefix.sh` (antes tragaba errores con `except: pass`), `qol_overlay`, `l2_updater` y `visual_guard` (y por él `doctor`). Windows lo cubre con los tests diferenciales que ya existían. **`extends` aplazado**: PowerShell tendría que implementarlo también y con 2 perfiles no compensa. Plan original: esquema de `servers.json` validado (claves conocidas, tipos, rutas de plantillas), valores por defecto y `extends`, y **una sola** resolución perfil+modo. Hoy la mezcla está en 4 sitios (`run_modes.config_lines`, `patch_option_ini.load_server_overrides`, `apply_tuning.sh`, `setup_windows.ps1`).
   3. ~~**Protocolo `CLAVE=VALOR`**~~ **hecho 2026-12-24**: `run_modes.py config` imprime `CLAVE=VALOR` con todos los `CONFIG_FIELDS` en orden (rechaza valores con salto de línea) y `cmd_run` los lee con un `case`: un campo desconocido o ausente aborta antes de wine (tests del harness con un `run_modes.py` falso). Antes, un campo de menos desplazaba todos los siguientes.
@@ -21,13 +21,12 @@ Orden recomendado: **P0 → P1 → P2**. Dentro de cada prioridad, de arriba aba
   6. **CI**: ~~mypy~~ **hecho 2026-12-24**: `mypy.ini` (archivos `scripts/`, `check_untyped_defs`, `warn_unused_ignores`), `mypy==2.5.0` en `requirements-dev.txt` y paso en `ci_verify.sh` antes de los tests. Estaba en 0 errores sin Pillow; con los tipos de Pillow salieron 11, arreglados: `Image.Resampling.*`, `TypedDict` para las teclas de `ab_capture`/`ab_cost`, `load()` opcional, y 5 `# type: ignore` sobrantes eliminados. ~~Compilación de shaders con `fxc`~~ **hecho 2026-12-24 (`3ab127a`, `5215748`)**: `scripts/dev/ci_fxc.sh` baja vkBasalt fijado (`v0.3.2.10` = `4f97f09`) y compila `fxc`; con `L2_REQUIRE_FXC=1` un `fxc` ausente es un fallo, no un salto (`tests/fxc_support.py`, `@needs_fxc`). En contenedor: 549/50 saltados → 561/36. En máquina limpia hace falta `spirv-headers`. Pendiente: verlo en el CI de GitHub tras el próximo push.
   - `ci_replay.sh` no funciona desde un worktree de git (copia `.git`, que allí es un fichero puntero): lanzarlo desde el checkout principal.
   7. ~~AGENTS.md reducido a invariantes~~ **hecho 2026-12-24**: de 28 KB a 14 KB. Las 32 viñetas de historia y mediciones (anti-regresión visual, perfiles/modos/dual-box/Windows) están literalmente en `docs/DECISIONS.md` (comprobado línea a línea), y AGENTS.md conserva las reglas con enlace. `nvidia_af_16x` → `nvidia_shader_cache`: lo que hace es la caché de shaders en disco del driver NVIDIA (GL y Vulkan); AF 16x solo con WineD3D, porque con DXVK lo fija `d3d9.samplerAnisotropy`.
-  - Al terminar: prueba con el juego real (pedir al usuario que lo cierre antes).
+  - ~~Prueba con el juego real~~ **hecha 2026-12-24 13:55**: `l2suda-optimizado --mangohud`, login y 11 min en Giran. Capas (vkBasalt, MangoHud) y shim de red comprobados en `/proc/<pid>/maps`, relay limpiado al salir y sesión registrada.
 - **Restos menores del review**: en Windows faltan dual-box y la cadena de efectos (vkBasalt solo existe en Linux), y no se ha comprobado a mano en un PC de jugador el acceso directo y `-ErrorBox` (el CI no puede abrir ventanas).
 
 - **God rays `l2rays` descartados con capturas reales** (`SHADER_ROADMAP.md` §6.4): 9 escenas (luna, amanecer, día con flare), siempre velo o halo y ningún haz; el cielo ya trae rayos pintados y el flare `Sun01` se dibuja encima de todo. Idea derivada, más barata: gradación nocturna (caras iluminadas por la luna en frío, antorchas en cálido).
-- Alternativa: **T1** (FPS en Giran).
 - **Margen de calidad restante** (evaluado 2026-12-23): el postprocesado está cerca de su techo (lo limitan los assets de 2004: texturas, mallas, luz plana; más detalle medido ≠ perceptible, como con `l2ws`). Orden recomendado:
-  1. **T1 fluidez**: mediana 42–53 FPS y caídas a ~1 FPS; hoy es la mayor pérdida de calidad percibida.
+  1. ~~**T1 fluidez**~~ cerrado 2026-12-24 como compromiso aceptado: en Giran el límite es el hilo principal del motor (ver Hechas).
   2. **A/B de pop-in** — **hecho en ciudad (2026-12-23), abierto en campo**: plaza de Giran con zoom máximo, 8/8/8/8 (`captures/popin/A*`) frente a 8/6/4/6 fijado con `L2_OPTION_SET` (`B*`): sin diferencia visible (edificios, tiendas, adornos y árboles del fondo en ambas); toda la plaza cae dentro de `StaticMesh=4`. El override no aporta en ciudad ni cuesta FPS. Falta una vista larga de campo abierto, donde 4 frente a 8 sí podría notarse. A/B de una sola variable: `L2_OPTION_SKIP="<Sección>"` / `L2_OPTION_SET="Sec.Clave=Valor ..."` (`L2_OPTION_OVERRIDES=0` quita también `IsKeepMinFrameRate`, que acerca la niebla: no sirve para esto).
   3. Las dos gradaciones de abajo como pulido; después, quizá contraste local (riesgo de halos, puede no notarse).
   - Cerrado: texturas HD/IA (`.utx`), supersampling (UI de píxel fijo), HDR/glow nativo, `l2atmos`, god rays, DoF/CA/grano/SSR.
@@ -39,34 +38,6 @@ Orden recomendado: **P0 → P1 → P2**. Dentro de cada prioridad, de arriba aba
 ---
 
 ## P1 — Rendimiento (problema medido)
-
-### T1. Diagnosticar por qué el FPS cae muy por debajo del límite de 60
-- **Evidencia**: CSV de MangoHud del 2026-12-21, con frames > 200 FPS excluidos (menús y cargas):
-
-  | Sesión | FPS mediana | < 45 FPS | < 30 FPS | 0.1 % mín |
-  |---|---|---|---|---|
-  | 18:32 | 53 | 31 % | 6 % | ~1 FPS |
-  | 18:59 | 44 | 52 % | 12 % | ~1 FPS |
-  | 22:09 | 42 | 60 % | 24 % | ~1 FPS |
-
-  - No es *thermal throttling*: `cpu_mhz` es 4495 tanto con < 35 FPS como con ≥ 57 FPS (sesión de las 22:09). Temperatura de CPU: mediana 74–75 °C, picos de 91 °C.
-  - Carga de CPU media del 11 % sobre 16 hilos, compatible con un motor limitado por un hilo (UE2.5).
-  - El juego corre en la NVIDIA T1200 (`nvidia-smi`: `L2.exe`, 1.1 GB de VRAM).
-- **Puntos ciegos**:
-  - MangoHud 32-bit registra `gpu_load = 0` y `cpu_power = 0`: no lee NVML en el portátil híbrido.
-  - Los minutos registrados pueden incluir cargas de zona o el cliente en segundo plano: hay que medir por escena.
-- **Herramienta (2026-12-23)**: `scripts/perf_probe.py record` (en otra terminal; espera a `L2.exe`, para solo cuando el juego se cierra) muestrea cada 0.5 s `nvidia-smi` (uso, reloj SM, W, pstate), el % de un núcleo de **cada hilo** de `L2.exe` (desde `/proc`, pasivo y externo a Wine), el MHz del núcleo donde corre el hilo más ocupado y los bytes leídos de disco → `logs/perf_*.jsonl`. `perf_probe.py analyze` lo cruza con el CSV de MangoHud por hora real (el registro de MangoHud se activa con `Shift_L+F2`) y clasifica cada segundo: `tope` (≥ 57 FPS), `tiron` (frame ≥ 250 ms), `gpu` (≥ 90 %), `cpu-hilo` (un hilo ≥ 90 %: el nombre dice si es el hilo del juego o `dxvk-cs`), `otro`. Probado con tests y un proceso falso; **aún sin sesión real**. Ojo: un hilo de Wine que hace *spin* esperando también marca ~100 %.
-- **Primer paso**:
-  1. Muestreador en paralelo `nvidia-smi --query-gpu=utilization.gpu,clocks.gr,power.draw,pstate --format=csv -lms 500` sincronizado con el CSV de MangoHud (tiempo absoluto), lanzado opcionalmente desde `l2_ctl.sh`.
-  2. Muestrear el hilo principal de `L2.exe` (`top -H -p` o `/proc/<pid>/task/*/stat`) para ver si está al 100 %.
-  3. Medir por escena (Giran lleno, campo abierto, asedio) en 3 configuraciones con los modos A/B (efectos ON, OFF y sin MXAO): el bucle `scripts/ab_capture.py` ya alterna modos sin tocar el juego.
-- **Sospechosos que contrastar**:
-  - `RenderActorLimited=6` (≥ 6 → 10 000 actores, desensamblado de `engine.dll`), forzado por calidad en los perfiles diarios: en Giran es CPU puro. Probar 4–5 (300–400 actores) en A/B.
-  - Coste de la cadena vkBasalt (MXAO): GPU 23 % OFF → 39–40 % ON en la plaza de Giran.
-  - `Pawn`, sombras (`PawnShadow=True`) y `WeatherEffect=2` en zonas concurridas.
-  - Afinidad y planificador: *CPU pinning* a 8 hilos, `scx` y la frecuencia por núcleo del hilo principal (P-core).
-- **Primera sesión medida (2026-12-23, 47 min con foco, `logs/perf_2026-12-23_12-41-08.jsonl`)**: 71 % del tiempo a 60 FPS (tope); 24 % `cpu-hilo` a 47 FPS de mediana, **siempre Giran**: hilo principal de `L2.exe` al 99 %, GPU 39 %, núcleo a ~4.5 GHz (sin throttling). El hilo cede la CPU ~250 veces/s (≈5 por frame): es cálculo real, no *spin*. En zonas tranquilas el hilo más ocupado es `dxvk-frame` (~40 %, el limitador). `mangohud-nvidia` gasta ~20–25 % de un núcleo (otro hilo, no frena al principal). Siguiente: A/B `L2_OPTION_SET="Video.RenderActorLimited=5"` en Giran con `perf_probe`.
-- **Hecho cuando**: sabemos qué limita en cada escena tipo (CPU hilo principal / GPU / E/S), con datos, y hay una propuesta medida que suba el FPS mediano en Giran sin perder calidad visible.
 
 ### T2. Eliminar los tirones (0.1 % mín ≈ 1 FPS)
 - **Evidencia**: las tres sesiones largas del 2026-12-21 tienen el 0.1 % en ~1 FPS (frames de ~1 s). En capturas del 2026-12-22 MangoHud mostró "1 % 1 FPS" tras teleport.
@@ -111,7 +82,7 @@ Orden recomendado: **P0 → P1 → P2**. Dentro de cada prioridad, de arriba aba
 ### T6. Motor de estadísticas PvE/PvP (fair-play)
 - **Spec**: [`L2_TELEMETRY_STATS_SPEC.md`](L2_TELEMETRY_STATS_SPEC.md).
 - **Estado (2026-12-24)**: fase 1 en parte. **Hecho**: `scripts/l2_stats.py` registra cada sesión en `data/l2_stats.db` (SQLite WAL, ignorado por git): duración, `rc`, RTT medio/p95/mínimo, retransmisiones, pico de `Recv-Q`, muestras crudas de `ss -tin` (`net_samples`) y, si la salida no fue limpia, una traza con firma (`SIGKILL`, `SIGSEGV`, primera línea `:err:`) y extracto. Lo llama `cleanup_run` antes del recorte a 200 líneas y dentro del mismo `flock` que el muestreador; nunca hace fallar el cleanup (opt-out `L2_STATS=0`). Resumen: `./scripts/l2_ctl.sh stats`. Probado con los 4 logs reales de hoy (sesiones de 52, 3, 3 y 1 min, RTT 230–247 ms).
-- **Falta de la fase 1**: CSV de MangoHud (solo existe con `Shift_L+F2` y MangoHud es opt-in), diff de inventario `iwo/*.dat` y prueba con una sesión real que se registre sola. **Decisión del usuario** antes del inventario y de las fases PvE/PvP: ¿descifrar en solo lectura los `.dat` Ver413 (`itemname-e`, `npcname-e`, `iwo`) entra en ban-safe?
+- **Falta de la fase 1**: CSV de MangoHud (solo existe con `Shift_L+F2` y MangoHud es opt-in), diff de inventario `iwo/*.dat` . ~~Prueba con una sesión real~~ **hecha 2026-12-24**: la sesión de Giran (11 min, `rc=137`) quedó registrada sola, con firma `SIGKILL` y sus 22 muestras de red (una cada 30 s). **Decisión del usuario** antes del inventario y de las fases PvE/PvP: ¿descifrar en solo lectura los `.dat` Ver413 (`itemname-e`, `npcname-e`, `iwo`) entra en ban-safe?
 - Límite conocido: dos clientes del **mismo** perfil a la vez comparten `last_run_<id>.log` (el segundo rota el del primero) y las muestras de red se asignan por perfil y ventana de tiempo, así que en ese caso se cuentan en ambas sesiones.
 
 ### T7. Plugins del puente MSN
@@ -131,6 +102,7 @@ Orden recomendado: **P0 → P1 → P2**. Dentro de cada prioridad, de arriba aba
 
 ## Hechas
 
+- **T1, FPS por debajo de 60 en Giran: compromiso aceptado** (2026-12-24, decisión del usuario: "no va mal, es la limitación del multinúcleo"). Medido con `perf_probe` + MangoHud en la plaza de Giran, en el peor caso (entrando y saliendo de la plaza, cámara al tope): 211 s con foco, FPS mediana 56. 49 % del tiempo a 60 (GPU 39 %, hilo 64 %); 46 % limitado por el hilo principal de `L2.exe` (99 % de un núcleo, mediana 38 FPS, GPU 36 %); 2 % tirones, todos en los 15 s de carga y con 0 MB de disco. La GPU no es el límite: la cadena vkBasalt no cuesta FPS en Giran, y hay ~60 % de GPU libre para efectos futuros. Palanca opcional, no aplicada: `RenderActorLimited=5` (menos actores lejanos), candidata para asedios. Evidencia previa (CSV 2026-12-21: medianas 42–53 FPS, no es *thermal throttling*) en el historial de git de este archivo.
 - **T4b, relays `l2_auth_proxy` huérfanos** (2026-12-23, `a67588e`; cerrado 2026-12-24): el relay es del prefijo (`relay_<prefijo>.pid`), lo para el último lanzador que sale y `stop` suelta los de lanzadores forzados (`TestSharedRelay`). Lo que quedaba abierto (relays de antes del cambio, sin fichero) ya no puede repetirse: el 2026-12-24 no queda ninguno vivo y todo relay nuevo tiene fichero.
 - **T4, SIGKILL (`rc=137`) al salir** (2026-12-24): era MangoHud. Con él cargado, 4 de 6 salidas acabaron en 137. Bash decía `Terminado (killed)` y no hubo OOM. La traza `WINEDEBUG=+timestamp,+seh,+process` del cierre de Windows era idéntica línea por línea en las salidas limpias y en las de 137. El perfil plus (3 de 3 con 137) salió limpio sin capas y también con solo vkBasalt. Mitigación: MangoHud opt-in (`--mangohud` / `L2_MANGOHUD=1`; test `test_launcher_layers`). Falta la prueba inversa (plus con solo MangoHud → 137): si vuelve a aparecer un 137 sin MangoHud, reabrir. Mecanismo probable, sin comprobar en el código de Wine: wineserver mata con SIGKILL un proceso que tarda en salir, con el hilo NVML de MangoHud colgado al cerrar.
 - **Texel de la pirámide en `l2bloom`** (2026-12-24, `fc7f0cb`): `L2B_TEXEL` desde el tamaño entero real del nivel (Down5 a 1008 px: 1/7, no 1/7.875), tests que evalúan las macros a 5 resoluciones (`tests/hlsl_expr.py`). `l2_gi.fx` no cambia (ya usaba `L2G_TSIZE`; ajustar el tap a la esquina desplazaría hasta 1 texel). Los modelos offline usaban otra rejilla (PIL `reduce` redondea hacia arriba) y `resize(BOX)` en float borraba una luz aislada: ahora `pyramid()`/`box_resize` con los tamaños del shader. Diferencia del modelo en capturas reales: bloom máx. 8/255 junto a luces, HUD bit-exacto. Sin A/B in-game (arreglo de corrección; mirar antorchas en la próxima partida).
