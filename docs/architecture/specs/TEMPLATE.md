@@ -4,9 +4,11 @@
 - **Fecha**: YYYY-MM-DD
 - **Autor / agente**: <nombre>
 
+*Cuándo escribir una spec*: cambios que alteren un contrato de [`../CONTRACTS.md`](../CONTRACTS.md), introduzcan un subsistema nuevo o toquen seguridad/concurrencia. Las specs **nuevas** viven en `docs/architecture/specs/`; las especificaciones heredadas (`docs/*_SPEC.md`) permanecen en su sitio por estabilidad de enlaces.
+
 ## 1. Problema y evidencia
 - Qué falla o qué mejora se busca.
-- Datos reales: logs, métricas (`perf_probe.py`, `ab_cost.py`, `ab_metrics.py`), traceback o test que lo reproduce.
+- Datos reales: logs, métricas (`perf_probe.py`, `ab_cost.py`, `bloom_model.py`, `gi_model.py`), traceback o test que lo reproduce.
 
 ## 2. Objetivo y no-objetivos
 - **Objetivo**: cambio mínimo verificable.
@@ -26,5 +28,5 @@
 - Implementación mínima y archivos exactos a modificar.
 
 ## 6. Criterio de cierre y verificación
-- Comandos exactos de verificación (suite, `bash -n`, ShellCheck, `mypy`, `ci_replay.sh`, juego real si aplica).
+- Comandos exactos de verificación (suite, `bash -n`, ShellCheck, `mypy`, `L2_REQUIRE_FXC=1`, `ci_replay.sh`, juego real si aplica).
 - Documentación que debe actualizarse en el mismo commit (`INDEX.md`, `CONTRACTS.md` o `docs/DECISIONS.md`).

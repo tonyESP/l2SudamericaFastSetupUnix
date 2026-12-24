@@ -34,35 +34,29 @@ Basado en *Google Engineering Practices — Code Review Guidelines*: el revisor 
 - [ ] Si se crea o borra un script, actualiza [`INDEX.md`](INDEX.md) (`tests/test_architecture_index.py`).
 
 ### B. Prevalencia Python y arquitectura
-- [ ] ¿Se eligió **Python (stdlib)** para lógica nueva de datos, parsing, red o validación en lugar de hacer crecer Bash?
+- [ ] ¿Se eligió **Python** para lógica nueva de datos, parsing, red o validación en lugar de hacer crecer Bash?
 - [ ] ¿Separa núcleo puro (excepciones de dominio, sin `sys.exit()` ni `print()`) de CLI delgado?
 - [ ] ¿Reutiliza utilidades existentes (`l2config.py`, `l2paths.py`, `render_template.py`, `vkbasalt_conf.py`, `listen_port.py`) en vez de duplicarlas?
 - [ ] Sin sobre-ingeniería: sin capas vacías, sin herencia innecesaria ni abstracciones de un solo uso.
 
 ### C. Seguridad
-- [ ] Toda descarga ejecutable/binaria nueva fija versión/commit y verifica SHA-256 (sin ramas móviles como `master`).
-- [ ] Extracciones `tar` protegidas contra *tar-slip* (`os.path.commonpath`); cero `eval`, `exec`, `pickle`, `shell=True`.
+- [ ] Toda descarga ejecutable/binaria nueva fija versión/commit y verifica SHA-256 (sin ramas móviles como `master` o `slim`).
+- [ ] Extracciones `tar` en Python 3.12+ usan `filter="data"` (PEP 706) y validan *tar-slip* (`os.path.commonpath`); cero `eval`, `exec`, `pickle`, `shell=True`.
 - [ ] Rutas temporales/runtime con permisos `0700` (o `${XDG_RUNTIME_DIR}`), claves privadas en `0600` y sin colisión fija en `/tmp`.
-- [ ] `LD_PRELOAD` acotado; helpers Python ejecutados sin shim (`l2py`).
+- [ ] `LD_PRELOAD` acotado; helpers Python ejecutados sin shim (`l2py`; daemons en background con `env -u LD_PRELOAD python3 ... 9>&- &`).
 
 ### D. Concurrencia, señales y recursos
 - [ ] Sin TOCTOU en puertos, archivos o locks (enlazar y reportar; temporales únicos con `mkstemp`/GUID + `os.replace`).
-- [ ] Traps de `INT`/`TERM` efectivos (no diferidos dentro de `$(...)`), helpers sin heredar `launch.lock` (`9>&-`).
+- [ ] Traps de `INT`/`TERM` efectivos (no diferidos dentro de `$(...)`), variables de `cleanup_run` globales (`_L2_*`) y helpers sin heredar `launch.lock` (`9>&-`).
 - [ ] Timeout de `flock` manejado explícitamente bajo `set -e`.
 - [ ] Archivos abiertos con `with open(...)` (no añadir `ResourceWarning`).
 
 ### E. Verificación y pruebas
 - [ ] Test TDD de comportamiento (núcleo puro o `tests/launcher_tree.py`), no `grep` sobre código fuente.
 - [ ] Tests herméticos (sin red, GPU obligatoria ni D-Bus).
-- [ ] Ejecutados según el cambio: suite `unittest`, `bash -n` uno a uno, `shellcheck`, `mypy`, `ci_replay.sh` y juego real si se tocó lanzador/red/capas.
+- [ ] Ejecutados según el cambio: suite `unittest`, `bash -n` uno a uno, `shellcheck`, `python3 -m mypy`, `L2_REQUIRE_FXC=1`, `get_pwsh.sh` (Windows), `ci_replay.sh` y juego real si se tocó lanzador/red/capas.
 - [ ] Commit limpio: asunto corto y directo, sin prefijos `feat:`/`fix:` ni `Co-Authored-By`.
 
 ---
 
-## 4. Dónde aportar más valor ahora (priorización pragmática)
-
-Para evitar que el proyecto derive hacia refactor infinito, cada sesión y cada review prioriza por impacto real:
-
-1. **Prioridad 1 — Experiencia en partida (T1)**: diagnóstico y mejora del hilo principal CPU-bound en Giran (`scripts/perf_probe.py`, A/B medidos en `docs/PENDING_TASKS.md`). Un refactor limpio no da FPS; los datos sí.
-2. **Prioridad 2 — Seguridad de alto retorno**: fijar SHA-256 en las descargas de setup pendientes (`provision_prefix.sh`, `setup_runner.sh`, `setup_mangohud.sh`, `setup_lsfg.sh`, `setup_scx.sh`) y mover el default de `dualbox_dir` a `${XDG_RUNTIME_DIR}` con verificación de propietario en fallback `/tmp`.
-3. **Prioridad 3 — Deuda puntual (solo al tocar esos archivos)**: cerrar las 2 lecturas directas de `servers.json` restantes en `scripts/l2_ctl.sh` (`cmd_list`/`cmd_stop`), consolidar las copias de `_write_atomic` en `scripts/l2paths.py` y acotar `LD_PRELOAD` a la invocación de Wine.
+El backlog priorizado (incluida la deuda de seguridad y modularización) vive en una sola fuente de verdad: [`../PENDING_TASKS.md`](../PENDING_TASKS.md).

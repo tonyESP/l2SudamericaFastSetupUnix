@@ -10,11 +10,13 @@ Procedimiento que se usó en el review duro del 2026-12-23 (lotes 1–3). Orden:
 ## 1. Suite local
 
 ```bash
-python3 -m unittest discover -s tests -p "test_*.py"        # ~100 s, ~540 tests
+python3 -m mypy
+python3 -m unittest discover -s tests -p "test_*.py"        # ~100 s, ~590+ tests
 python3 -m unittest tests.test_launcher_lifecycle -v         # uno concreto
+L2_REQUIRE_FXC=1 python3 -m unittest tests.test_l2fx -v      # sin saltos silenciosos de shaders
 ```
 
-- **Módulo nuevo sin registrar**: `tests/test_dependencies.py` falla con archivos sin seguimiento. Hay que hacer `git add -N <archivo>` antes de pasar la suite.
+- **Módulo nuevo sin registrar**: `tests/test_dependencies.py` falla con archivos sin seguimiento y `tests/test_architecture_index.py` exige indexarlo en `docs/architecture/INDEX.md`. Hay que hacer `git add -N <archivo>` antes de pasar la suite.
 - **Harness del lanzador** (`tests/launcher_tree.py`). Monta un árbol desechable del proyecto con:
   - un wine falso que guarda su entorno y los slots;
   - un wineserver falso;
@@ -37,7 +39,6 @@ shellcheck -S warning <archivos tocados>                               # no aña
 - **ShellCheck tiene que existir**: si no está en el PATH, `shellcheck … | grep -c` da 0 igual. Comprueba `shellcheck --version` antes (sin paquete del sistema: `pip install shellcheck-py` en un venv).
 
 - **Comparar con HEAD**: para saber si un aviso es nuevo, pasa ShellCheck a `git show HEAD:<archivo>` en un directorio temporal.
-- **Avisos SC2337 conocidos**: los resuelve el lote 4 al partir `cmd_run`.
 - **Dos `local x` en funciones distintas**: ShellCheck los confunde si uno es array y el otro no. Renombra la variable.
 
 ## 3. CI en contenedor limpio (docker)

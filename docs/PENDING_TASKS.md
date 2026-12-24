@@ -92,6 +92,15 @@ Orden recomendado: **P0 → P1 → P2**. Dentro de cada prioridad, de arriba aba
 - Pendiente técnico conocido: migrar el certificado Passport de CA raíz a hoja `CA:FALSE` (verificar antes que wininet de Wine lo acepta).
 - Recordatorio de privacidad: todo texto de `ChatWnd` viaja en claro al GameServer (`0xCE`).
 
+### T8. Seguridad y deuda técnica detectada en revisión SDD (2026-12-24)
+- **Descargas sin fijar / sin SHA-256**: fijar versión/commit y verificar SHA-256 en `provision_prefix.sh`, `setup_runner.sh`, `setup_mangohud.sh`, `setup_lsfg.sh`, `setup_scx.sh`, `setup_vkbasalt.sh` (ramas móviles `slim` / `master`) y rellenar `sha256` en `config/downloads.json` (actualmente vacío en las 4 entradas).
+- **Directorio dual-box en `/tmp`**: migrar default de `L2_DUALBOX_DIR` a `${XDG_RUNTIME_DIR}` (fallback `/tmp` con `0700`, validación de propietario y no-symlink).
+- **Lecturas directas de `servers.json`**: migrar las 2 `json.load()` restantes en `scripts/l2_ctl.sh` (`cmd_list`, `cmd_stop`) a `scripts/l2config.py`.
+- **Escritura atómica y CWE-377**: consolidar copias locales de `_write_atomic` y reemplazar los temporales predecibles `.tmp.<pid>` (`gen_color_lut.py`, `l2_msn_bridge.py`, `run_modes.py`, `adapt_display.py`, inline en `setup_lsfg.sh`) por `l2paths.atomic_write_bytes` / `render_template.write_atomic` (`mkstemp`).
+- **Acotar `LD_PRELOAD` y empaquetado**: restringir `LD_PRELOAD` del shim de red a la invocación de Wine en lugar de exportarlo globalmente; eliminar `sys.path.insert` dentro de funciones (`visual_guard.py`) y planificar layout sin *split-brain* para `scripts/`.
+- **`visual_guard.py`**: revisar `_lut_issue` para evitar inserciones repetidas en `sys.path` y alinear imports.
+- **`scripts/l2_msn_bridge.py` (~1693 LOC)**: modularizar cuando se retome T7 (`handle_message` sin cablear, `AiWikiPlugin` inactivo en prod, ABCs de una sola implementación y métricas tipadas como strings).
+
 ---
 
 ## Notas transversales

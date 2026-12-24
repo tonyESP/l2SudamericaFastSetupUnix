@@ -3,7 +3,7 @@
 Este documento detalla las optimizaciones **100% externas y ban-safe** recomendadas para maximizar la estabilidad, el *frame pacing* y la legibilidad de Lineage 2 Interlude (UE2.5) en Linux.
 
 > [!IMPORTANT]
-> **Política Ban-Safe**: NUNCA modifiques `L2.ini`, `L2.exe`, `CliExt.dll` ni paquetes `.utx` (salvo las dos excepciones declaradas en `AGENTS.md` §3.C.1: mapa de catacumbas y parche no-AGP de `D3DDrv.dll`). Toda optimización gráfica se aplica desde fuera mediante `dxvk.conf`, `Option.ini`, `vkBasalt.conf` y el stack moderno documentado en [`MODERN_STACK_GUIDE.md`](MODERN_STACK_GUIDE.md).
+> **Política Ban-Safe**: NUNCA modifiques `L2.ini`, `L2.exe`, `CliExt.dll` ni paquetes `.utx` (salvo las dos excepciones declaradas en `AGENTS.md` §4.1: mapa de catacumbas y parche no-AGP de `D3DDrv.dll`). Toda optimización gráfica se aplica desde fuera mediante `dxvk.conf`, `Option.ini`, `vkBasalt.conf` y el stack moderno documentado en [`MODERN_STACK_GUIDE.md`](MODERN_STACK_GUIDE.md).
 
 ---
 

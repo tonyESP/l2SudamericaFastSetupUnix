@@ -36,7 +36,7 @@ Con cualquier backend (DXVK o el respaldo WineD3D) se pueden subir al máximo te
 
 ## 3. Perfil Avanzado DXVK + vkBasalt + MangoHud (Ban-Safe)
 
-Para llevar el cliente más allá de WineD3D sin tocar `l2.ini` (cifrado RSA) ni paquetes `.utx`:
+Para llevar el cliente más allá de WineD3D sin tocar `l2.ini` (cifrado RSA) ni paquetes `.utx` (salvo la excepción declarada `qol_overlay` en `servers.json`: mapa de catacumbas `L2Font-e.utx` + `zonename-e.dat` con MD5 fijado, y `D3DDrv.dll` no-AGP):
 
 - **DXVK (`dxvk.conf`)**:
   - `d3d9.maxFrameRate` = Hz del panel (60–144, lo ajusta `scripts/adapt_display.py`; `--asedio` hereda el mismo límite).
@@ -52,8 +52,8 @@ Para llevar el cliente más allá de WineD3D sin tocar `l2.ini` (cifrado RSA) ni
     - Silenciado automático de audio en las instancias adicionales (`winepulse.drv=d;winealsa.drv=d` cuando `has_active_l2=1`).
     - Las dos instancias de un mismo prefijo comparten un único auth relay (el wineserver conecta con el entorno de la primera); lo para el último lanzador que sale.
     - Aceleración de ratón Wine desactivada (`MouseSpeed=0`, `MouseThreshold1=0`, `MouseThreshold2=0` en `prefixes/*/user.reg`) para giro de cámara lineal 1:1.
-    - Lanzadores `.desktop` e icono [l2-icon.png](file:///mnt/disk4u/L2/config/l2-icon.png) en `config/` (`l2suda-optimizado.desktop`; `l2suda-asedio.desktop` lanza `--asedio`).
-  - Pinning Dual-Box automático (`taskset` + `WINE_CPU_TOPOLOGY`): slots impares en hilos primarios (`0..7`) y pares en hilos SMT (`8..15`) (cada lanzador toma el primer slot libre), un auth relay por prefijo (enlaza desde `21060` y avanza si el puerto está ocupado; lo comunica por fichero), omisión de `ram_prewarm` redundante si ya hay `L2.exe` activo, `gamemoderun` y `MangoHud` con `fps_metrics=0.01`.
+    - Lanzadores `.desktop` e icono [l2-icon.png](../../config/l2-icon.png) en `config/` (`l2suda-optimizado.desktop`; `l2suda-asedio.desktop` lanza `--asedio`).
+  - Pinning Dual-Box automático (`taskset` + `WINE_CPU_TOPOLOGY`): slots impares en hilos primarios (`0..7`) y pares en hilos SMT (`8..15`) (cada lanzador toma el primer slot libre), un auth relay por prefijo (enlaza desde `21060` y avanza si el puerto está ocupado; lo comunica por fichero), omisión de `ram_prewarm` redundante si ya hay `L2.exe` activo, `gamemoderun` y `MangoHud` **opt-in** (`--mangohud` / `L2_MANGOHUD=1`; cargado provocó `rc=137` en 5 de 7 salidas).
   - Red por socket sin privilegios (`L2_TCP_NODELAY=1`, en 32 y 64 bits con `$LIB`): `TCP_NODELAY` blindado en `setsockopt`, `TCP_QUICKACK`, `TCP_THIN_LINEAR_TIMEOUTS`, `TCP_THIN_DUPACK` e `IP_TOS=0xb8` (DSCP EF / Wi-Fi WMM Voz `AC_VO`) tanto en `l2_auth_redir.so` como en `l2_auth_proxy.py`.
 - **Post-procesado Vulkan 32-bit (`vkBasalt` en `l2suda-optimizado`)**:
   - **Perfil anterior (backup `vkBasalt.conf.bak-remaster`)**: `effects = deband:smaa:vibrance:curves:cas` (`Vibrance=0.38`, `Contrast=0.45`, `casSharpness=0.65`).

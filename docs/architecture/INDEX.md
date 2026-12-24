@@ -1,15 +1,18 @@
 # Índice de Arquitectura — L2 Linux Core
 
 Mapa único del repositorio para cargar **solo el contexto necesario** en cada tarea.
-`tests/test_architecture_index.py` verifica que todo script versionado esté listado aquí y que no queden entradas muertas.
+`tests/test_architecture_index.py` verifica que todo script del árbol (`scripts/`, más extras declarados) esté listado aquí como token exacto entre backticks y que no queden entradas ni enlaces relativos muertos.
 
 ## 1. Enrutado rápido por tarea
+
+*La columna "Tests clave" lista los puntos de entrada principales, no la lista exhaustiva.*
 
 | Si tu tarea toca... | Lee primero | Tests clave |
 |---|---|---|
 | Perfiles, modos (`--asedio`, `--wined3d`), plantillas o `Option.ini` | [`CONTRACTS.md`](CONTRACTS.md) §1–3, §7 | `test_l2config.py`, `test_run_modes.py`, `test_run_modes_launcher.py`, `test_render_template.py`, `test_option_ab.py` |
 | Lanzador, dual-box, `stop`, señales o sync NT | [`CONTRACTS.md`](CONTRACTS.md) §4, §6 | `test_launcher_lifecycle.py`, `test_launcher_layers.py`, `test_wine_sync.py`, `test_orchestrator.py` |
 | Red, auth relay, shim C o puente MSN | [`CONTRACTS.md`](CONTRACTS.md) §4–5, [`../MSN_BRIDGE_SPEC.md`](../MSN_BRIDGE_SPEC.md) | `test_auth_proxy.py`, `test_listen_port.py`, `test_msn_bridge.py`, `test_leak_probe.py` |
+| Telemetría y estadísticas de sesión (`data/l2_stats.db`) | [`CONTRACTS.md`](CONTRACTS.md) §8, [`../L2_TELEMETRY_STATS_SPEC.md`](../L2_TELEMETRY_STATS_SPEC.md) | `test_stats_core.py` |
 | Gráficos, shaders, LUT, `vkBasalt` o A/B | [`CONTRACTS.md`](CONTRACTS.md) §6, [`../SHADER_ROADMAP.md`](../SHADER_ROADMAP.md), [`../DECISIONS.md`](../DECISIONS.md) | `test_visual_baseline.py`, `test_l2fx.py`, `test_color_lut.py`, `test_bloom.py`, `test_gi.py`, `test_world_sharpen.py`, `test_vkbasalt_variants.py` |
 | Actualizador oficial, `qol_overlay` o descargas | [`STANDARDS.md`](STANDARDS.md) §4, [`../DECISIONS.md`](../DECISIONS.md) | `test_updater.py`, `test_qol_overlay.py`, `test_downloader.py` |
 | Instalador Windows (`setup_windows.ps1`) | [`CONTRACTS.md`](CONTRACTS.md) §1, §3, [`STANDARDS.md`](STANDARDS.md) §3 | `test_windows_setup.py` |
@@ -35,12 +38,12 @@ Mapa único del repositorio para cargar **solo el contexto necesario** en cada t
 | Archivo | Responsabilidad única |
 |---|---|
 | `quick_setup.sh` | Setup inicial interactivo o desatendido (`--non-interactive`, `--deck`, `--client-path`). |
-| `scripts/l2_ctl.sh` | CLI principal (`list`, `doctor`, `prewarm`, `download`, `update`, `setup`, `run`, `stop`). |
+| `scripts/l2_ctl.sh` | CLI principal (`list`, `doctor`, `prewarm`, `download`, `update`, `setup`, `run`, `stats`, `stop`). |
 | `scripts/env.sh` | Rutas base del proyecto y variables de offload NVIDIA en hosts híbridos. |
 | `scripts/apply_tuning.sh` | Despliegue atómico de plantillas DXVK/vkBasalt, `Option.ini` diario, LUT y `qol_overlay`. |
 | `scripts/provision_prefix.sh` | Creación de prefijos Wine aislados (base y `--wow64`), winetricks y claves de registro. |
 | `scripts/lib/run_args.sh` | Parseo y validación de flags CLI de `l2_ctl.sh run`. |
-| `scripts/lib/run_cleanup.sh` | Limpieza en traps (`EXIT`/`INT`/`TERM`), archivos `*.port`, slot y ruptura de hardlinks. |
+| `scripts/lib/run_cleanup.sh` | Limpieza en traps (`EXIT`/`INT`/`TERM`), ingesta de estadísticas, archivos `*.port`, slot y ruptura de hardlinks. |
 | `scripts/lib/run_net.sh` | Precarga del shim, arranque del auth relay por prefijo, puente MSN y muestreador `ss`. |
 | `scripts/lib/run_layers.sh` | Capas Vulkan implícitas (`MangoHud` opt-in, `lsfg-vk`, `vkBasalt`), LUT, `l2fx` y depth. |
 | `scripts/lib/dualbox.sh` | Contabilidad de slots (`slot_<N>.pid`), conflicto de modo y relay compartido por prefijo. |
@@ -63,28 +66,31 @@ Mapa único del repositorio para cargar **solo el contexto necesario** en cada t
 | `tools/shims/l2_auth_redir.c` | Shim `LD_PRELOAD` (`TCP_NODELAY`, `QUICKACK`, DSCP EF, redirección auth/MSN, ABI v2). |
 | `scripts/l2_auth_proxy.py` | Relay TCP local (`127.0.0.1`) hacia el AuthServer para evitar bugs de `WSAAsyncSelect`. |
 | `scripts/listen_port.py` | Enlace de puerto libre sin carrera TOCTOU y escritura atómica del fichero `.port`. |
-| `scripts/l2_msn_bridge.py` | Puente MSNP8/Passport local con Switchboard cerrado (privacidad Opcode `0xCE`). |
+| `scripts/l2_msn_bridge.py` | Puente MSNP8/Passport local con Switchboard cerrado (privacidad Opcode `0xCE`). *Deuda: ~1693 LOC tipo God Module (ver §3.1 y `docs/PENDING_TASKS.md`).* |
 | `scripts/l2_leak_probe.py` | Verificador empírico de correlación para auditar fugas del puente MSN. |
 | `scripts/relay_ctl.sh` | Control del relay WireGuard opcional hacia São Paulo. |
+| `tools/relay/setup_vps.sh` | Provisionamiento del extremo VPS WireGuard para el relay opcional hacia São Paulo. |
 
 ### 2.4 Gráficos, shaders, telemetría y A/B
 
 | Archivo | Responsabilidad única |
 |---|---|
-| `config/l2fx/` | Shaders ReShade FX propios (`l2_bloom.fx`, `l2_gi.fx`, `l2_world_sharpen.fx`, `l2_atmos.fx`, `l2_depth_probe.fx`, `l2_lut.fxh`, `l2_lut_prev.fx`). |
+| `config/l2fx/` | Shaders ReShade FX propios y helpers (la lista viva es el propio directorio). |
 | `scripts/build_l2fx.py` | Wrappers con máscara de HUD para qUINT, `sanitize` de todas las cadenas y detección de depth. |
 | `scripts/build_fxc.sh` | Compila el compilador offline `tools/vkbasalt/fxc/fxc` desde `scripts/fxc/fxc.cpp`. |
+| `scripts/fxc/fxc.cpp` | Fuente C++ del wrapper mínimo sobre `reshadefx` para compilar shaders offline en tests y CI. |
 | `scripts/gen_color_lut.py` | Hornea `config/color_grade.json` a LUT `.cube` 64³ y tiras PNG A/B con sello SHA-256. |
 | `scripts/vkbasalt_conf.py` | Lector compartido de `vkBasalt.conf` para todas las cadenas (`effects`, `effects2`...). |
 | `scripts/visual_guard.py` | Auditoría read-only de deriva entre plantillas, LUT, `Option.ini`, `qol_overlay` y despliegue. |
 | `scripts/lsfg_conf.py` | Generación validada y atómica de `conf.toml` para `lsfg-vk` v2. |
-| `scripts/bloom_model.py` | Modelo offline de `l2bloom` (pirámide entera y vistas previas). |
-| `scripts/gi_model.py` | Modelo offline de `l2gi` (gather bilateral por log-profundidad). |
-| `scripts/atmos_model.py` | Modelo offline de `l2atmos` (herramienta de evaluación atmosférica). |
-| `scripts/depth_probe.py` | Análisis de capturas de `l2_depth_probe.fx` para verificar Z y máscaras. |
+| `scripts/bloom_model.py` | Modelo offline de `l2bloom` (pirámide entera y vistas previas; usa Pillow). |
+| `scripts/gi_model.py` | Modelo offline de `l2gi` (gather bilateral por log-profundidad; usa Pillow). |
+| `scripts/atmos_model.py` | Modelo offline de `l2atmos` (herramienta de evaluación atmosférica; usa Pillow). |
+| `scripts/depth_probe.py` | Análisis de capturas de `l2_depth_probe.fx` para verificar Z y máscaras (usa Pillow). |
 | `scripts/ab_capture.py` | Bucle de captura A/B vía `XGetImage` usando solo teclas `XF86Launch5..8`. |
 | `scripts/ab_cost.py` | Medición emparejada de coste GPU (ms/frame) entre variantes `--ab` con `nvidia-smi`. |
 | `scripts/perf_probe.py` | Muestreador externo de `nvidia-smi` y CPU por hilo para clasificar cuellos de FPS. |
+| `scripts/l2_stats.py` | Ingesta idempotente y consulta resumen de sesiones, muestras `ss -tin` y trazas de crash en `data/l2_stats.db` (SQLite WAL). |
 
 ### 2.5 Updater, QoL y descarga de clientes
 
@@ -93,7 +99,7 @@ Mapa único del repositorio para cargar **solo el contexto necesario** en cada t
 | `scripts/l2_updater.py` | Sincronización MD5 desde `updater.ini`, espejo multi-perfil y parche no-AGP de `D3DDrv.dll`. |
 | `scripts/qol_overlay.py` | Aplicación/verificación por MD5 del mapa de catacumbas (respaldo `.official`). |
 | `scripts/l2paths.py` | Utilidades compartidas: rutas seguras, resolución case-insensitive, MD5 y escritura atómica. |
-| `scripts/download_clients.sh` | Descarga, verificación SHA-256 y staging de clientes desde `config/downloads.json`. |
+| `scripts/download_clients.sh` | Descarga y staging de clientes desde `config/downloads.json`; verifica SHA-256 cuando está declarado (actualmente vacío en las 4 entradas). |
 
 ### 2.6 Windows y verificación / CI
 
@@ -102,24 +108,32 @@ Mapa único del repositorio para cargar **solo el contexto necesario** en cada t
 | `setup_windows.ps1` | Instalador y lanzador Windows (DXVK verificado, slots por modo, mutex, `VirtualStore`). |
 | `setup_windows.cmd` | Wrapper CRLF que invoca `setup_windows.ps1` con `-ExecutionPolicy Bypass`. |
 | `scripts/dev/ci_verify.sh` | Job completo de CI Linux (`bash -n`, ShellCheck, shim 64-bit, `mypy`, `fxc`, unittest). |
-| `scripts/dev/ci_replay.sh` | Ejecuta `scripts/dev/ci_verify.sh` en un contenedor `python:3.12` limpio. |
+| `scripts/dev/ci_replay.sh` | Ejecuta `scripts/dev/ci_verify.sh` en un contenedor `python:3.12` limpio (requiere checkout principal, no worktree). |
 | `scripts/dev/ci_fxc.sh` | Descarga fuentes fijadas por commit y compila `fxc` para CI. |
 | `scripts/dev/get_pwsh.sh` | Descarga PowerShell 7 fijado por versión y SHA-256 para probar Windows en Linux. |
 
-## 3. Patrones de diseño implementados
+## 3. Patrones implementados (y deuda conocida)
 
-Patrones ya presentes en el código (con sus símbolos reales) para reutilizarlos antes de inventar uno nuevo:
+Separamos patrones arquitectónicos reales de idioms/utilidades compartidas para reutilizar lo que funciona y no maquillar la deuda.
 
-| Patrón | Dónde vive | Por qué se usa aquí |
+### 3.1 Patrones arquitectónicos
+
+| Patrón | Dónde vive | Por qué se usa aquí / estado |
 |---|---|---|
 | Configuración declarativa (*Open/Closed*) | `config/servers.json`, `scripts/l2config.py` (`PROFILE_SCHEMA`, `MODE_SCHEMA`, `resolve`) | Añadir perfiles o modos sin ramificar el motor (`if profile == ...`). |
-| *Parse, Don't Validate* + excepciones de dominio | `scripts/l2config.py` (`ConfigError`, `UnknownProfile`, `UnknownMode`), `scripts/l2paths.py` (`validate_rel_path`) | Rechazar typos, tipos inválidos y *path traversal* una sola vez en la frontera. |
-| *Functional Core / Imperative Shell* | `scripts/l2config.py`, `scripts/render_template.py`, `scripts/lsfg_conf.py`, `scripts/qol_overlay.py`, `scripts/bloom_model.py`, `scripts/gi_model.py` | Lógica pura y determinista testeable sin Wine, GPU ni sistema real. |
-| *Plugin / Strategy* (ABC) + *Dependency Inversion* | `scripts/l2_msn_bridge.py` (`MsnContactPlugin`, `SystemLinuxPlugin`, `AiWikiPlugin`, `ProbePlugin`; `TelemetryProvider`/`HostTelemetryProvider`; `AiChatClient`/`GeminiAiClient`) | Contactos y proveedores sustituibles en tests sin red ni hardware real. |
-| *Value Objects* y DTOs de resultado | `scripts/qol_overlay.py` (`Overlay`, `Report`), `scripts/l2_updater.py` (`MirrorSpec`) | Contratos de datos inmutables y explícitos frente a diccionarios sueltos. |
+| Validación de esquema en frontera + excepciones de dominio | `scripts/l2config.py` (`ConfigError`, `UnknownProfile`, `UnknownMode`), `scripts/l2paths.py` (`validate_rel_path`) | Rechazar typos, tipos inválidos y *path traversal* en un único punto. |
+| *Parse, Don't Validate* (ejemplo real) | `scripts/qol_overlay.py` (`parse -> Overlay`) | Transforma un dict crudo en un objeto tipado validado antes de operar. |
+| *Functional Core / Imperative Shell* | `scripts/l2config.py`, `scripts/render_template.py`, `scripts/lsfg_conf.py`, `scripts/qol_overlay.py`, `scripts/l2_stats.py` | Lógica pura y determinista testeable sin Wine, GPU ni sistema real. |
+| *Plugin / Strategy* (ABC) + *Dependency Inversion* | `scripts/l2_msn_bridge.py` (`MsnContactPlugin`, `SystemLinuxPlugin`, `AiWikiPlugin`, `ProbePlugin`; `TelemetryProvider`/`HostTelemetryProvider`; `AiChatClient`/`GeminiAiClient`) | Contactos y proveedores sustituibles en tests sin red ni hardware real. **Deuda conocida**: `l2_msn_bridge.py` es un módulo de ~1693 LOC con `handle_message` sin cablear, `AiWikiPlugin` inactivo en producción, ABCs con una sola implementación y métricas tipadas como strings (registrado en `docs/PENDING_TASKS.md`). |
 | Máquina de estados crash-safe (swap con marcador) | `scripts/run_modes.py` (`select_option_ini`) ↔ `setup_windows.ps1` (`Select-OptionSlot`) | Un corte en cualquier paso deja estado recuperable; validada en 128 estados. |
 | Proxy local, interceptor y *bind-then-report* | `scripts/l2_auth_proxy.py`, `tools/shims/l2_auth_redir.c`, `scripts/listen_port.py` | Evitar bugs de `WSAAsyncSelect` y carreras TOCTOU al asignar puertos. |
-| Escritura atómica y renderizado de plantillas | `scripts/l2paths.py` (`atomic_write_bytes`, `atomic_mirror_file`), `scripts/render_template.py` (`render`, `write_atomic`) | Evitar archivos corruptos a medio escribir y romper *hardlinks* compartidos. |
+
+### 3.2 Idioms y utilidades compartidas
+
+| Utilidad / Idiom | Dónde vive | Nota de uso |
+|---|---|---|
+| Value Objects inmutables vs DTOs mutables | Inmutables: `MsnGroup`, `MsnContact` (`l2_msn_bridge.py`), `Step` (`ab_capture.py`), `Run` (`l2_stats.py`). Shallow-frozen (dict mutable): `Overlay` (`qol_overlay.py`). Mutables: `Report` (`qol_overlay.py`), `MirrorSpec` (`l2_updater.py`). | Usar `@dataclass(frozen=True)` con campos inmutables (ej. `tuple`/escalares) cuando el objeto represente un valor de dominio. |
+| Escritura atómica y renderizado de plantillas | `scripts/l2paths.py` (`atomic_write_bytes`, `atomic_mirror_file`), `scripts/render_template.py` (`render`, `write_atomic`) | Evitar archivos truncados y romper *hardlinks* compartidos. **Deuda**: aún coexisten copias locales de `_write_atomic`/`.tmp.<pid>` (ver `STANDARDS.md` §1 y `PENDING_TASKS.md`). |
 | Harness hermético y decorador de compuerta | `tests/launcher_tree.py`, `tests/fxc_support.py` (`needs_fxc`) | Probar el lanzador real sin tocar partidas abiertas y convertir saltos en fallos con `L2_REQUIRE_FXC=1`. |
 
 ## 4. Git vs Engram (dónde vive el conocimiento)
