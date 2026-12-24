@@ -40,6 +40,7 @@ Este archivo es el **Tier 0** (siempre cargado): contiene solo reglas no negocia
 ## 3. Comandos base
 
 - Setup: `./quick_setup.sh` (desatendido: `--non-interactive`; Steam Deck: `--deck --no-vkbasalt`).
+- Hooks de git compartidos (una vez por checkout): `git config core.hooksPath scripts/dev/git-hooks`. No saltarlos con `--no-verify` sin permiso del usuario.
 - Salud y verificación: `./scripts/l2_ctl.sh doctor` | `python3 -m mypy` | `python3 -m unittest discover -s tests -p "test_*.py"` | `scripts/dev/ci_replay.sh` | Windows en Linux: `PATH="$(scripts/dev/get_pwsh.sh):$PATH" python3 -m unittest tests.test_windows_setup`.
 - Juego: `./scripts/l2_ctl.sh run l2suda-optimizado` | Plus + Frame Gen: `--lsfg` | Asedio: `--asedio` | Sin Vulkan: `--wined3d` | Métricas: `--mangohud` | Parches: `update [--check]` | Stats: `stats` | Parar: `stop all`.
 

@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Shared git hook: git config core.hooksPath scripts/dev/git-hooks (logic in scripts/dev/precommit.py)
+set -euo pipefail
+exec env -u LD_PRELOAD python3 "$(dirname "${BASH_SOURCE[0]}")/../precommit.py" pre-commit "$@"
