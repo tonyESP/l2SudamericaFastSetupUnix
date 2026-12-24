@@ -193,22 +193,19 @@ Propuesta `scripts/ab_metrics.py` (PIL puro, con tests unittest; vectores de Sha
 
 Flujo de capturas: preferir `scripts/ab_capture.py` (varias capturas por modo, etiquetadas). Flujo manual alternativo: el usuario guarda capturas con `ImprPant` en `~/Imágenes/` y dice "mira las N últimas"; orden convenido de pulsación → ↑ ← ↓ (off, prod, sin nitidez, variante 2). Verificar el orden por firma: OFF = otro color medio (sin LUT/MXAO); "sin nitidez" = menor detalle con el color de producción.
 
-## 8. Plan de la próxima sesión
+## 8. Estado (2026-12-25)
 
-> Backlog general (rendimiento, estabilidad, red, proyectos): [`PENDING_TASKS.md`](PENDING_TASKS.md). Recomendado: diagnóstico de rendimiento (T1) antes de añadir efectos.
+> Lo pendiente de gráficos está en [`PENDING_TASKS.md`](PENDING_TASKS.md) T3; la evidencia de cada decisión, en [`DECISIONS.md`](DECISIONS.md) §Anti-regresión visual. Este apartado solo resume el plan del 2026-12-22.
 
-0. **Primera tanda real del bucle**: relanzar con `--ab`, aparcar en Giran y en campo abierto, `./scripts/ab_capture.py --scene ...`.
-0b. **Medición in-game (usuario, ~5 min)**: añadir un modo debug que pinte `1 − d` (o reutilizar `L2WS_DEBUG`), lanzar con `--ab`, mirar el borde del pop-in en campo abierto y en Giran → fijar `AP_EDGE_1MD`. De paso, comprobar el umbral de cielo de `l2ws`.
-1. **`scripts/ab_metrics.py`** (TDD) y calibración con las capturas de hoy (ver §9).
-2. **`config/l2fx/l2_atmos.fx`** (TDD: estructura, máscaras HUD/cielo, compila con fxc, anti-deriva de la config A/B) → A/B: ↑ prod, ↓ atmos, ← `l2ws`.
-3. **`l2_bloom.fx`** con máscara HUD.
-4. **Glamarye Fake GI** con corrección de depth.
+- **Hecho**: primera tanda del bucle `ab_capture.py` (paso 0); `l2_bloom.fx` con máscara HUD (3) y `l2gi` propio en vez de Glamarye (4), ambos en producción; coste por variante con `scripts/ab_cost.py`.
+- **Descartado tras A/B**: `l2_atmos.fx` (2), `l2ws` y god rays (§6.4); quedan como herramientas en `--ab`.
+- **Nunca hecho**: `scripts/ab_metrics.py` (1). La propuesta de §7 (SSIM + S-CIELAB ΔE00) sigue sin implementar; las mediciones se han hecho con los modelos offline (`bloom_model.py`, `gi_model.py`) y `ab_cost.py`. La medición de `1 − d` en el borde del pop-in (0b) la sustituyó el A/B de pop-in en ciudad; falta el de campo abierto (T3).
 
-Reglas: TDD; producción solo cambia tras ganar el A/B in-game del usuario; un `.fx` multipase mejor que muchos efectos; documentar en `AGENTS.md`.
+Reglas que siguen vigentes: TDD; producción solo cambia tras ganar el A/B in-game del usuario; un `.fx` multipase mejor que muchos efectos.
 
-## 9. Datos de referencia de hoy
+## 9. Datos de referencia (2026-12-22)
 
-Capturas copiadas (scratchpad de sesión, puede borrarse; originales en `~/Imágenes/`, 2026-12-22):
+Capturas originales en `~/Imágenes/`:
 - 11:26:16–56: Gludio/escaleras (→ ↑ ← ↓)
 - 11:31:15–37: Forest of the Dead (→ ↑ ← ↓)
 - 11:38:13–34: puente Giran (sin OFF: `l2ws`, `dls`, sin nitidez, `l2ws`)

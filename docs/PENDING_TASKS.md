@@ -19,6 +19,12 @@ Al cerrar una tarea, en el mismo commit: una línea en "Hechas" (fecha + commit)
 - **Objetivo**: que cualquier agente o subagente, que nace solo con `CLAUDE.md` + `AGENTS.md` + su encargo, llegue al archivo justo sin cargar de más (evitar *context rot*).
 - **Reglas** (comprobadas por `tests/test_architecture_index.py`): `AGENTS.md` < 9 KB y `CLAUDE.md` < 4 KB (Tier 0); este archivo < 12 KB y "Hechas" de una línea por entrada; un dato vive en un solo sitio y los demás enlazan.
 - **Al terminar cualquier tarea**: si un agente tuvo que buscar algo que el índice no le dio, añadir la fila o el enlace que faltaba.
+- **Plan (2026-12-25), en orden**:
+  1. ~~Mantenimiento automático~~ **hecho 2026-12-25**: test que falle ante rutas muertas (`scripts/…`, `tests/…`, `docs/…`) en cualquier documento para agentes; skill `l2-context-maintenance` con la auditoría periódica (tamaños, duplicados, datos caducados).
+  2. Hook de pre-commit en git, común a todos los agentes: rutas prohibidas, estilo del mensaje, chequeos rápidos de lo cambiado y guardas de documentación.
+  3. Barreras de Claude Code (`.claude/settings.json`): escritura en `clients/`/`prefixes/` bloqueada; edición en sitio del lanzador bloqueada con `L2.exe` abierto.
+  4. Subagentes del proyecto (`.claude/agents/`): revisor de solo lectura (`REVIEW.md`) y verificador (`l2-dev-verification`).
+  5. Un `check.sh --changed` nuevo en `scripts/dev/`: tests elegidos según los archivos tocados.
 
 ---
 

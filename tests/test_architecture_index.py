@@ -234,6 +234,30 @@ class TestArchitectureDocs(unittest.TestCase):
                 self.assertTrue(line.startswith("- "), "Hechas: una viñeta por entrada, sin sub-viñetas")
                 self.assertLessEqual(len(line), 320, "Hechas: una línea corta; la evidencia va a DECISIONS.md")
 
+    def test_agent_docs_name_only_paths_that_exist(self) -> None:
+        # a stale path in a routing doc sends a fresh agent to a file that is gone (a deleted relay script, a tool
+        # that was never written). Specs, the roadmap and the decision log name planned or past files on purpose.
+        exempt = ("docs/DECISIONS.md", "docs/SHADER_ROADMAP.md", "docs/MSN_BRIDGE_DEEP_RESEARCH.md")
+        docs = ["AGENTS.md", "CLAUDE.md", ".cursorrules", "README.md"]
+        for name in sorted(os.listdir(os.path.join(ROOT, "docs"))):
+            rel = f"docs/{name}"
+            if name.endswith(".md") and rel not in exempt and not name.endswith("_SPEC.md"):
+                docs.append(rel)
+        docs += _skill_and_arch_md_files()
+        prefixes = ("scripts/", "tests/", "docs/", "config/", "tools/shims/", "tools/patches/", ".agents/", ".github/")
+        dead = []
+        for rel in sorted(set(docs)):
+            with open(os.path.join(ROOT, rel), encoding="utf-8") as f:
+                for n, line in enumerate(f, 1):
+                    for tok in _BACKTICK_RE.findall(line):
+                        words = tok.strip().lstrip("./").split()  # a command: check the script it runs
+                        path = re.sub(r":\d+(-\d+)?$", "", words[0].rstrip(".,;:)")) if words else ""
+                        if not path.startswith(prefixes) or any(c in path for c in "*<>@{$…|"):
+                            continue
+                        if not os.path.exists(os.path.join(ROOT, path)):
+                            dead.append(f"{rel}:{n}: {path}")
+        self.assertEqual(dead, [], "rutas que ya no existen en documentos para agentes")
+
 
 if __name__ == "__main__":
     unittest.main()
