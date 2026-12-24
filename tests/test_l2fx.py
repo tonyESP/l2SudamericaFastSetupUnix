@@ -24,6 +24,9 @@ sys.path.insert(0, SCRIPTS_DIR)
 
 import build_l2fx as b  # noqa: E402
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from fxc_support import FXC, RESHADE_INCLUDE, require_fxc  # noqa: E402
+
 UPSTREAM_GET_DEPTH = (
     "\tfloat get_depth(float2 uv)\n"
     "\t{\n"
@@ -205,14 +208,13 @@ class TestRealCompile(unittest.TestCase):
     """The generated A/B wrapper compiles with vkBasalt's own reshadefx (tools/vkbasalt/fxc, ./scripts/build_fxc.sh)."""
 
     def test_ab_wrapper_compiles_with_renamed_uniform(self):
-        fxc = os.path.join(PROJECT_ROOT, "tools", "vkbasalt", "fxc", "fxc")
-        l2fx = os.path.join(PROJECT_ROOT, "tools", "vkbasalt", "l2fx")
-        inc = os.path.join(PROJECT_ROOT, "tools", "vkbasalt", "reshade-shaders", "Shaders")
-        hq = os.path.join(l2fx, "l2_mxao_ab.fx")
-        if not (os.access(fxc, os.X_OK) and os.path.isfile(hq) and os.path.isdir(inc)):
-            self.skipTest("fxc or generated l2fx not present on this machine")
+        require_fxc(self)
+        hq = os.path.join(PROJECT_ROOT, "tools", "vkbasalt", "l2fx", "l2_mxao_ab.fx")
+        if not os.path.isfile(hq):
+            # generated from qUINT ("All rights reserved"): never committed nor fetched in CI, so this one may skip
+            self.skipTest("generated l2fx (qUINT) not present on this machine")
         with tempfile.TemporaryDirectory() as d:
-            res = subprocess.run([fxc, hq, inc, os.path.join(d, "hq.spv")], capture_output=True, text=True)
+            res = subprocess.run([FXC, hq, RESHADE_INCLUDE, os.path.join(d, "hq.spv")], capture_output=True, text=True)
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
         self.assertIn("MXAOAB_SAMPLE_QUALITY", res.stdout)
         self.assertNotIn("MXAO_GLOBAL_SAMPLE_QUALITY_PRESET", res.stdout)

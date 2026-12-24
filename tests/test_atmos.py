@@ -40,8 +40,8 @@ from PIL import Image  # noqa: E402
 SHADER = os.path.join(PROJECT_ROOT, "config", "l2fx", "l2_atmos.fx")
 PROD_TMPL = os.path.join(PROJECT_ROOT, "config", "vkBasalt.conf.template")
 AB_TMPL = os.path.join(PROJECT_ROOT, "config", "vkBasalt.ab.conf.template")
-FXC = os.path.join(PROJECT_ROOT, "tools", "vkbasalt", "fxc", "fxc")
-RESHADE_INCLUDE = os.path.join(PROJECT_ROOT, "tools", "vkbasalt", "reshade-shaders", "Shaders")
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from fxc_support import FXC, RESHADE_INCLUDE, needs_fxc  # noqa: E402
 
 
 def _read(path: str) -> str:
@@ -254,8 +254,7 @@ class TestAbConfig(unittest.TestCase):
         self.assertEqual(ab.get("L2A_DEBUG"), "0")
 
 
-@unittest.skipUnless(os.path.exists(FXC) and os.path.isdir(RESHADE_INCLUDE),
-                     "harness not built (./scripts/build_fxc.sh)")
+@needs_fxc
 class TestCompiles(unittest.TestCase):
     def test_compiles_with_vkbasalt_reshadefx(self):
         with tempfile.TemporaryDirectory() as tmp:

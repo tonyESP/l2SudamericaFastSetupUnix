@@ -41,8 +41,8 @@ from PIL import Image  # noqa: E402
 SHADER = os.path.join(PROJECT_ROOT, "config", "l2fx", "l2_bloom.fx")
 PROD_TMPL = os.path.join(PROJECT_ROOT, "config", "vkBasalt.conf.template")
 AB_TMPL = os.path.join(PROJECT_ROOT, "config", "vkBasalt.ab.conf.template")
-FXC = os.path.join(PROJECT_ROOT, "tools", "vkbasalt", "fxc", "fxc")
-RESHADE_INCLUDE = os.path.join(PROJECT_ROOT, "tools", "vkbasalt", "reshade-shaders", "Shaders")
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from fxc_support import FXC, RESHADE_INCLUDE, needs_fxc  # noqa: E402
 
 
 def _read(path: str) -> str:
@@ -267,7 +267,7 @@ class TestShaderAgreesWithModel(unittest.TestCase):
             self.assertRegex(self.src, r"texture\s+L2B_Down%dTex\s*\{\s*Width\s*=\s*BUFFER_WIDTH\s*/\s*%d;\s*"
                                        r"Height\s*=\s*BUFFER_HEIGHT\s*/\s*%d;\s*Format\s*=\s*RGBA16F;" % (i, div, div))
 
-    @unittest.skipUnless(os.path.exists(FXC) and os.path.isdir(RESHADE_INCLUDE), "fxc not built")
+    @needs_fxc
     def test_compiles(self):
         with tempfile.TemporaryDirectory() as tmp:
             res = subprocess.run([FXC, SHADER, RESHADE_INCLUDE, os.path.join(tmp, "o.spv")],

@@ -18,7 +18,7 @@ rc=0
 docker run --rm -v "${work}":/src -w /src python:3.12 bash -c "
   export DEBIAN_FRONTEND=noninteractive PIP_ROOT_USER_ACTION=ignore PIP_DISABLE_PIP_VERSION_CHECK=1
   # setup output goes to the log too: a failed apt-get or pip stops here and is what the log ends with
-  { apt-get -qq update && apt-get -qq install -y --no-install-recommends gcc shellcheck iproute2 procps \
+  { apt-get -qq update && apt-get -qq install -y --no-install-recommends gcc g++ shellcheck iproute2 procps \
       && git config --global --add safe.directory /src && pip -q install -r requirements-dev.txt \
       && scripts/dev/ci_verify.sh; } > /src/.ci_out 2>&1; rc=\$?
   chown -R $(id -u):$(id -g) /src

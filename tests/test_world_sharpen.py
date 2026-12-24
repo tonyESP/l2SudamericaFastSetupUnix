@@ -24,6 +24,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -33,8 +34,8 @@ PROD_TMPL = os.path.join(PROJECT_ROOT, "config", "vkBasalt.conf.template")
 AB_TMPL = os.path.join(PROJECT_ROOT, "config", "vkBasalt.worldsharp.conf.template")
 APPLY_TUNING = os.path.join(PROJECT_ROOT, "scripts", "apply_tuning.sh")
 BUILD_FXC = os.path.join(PROJECT_ROOT, "scripts", "build_fxc.sh")
-FXC = os.path.join(PROJECT_ROOT, "tools", "vkbasalt", "fxc", "fxc")
-RESHADE_INCLUDE = os.path.join(PROJECT_ROOT, "tools", "vkbasalt", "reshade-shaders", "Shaders")
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from fxc_support import FXC, RESHADE_INCLUDE, needs_fxc  # noqa: E402
 
 AB_ONLY_KEYS = ("l2ws",)
 
@@ -142,8 +143,7 @@ class TestAbConfig(unittest.TestCase):
         self.assertIn('vkBasalt.${ab_name}.conf.template', text)
 
 
-@unittest.skipUnless(os.access(FXC, os.X_OK) and os.path.isdir(RESHADE_INCLUDE),
-                     "harness not built (./scripts/build_fxc.sh)")
+@needs_fxc
 class TestCompiles(unittest.TestCase):
     def test_compiles_with_vkbasalt_reshadefx(self):
         with tempfile.TemporaryDirectory() as tmp:

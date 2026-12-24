@@ -30,7 +30,7 @@ jobs:
       - name: Install build and lint tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends gcc shellcheck iproute2
+          sudo apt-get install -y --no-install-recommends gcc g++ shellcheck iproute2
 
       - name: Lint, build the shim and run the unit tests
         # the whole job lives in scripts/dev/ci_verify.sh, which scripts/dev/ci_replay.sh also runs

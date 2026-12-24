@@ -46,8 +46,8 @@ WRAPPERS = {k: os.path.join(PROJECT_ROOT, "config", "l2fx", f"l2_lut_{k}.fx") fo
 PROD_TMPL = os.path.join(PROJECT_ROOT, "config", "vkBasalt.conf.template")
 AB_TMPL = os.path.join(PROJECT_ROOT, "config", "vkBasalt.ab.conf.template")
 L2CTL = os.path.join(PROJECT_ROOT, "scripts", "l2_ctl.sh")
-FXC = os.path.join(PROJECT_ROOT, "tools", "vkbasalt", "fxc", "fxc")
-RESHADE_INCLUDE = os.path.join(PROJECT_ROOT, "tools", "vkbasalt", "reshade-shaders", "Shaders")
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from fxc_support import FXC, RESHADE_INCLUDE, needs_fxc  # noqa: E402
 
 
 def _load(path):
@@ -165,7 +165,7 @@ class TestShader(unittest.TestCase):
             self.assertIn(f"#define L2LUT_SIZE {n}", src)
             self.assertIn('#include "l2_lut.fxh"', src)
 
-    @unittest.skipUnless(os.path.exists(FXC) and os.path.isdir(RESHADE_INCLUDE), "fxc not built")
+    @needs_fxc
     def test_wrappers_compile(self):
         for path in WRAPPERS.values():
             with tempfile.TemporaryDirectory() as tmp:

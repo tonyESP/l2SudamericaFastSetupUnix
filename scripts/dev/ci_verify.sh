@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # The Linux CI job (lint, shim build, unit tests), run by .github/workflows/ci.yml and by ci_replay.sh so the two
-# cannot drift. Expects python deps from requirements-dev.txt plus gcc, shellcheck and iproute2. Run from anywhere.
+# cannot drift. Expects python deps from requirements-dev.txt plus gcc, g++, git, shellcheck and iproute2, and network
+# access to GitHub (scripts/dev/ci_fxc.sh). Run from anywhere.
 set -euo pipefail
 
 cd "$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)"
@@ -26,4 +27,10 @@ gcc -shared -fPIC -O2 -Wall -Wextra -Werror \
     -o tools/shims/lib/x86_64-linux-gnu/l2_auth_redir.so -ldl
 echo "::endgroup::"
 
+echo "::group::Build the offline shader compiler (fxc)"
+scripts/dev/ci_fxc.sh
+echo "::endgroup::"
+
+# the shader tests fail instead of skipping if fxc is missing (tests/fxc_support.py)
+export L2_REQUIRE_FXC=1
 python3 -m unittest discover -s tests -p "test_*.py" -v

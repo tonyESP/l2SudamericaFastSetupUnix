@@ -37,8 +37,8 @@ from PIL import Image  # noqa: E402
 SHADER = os.path.join(PROJECT_ROOT, "config", "l2fx", "l2_gi.fx")
 PROD_TMPL = os.path.join(PROJECT_ROOT, "config", "vkBasalt.conf.template")
 AB_TMPL = os.path.join(PROJECT_ROOT, "config", "vkBasalt.ab.conf.template")
-FXC = os.path.join(PROJECT_ROOT, "tools", "vkbasalt", "fxc", "fxc")
-RESHADE_INCLUDE = os.path.join(PROJECT_ROOT, "tools", "vkbasalt", "reshade-shaders", "Shaders")
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from fxc_support import FXC, RESHADE_INCLUDE, needs_fxc  # noqa: E402
 
 W, H = 320, 192
 NEAR, FAR = 0.999, 0.9999999   # log z differs by ~9: "far background" for any sane sigma
@@ -227,7 +227,7 @@ class TestShaderAgreesWithModel(unittest.TestCase):
         for lvl in (2, 3, 4):  # 1/16, 1/32, 1/64 feed the gather
             self.assertIn("gather(L2G_C%d, L2G_Z%d" % (lvl, lvl), self.src)
 
-    @unittest.skipUnless(os.path.exists(FXC) and os.path.isdir(RESHADE_INCLUDE), "fxc not built")
+    @needs_fxc
     def test_compiles(self):
         with tempfile.TemporaryDirectory() as tmp:
             res = subprocess.run([FXC, SHADER, RESHADE_INCLUDE, os.path.join(tmp, "o.spv")],
