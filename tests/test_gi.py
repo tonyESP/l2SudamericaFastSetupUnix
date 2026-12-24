@@ -30,8 +30,10 @@ import unittest
 
 PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, os.path.join(PROJECT_ROOT, "scripts"))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import gi_model as gm  # noqa: E402
+import hlsl_expr  # noqa: E402
 from PIL import Image  # noqa: E402
 
 SHADER = os.path.join(PROJECT_ROOT, "config", "l2fx", "l2_gi.fx")
@@ -226,6 +228,20 @@ class TestShaderAgreesWithModel(unittest.TestCase):
                                        r"Height\s*=\s*BUFFER_HEIGHT\s*/\s*%d;\s*Format\s*=\s*R16F;" % (i, div, div))
         for lvl in (2, 3, 4):  # 1/16, 1/32, 1/64 feed the gather
             self.assertIn("gather(L2G_C%d, L2G_Z%d" % (lvl, lvl), self.src)
+
+    def test_gather_uses_the_real_level_size_in_shader_and_model(self):
+        # Levels are BUFFER_* / div truncated (1008 px: 1/32 = 31, 1/64 = 15). The gather maps uv to texels with
+        # that size; the model must build its levels at the same size (PIL reduce rounds up: 31.5 -> 32).
+        tsize = re.findall(r"gather\(L2G_C(\d), L2G_Z\1, L2G_TSIZE\((\w+)\)", self.src)
+        self.assertEqual([(int(l), int(d)) for l, d in tsize], [(2, 16), (3, 32), (4, 64)])
+        for w, h in ((1920, 1008), (1366, 768), (200, 120)):
+            for _, arg in tsize:
+                got = hlsl_expr.call(self.src, "L2G_TSIZE", (arg,), (w, h))
+                self.assertEqual(got, (w // int(arg), h // int(arg)), (arg, w, h))
+        w, h = 200, 120
+        pyr = gm.Pyramid([(0.0, 0.0, 0.0)] * (w * h), [0.5] * (w * h), (w, h))
+        self.assertEqual([lv[0] for lv in pyr.levels],
+                         [hlsl_expr.call(self.src, "L2G_TSIZE", (arg,), (w, h)) for _, arg in tsize])
 
     @needs_fxc
     def test_compiles(self):

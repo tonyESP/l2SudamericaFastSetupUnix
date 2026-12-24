@@ -126,14 +126,53 @@ def _planes(size: Tuple[int, int], data: List[RGBf]) -> List[Image.Image]:
     return out
 
 
-def bloom_buffer(emit: List[List[RGBf]], size: Tuple[int, int]) -> List[Image.Image]:
-    """Full-resolution bloom (3 float planes) from the 1/4-res block emission: pyramid down to 1/128, additive
-    bilinear upsample back to 1/4, then bilinear to the full size."""
+def _area_weights(n_src: int, n_dst: int) -> List[List[Tuple[int, float]]]:
+    """Per output texel, (source index, weight) of the exact area mean over [j, j + 1) x n_src / n_dst."""
+    scale = n_src / n_dst
+    out = []
+    for j in range(n_dst):
+        a, b = j * scale, (j + 1) * scale
+        taps = []
+        for i in range(int(a), min(n_src, int(b) + 1)):
+            cover = min(b, i + 1) - max(a, i)
+            if cover > 1e-12:
+                taps.append((i, cover / scale))
+        out.append(taps)
+    return out
+
+
+def box_resize(im: Image.Image, size: Tuple[int, int]) -> Image.Image:
+    """Exact area-mean resample of a float image (PIL's resize(BOX) silently dropped a lone bright texel at a
+    non-integer ratio: 80x45 -> 40x22 returned all zeros)."""
+    (sw, sh), (dw, dh) = im.size, size
+    src = list(im.getdata())
+    wx, wy = _area_weights(sw, dw), _area_weights(sh, dh)
+    rows = [[sum(src[y * sw + i] * k for i, k in taps) for taps in wx] for y in range(sh)]
+    out = Image.new("F", size)
+    out.putdata([sum(rows[i][x] * k for i, k in taps) for taps in wy for x in range(dw)])
+    return out
+
+
+def pyramid(emit: List[List[RGBf]]) -> List[List[Image.Image]]:
+    """Down levels 1/4 .. 1/128 at the shader's sizes (BUFFER / div truncated, 1008 px: 1/128 = 7), each one the
+    box mean of the previous over the same screen area (the shader's taps sit at the level's own uv)."""
     qh, qw = len(emit), len(emit[0])
     down = [_planes((qw, qh), [e for row in emit for e in row])]
     for _ in range(LEVELS - 1):
-        # reduce(2), not resize(BOX): on float images resize(BOX) dropped all energy at a non-exact ratio (45 -> 22)
-        down.append([pl.reduce(2) for pl in down[-1]])
+        w, h = down[-1][0].size
+        # even sizes: reduce(2) (exact 2x2 means). Odd: area means at the truncated size; reduce rounds up
+        # (45 -> 23) and cropping to even shifts the content up to one texel at the far edge
+        if w % 2 == 0 and h % 2 == 0:
+            down.append([pl.reduce(2) for pl in down[-1]])
+        else:
+            down.append([box_resize(pl, (w // 2, h // 2)) for pl in down[-1]])
+    return down
+
+
+def bloom_buffer(emit: List[List[RGBf]], size: Tuple[int, int]) -> List[Image.Image]:
+    """Full-resolution bloom (3 float planes) from the 1/4-res block emission: pyramid down to 1/128, additive
+    bilinear upsample back to 1/4, then bilinear to the full size."""
+    down = pyramid(emit)
     up = down[-1]
     for lvl in range(LEVELS - 2, -1, -1):
         sz = down[lvl][0].size
@@ -188,6 +227,8 @@ def apply(img: Image.Image, depth: List[List[float]], params: Optional[Dict[str,
         emit.append(row)
     if not any_emit:
         return img.copy()
+    # Down0 is BUFFER / 4 truncated, as in the shader (PS_Emit never reaches a last partial block)
+    emit = [row[:w // BLOCK] for row in emit[:h // BLOCK]]
     planes = [list(pl.getdata()) for pl in bloom_buffer(emit, (w, h))]
     inten = p["L2B_INTENSITY"] / LEVELS
     out = []

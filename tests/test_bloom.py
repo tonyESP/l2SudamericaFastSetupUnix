@@ -34,8 +34,10 @@ import unittest
 
 PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, os.path.join(PROJECT_ROOT, "scripts"))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import bloom_model as bm  # noqa: E402
+import hlsl_expr  # noqa: E402
 from PIL import Image  # noqa: E402
 
 SHADER = os.path.join(PROJECT_ROOT, "config", "l2fx", "l2_bloom.fx")
@@ -266,6 +268,42 @@ class TestShaderAgreesWithModel(unittest.TestCase):
         for i, div in enumerate((4, 8, 16, 32, 64, 128)):
             self.assertRegex(self.src, r"texture\s+L2B_Down%dTex\s*\{\s*Width\s*=\s*BUFFER_WIDTH\s*/\s*%d;\s*"
                                        r"Height\s*=\s*BUFFER_HEIGHT\s*/\s*%d;\s*Format\s*=\s*RGBA16F;" % (i, div, div))
+
+    def test_pyramid_texel_is_the_real_level_size(self):
+        # Levels are BUFFER / div with integer division: at 1008 px high 1/128 is 7 texels, not 7.875, so a texel
+        # of div x one pixel put Down5 taps ~12 % off. Every down13/tent9 tap must use 1 / int(BUFFER / div) of
+        # the level it actually samples, on both axes.
+        divs = {"Down%d" % i: d for i, d in enumerate((4, 8, 16, 32, 64, 128))}
+        divs.update({"Up%d" % i: d for i, d in enumerate((4, 8, 16, 32, 64))})
+        calls = re.findall(r"(?:down13|tent9)\(L2B_(\w+),\s*uv,\s*L2B_TEXEL\(([^)]*)\)\)", self.src)
+        self.assertEqual(len(calls), 11)  # 5 down + 5 up + composite
+        for w, h in ((1920, 1008), (1366, 768), (1280, 720), (2560, 1440), (1919, 1007)):
+            px = hlsl_expr.V(1.0 / w, 1.0 / h)
+            for tex, arg in calls:
+                got = hlsl_expr.call(self.src, "L2B_TEXEL", (arg,), (w, h), {"L2B_PX": px})
+                div = divs[tex]
+                want = (1.0 / (w // div), 1.0 / (h // div))
+                self.assertAlmostEqual(got[0], want[0], places=12, msg="%s x at %dx%d" % (tex, w, h))
+                self.assertAlmostEqual(got[1], want[1], places=12, msg="%s y at %dx%d" % (tex, w, h))
+
+    def test_box_resize_keeps_a_lone_light(self):
+        # PIL resize(BOX) on float images returned all zeros for 80x45 -> 40x22 with one bright texel
+        im = Image.new("F", (80, 45), 0.0)
+        im.putpixel((40, 22), 45.0)
+        out = bm.box_resize(im, (40, 22))
+        self.assertAlmostEqual(sum(out.getdata()) * (80 * 45) / (40 * 22), 45.0, places=6)
+        flat = Image.new("F", (63, 45), 0.7)
+        self.assertTrue(all(abs(v - 0.7) < 1e-6 for v in bm.box_resize(flat, (31, 22)).getdata()))
+
+    def test_model_pyramid_has_the_shader_level_sizes(self):
+        # The shader's levels are BUFFER_* / div truncated; PIL reduce rounds up (40x22.5 -> 40x23), which
+        # put the model's halo on a different grid than the shader's at non-power-of-two heights.
+        w, h = 520, 264  # 1/16 = 32.5 x 16.5
+        qw, qh = w // bm.BLOCK, h // bm.BLOCK
+        levels = bm.pyramid([[(0.0, 0.0, 0.0)] * qw for _ in range(qh)])
+        self.assertEqual(len(levels), bm.LEVELS)
+        for i, div in enumerate((4, 8, 16, 32, 64, 128)):
+            self.assertEqual(levels[i][0].size, (w // div, h // div), div)
 
     @needs_fxc
     def test_compiles(self):

@@ -27,6 +27,8 @@ from typing import Dict, List, Optional, Sequence, Tuple
 
 from PIL import Image
 
+from bloom_model import box_resize  # same directory: exact area means (PIL resize(BOX) loses texels)
+
 DEFAULTS: Dict[str, float] = {
     "L2G_BLEED": 1.0,   # hue shift toward the local environment, x (1 - luma / env luma)
     "L2G_FILL": 0.12,   # deep shadows receive this fraction of the environment's light
@@ -116,7 +118,11 @@ class Pyramid:
         self.w, self.h = w, h
         self.levels = []
         for div in DIVS:
-            lv = [im.reduce(div) for im in ims]
+            # the shader's level is BUFFER / div truncated (1008 px: 1/32 = 31; reduce rounds up to 32), its
+            # texels means over the same screen area (cropping to a multiple shifted 1/64 by up to 48 px)
+            lw, lh = w // div, h // div
+            lv = [im.reduce(div) if (w % div, h % div) == (0, 0) else box_resize(im, (lw, lh))
+                  for im in ims]
             self.levels.append((lv[0].size, [list(im.getdata()) for im in lv]))
 
     def gather(self, x: int, y: int, z: float, sigma: float) -> Optional[RGBf]:

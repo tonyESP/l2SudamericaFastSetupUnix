@@ -177,30 +177,32 @@ float3 tent9(sampler s, float2 uv, float2 texel)
     return r / 16.0;
 }
 
-#define L2B_TEXEL(div) (L2B_PX * (div))
-float4 PS_Down1(float4 p : SV_Position, float2 uv : TEXCOORD) : SV_Target { return float4(down13(L2B_Down0, uv, L2B_TEXEL(4.0)), 1.0); }
-float4 PS_Down2(float4 p : SV_Position, float2 uv : TEXCOORD) : SV_Target { return float4(down13(L2B_Down1, uv, L2B_TEXEL(8.0)), 1.0); }
-float4 PS_Down3(float4 p : SV_Position, float2 uv : TEXCOORD) : SV_Target { return float4(down13(L2B_Down2, uv, L2B_TEXEL(16.0)), 1.0); }
-float4 PS_Down4(float4 p : SV_Position, float2 uv : TEXCOORD) : SV_Target { return float4(down13(L2B_Down3, uv, L2B_TEXEL(32.0)), 1.0); }
-float4 PS_Down5(float4 p : SV_Position, float2 uv : TEXCOORD) : SV_Target { return float4(down13(L2B_Down4, uv, L2B_TEXEL(64.0)), 1.0); }
+// Texel of the level BUFFER / div as the texture is really allocated (integer division: at 1008 px high 1/128 is
+// 7 texels, not 7.875), so the 13-tap / tent footprints stay exactly 1 texel apart on every level and axis.
+#define L2B_TEXEL(div) (1.0 / float2(int(BUFFER_WIDTH / (div)), int(BUFFER_HEIGHT / (div))))
+float4 PS_Down1(float4 p : SV_Position, float2 uv : TEXCOORD) : SV_Target { return float4(down13(L2B_Down0, uv, L2B_TEXEL(4)), 1.0); }
+float4 PS_Down2(float4 p : SV_Position, float2 uv : TEXCOORD) : SV_Target { return float4(down13(L2B_Down1, uv, L2B_TEXEL(8)), 1.0); }
+float4 PS_Down3(float4 p : SV_Position, float2 uv : TEXCOORD) : SV_Target { return float4(down13(L2B_Down2, uv, L2B_TEXEL(16)), 1.0); }
+float4 PS_Down4(float4 p : SV_Position, float2 uv : TEXCOORD) : SV_Target { return float4(down13(L2B_Down3, uv, L2B_TEXEL(32)), 1.0); }
+float4 PS_Down5(float4 p : SV_Position, float2 uv : TEXCOORD) : SV_Target { return float4(down13(L2B_Down4, uv, L2B_TEXEL(64)), 1.0); }
 
 float4 PS_Up4(float4 p : SV_Position, float2 uv : TEXCOORD) : SV_Target
-{ return float4(tent9(L2B_Down5, uv, L2B_TEXEL(128.0)) + tex2Dlod(L2B_Down4, float4(uv, 0.0, 0.0)).rgb, 1.0); }
+{ return float4(tent9(L2B_Down5, uv, L2B_TEXEL(128)) + tex2Dlod(L2B_Down4, float4(uv, 0.0, 0.0)).rgb, 1.0); }
 float4 PS_Up3(float4 p : SV_Position, float2 uv : TEXCOORD) : SV_Target
-{ return float4(tent9(L2B_Up4, uv, L2B_TEXEL(64.0)) + tex2Dlod(L2B_Down3, float4(uv, 0.0, 0.0)).rgb, 1.0); }
+{ return float4(tent9(L2B_Up4, uv, L2B_TEXEL(64)) + tex2Dlod(L2B_Down3, float4(uv, 0.0, 0.0)).rgb, 1.0); }
 float4 PS_Up2(float4 p : SV_Position, float2 uv : TEXCOORD) : SV_Target
-{ return float4(tent9(L2B_Up3, uv, L2B_TEXEL(32.0)) + tex2Dlod(L2B_Down2, float4(uv, 0.0, 0.0)).rgb, 1.0); }
+{ return float4(tent9(L2B_Up3, uv, L2B_TEXEL(32)) + tex2Dlod(L2B_Down2, float4(uv, 0.0, 0.0)).rgb, 1.0); }
 float4 PS_Up1(float4 p : SV_Position, float2 uv : TEXCOORD) : SV_Target
-{ return float4(tent9(L2B_Up2, uv, L2B_TEXEL(16.0)) + tex2Dlod(L2B_Down1, float4(uv, 0.0, 0.0)).rgb, 1.0); }
+{ return float4(tent9(L2B_Up2, uv, L2B_TEXEL(16)) + tex2Dlod(L2B_Down1, float4(uv, 0.0, 0.0)).rgb, 1.0); }
 float4 PS_Up0(float4 p : SV_Position, float2 uv : TEXCOORD) : SV_Target
-{ return float4(tent9(L2B_Up1, uv, L2B_TEXEL(8.0)) + tex2Dlod(L2B_Down0, float4(uv, 0.0, 0.0)).rgb, 1.0); }
+{ return float4(tent9(L2B_Up1, uv, L2B_TEXEL(8)) + tex2Dlod(L2B_Down0, float4(uv, 0.0, 0.0)).rgb, 1.0); }
 
 // Composite: pseudo-HDR add + forward Reinhard per channel; HUD and pixels without glow are returned untouched.
 float3 PS_Bloom(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
 {
     float3 col = tex2Dlod(L2B_Color, float4(uv, 0.0, 0.0)).rgb;
     float d = sample_depth(uv);
-    float3 b = tent9(L2B_Up0, uv, L2B_TEXEL(4.0)) * (L2B_INTENSITY / L2B_LEVELS);
+    float3 b = tent9(L2B_Up0, uv, L2B_TEXEL(4)) * (L2B_INTENSITY / L2B_LEVELS);
     if (L2B_DEBUG == 1)
         return d <= L2B_HUD_DEPTH ? float3(0.0, 0.0, 0.25) : pow(b / (1.0 + b), 1.0 / L2B_GAMMA);
     if (d <= L2B_HUD_DEPTH || max(b.r, max(b.g, b.b)) <= 0.0)
