@@ -110,6 +110,7 @@ Mapa único del repositorio para cargar **solo el contexto necesario** en cada t
 | `scripts/dev/ci_replay.sh` | Ejecuta `scripts/dev/ci_verify.sh` en un contenedor `python:3.12` limpio (requiere checkout principal, no worktree). |
 | `scripts/dev/ci_fxc.sh` | Descarga fuentes fijadas por commit y compila `fxc` para CI. |
 | `scripts/dev/precommit.py` | Hooks de git compartidos (`scripts/dev/git-hooks/`): rutas prohibidas, estilo de commit y chequeos rápidos de lo cambiado. |
+| `scripts/dev/claude_guard.py` | Guarda `PreToolUse` de Claude Code (`.claude/settings.json`): nada de escrituras en `clients/`/`prefixes/`; con `L2.exe` abierto, nada de editar en sitio el lanzador. |
 | `scripts/dev/get_pwsh.sh` | Descarga PowerShell 7 fijado por versión y SHA-256 para probar Windows en Linux. |
 
 ## 3. Patrones implementados (y deuda conocida)
