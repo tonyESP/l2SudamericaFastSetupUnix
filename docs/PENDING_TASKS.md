@@ -25,7 +25,7 @@ Orden recomendado: **P0 → P1 → P2**. Dentro de cada prioridad, de arriba aba
 - **Restos menores del review**: en Windows faltan dual-box y la cadena de efectos (vkBasalt solo existe en Linux), y no se ha comprobado a mano en un PC de jugador el acceso directo y `-ErrorBox` (el CI no puede abrir ventanas).
 
 - **God rays `l2rays` descartados con capturas reales** (`SHADER_ROADMAP.md` §6.4): 9 escenas (luna, amanecer, día con flare), siempre velo o halo y ningún haz; el cielo ya trae rayos pintados y el flare `Sun01` se dibuja encima de todo. Idea derivada, más barata: gradación nocturna (caras iluminadas por la luna en frío, antorchas en cálido).
-- Alternativas: **T1** (FPS en Giran) o **T4b** (relays huérfanos).
+- Alternativa: **T1** (FPS en Giran).
 - **Margen de calidad restante** (evaluado 2026-12-23): el postprocesado está cerca de su techo (lo limitan los assets de 2004: texturas, mallas, luz plana; más detalle medido ≠ perceptible, como con `l2ws`). Orden recomendado:
   1. **T1 fluidez**: mediana 42–53 FPS y caídas a ~1 FPS; hoy es la mayor pérdida de calidad percibida.
   2. **A/B de pop-in** — **hecho en ciudad (2026-12-23), abierto en campo**: plaza de Giran con zoom máximo, 8/8/8/8 (`captures/popin/A*`) frente a 8/6/4/6 fijado con `L2_OPTION_SET` (`B*`): sin diferencia visible (edificios, tiendas, adornos y árboles del fondo en ambas); toda la plaza cae dentro de `StaticMesh=4`. El override no aporta en ciudad ni cuesta FPS. Falta una vista larga de campo abierto, donde 4 frente a 8 sí podría notarse. A/B de una sola variable: `L2_OPTION_SKIP="<Sección>"` / `L2_OPTION_SET="Sec.Clave=Valor ..."` (`L2_OPTION_OVERRIDES=0` quita también `IsKeepMinFrameRate`, que acerca la niebla: no sirve para esto).
@@ -95,11 +95,6 @@ Orden recomendado: **P0 → P1 → P2**. Dentro de cada prioridad, de arriba aba
 
 ## P2 — Estabilidad
 
-### T4b. Relays `l2_auth_proxy` huérfanos — **casi hecho (2026-12-23, `a67588e`)**
-- Hoy el relay es del prefijo (`relay_<prefijo>.pid`): lo para el último lanzador que sale, y `stop` suelta los que queden de lanzadores forzados (test `TestSharedRelay`). Queda abierto: relays de antes de este cambio, sin fichero, siguen siendo invisibles para `stop`.
-- **Evidencia (2026-12-22)**: tras salidas forzadas (rc=137) quedaron 9 relays en 21060–21068 y `l2_ctl.sh stop all` no los veía; el siguiente login se quedaba colgado (cuenta aún "online"). Se mataron a mano por PID.
-- **Primer paso (TDD)**: test de que `stop all` detecta y termina relays sin `L2.exe` asociado; `trap` en `l2_ctl.sh run` que mate su relay al salir el cliente con cualquier código.
-
 ---
 
 ## P2 — Red
@@ -115,8 +110,9 @@ Orden recomendado: **P0 → P1 → P2**. Dentro de cada prioridad, de arriba aba
 
 ### T6. Motor de estadísticas PvE/PvP (fair-play)
 - **Spec**: [`L2_TELEMETRY_STATS_SPEC.md`](L2_TELEMETRY_STATS_SPEC.md).
-- **Estado (inventario 2026-12-24)**: **0 % implementado** (el propio spec lo dice); solo existen las fuentes crudas: `ss -tin` cada 30 s, CSV de MangoHud (solo con `Shift_L+F2`, no "automático" como dice el spec §3.A) y `last_run_<id>.log` con `rc`. Hoy `cleanup_run` recorta `net_telemetry.log` a 200 líneas (`l2_ctl.sh` ~580) sin ingerir nada: se pierden datos. Primer paso con valor y sin riesgo: `scripts/l2_stats.py ingest` (sesión, red, crash → SQLite) antes de ese recorte, `data/` en `.gitignore`. **Decisión del usuario** antes de las fases de inventario/PvE/PvP: ¿descifrar en solo lectura los `.dat` Ver413 (`itemname-e`, `npcname-e`, `iwo`) entra en ban-safe?
-- **Primer paso**: inventario spec ↔ código ↔ tests y lista de huecos.
+- **Estado (2026-12-24)**: fase 1 en parte. **Hecho**: `scripts/l2_stats.py` registra cada sesión en `data/l2_stats.db` (SQLite WAL, ignorado por git): duración, `rc`, RTT medio/p95/mínimo, retransmisiones, pico de `Recv-Q`, muestras crudas de `ss -tin` (`net_samples`) y, si la salida no fue limpia, una traza con firma (`SIGKILL`, `SIGSEGV`, primera línea `:err:`) y extracto. Lo llama `cleanup_run` antes del recorte a 200 líneas y dentro del mismo `flock` que el muestreador; nunca hace fallar el cleanup (opt-out `L2_STATS=0`). Resumen: `./scripts/l2_ctl.sh stats`. Probado con los 4 logs reales de hoy (sesiones de 52, 3, 3 y 1 min, RTT 230–247 ms).
+- **Falta de la fase 1**: CSV de MangoHud (solo existe con `Shift_L+F2` y MangoHud es opt-in), diff de inventario `iwo/*.dat` y prueba con una sesión real que se registre sola. **Decisión del usuario** antes del inventario y de las fases PvE/PvP: ¿descifrar en solo lectura los `.dat` Ver413 (`itemname-e`, `npcname-e`, `iwo`) entra en ban-safe?
+- Límite conocido: dos clientes del **mismo** perfil a la vez comparten `last_run_<id>.log` (el segundo rota el del primero) y las muestras de red se asignan por perfil y ventana de tiempo, así que en ese caso se cuentan en ambas sesiones.
 
 ### T7. Plugins del puente MSN
 - **Spec**: [`MSN_BRIDGE_SPEC.md`](MSN_BRIDGE_SPEC.md) §6–7. Bloqueado por dos **decisiones del usuario**:
@@ -135,6 +131,7 @@ Orden recomendado: **P0 → P1 → P2**. Dentro de cada prioridad, de arriba aba
 
 ## Hechas
 
+- **T4b, relays `l2_auth_proxy` huérfanos** (2026-12-23, `a67588e`; cerrado 2026-12-24): el relay es del prefijo (`relay_<prefijo>.pid`), lo para el último lanzador que sale y `stop` suelta los de lanzadores forzados (`TestSharedRelay`). Lo que quedaba abierto (relays de antes del cambio, sin fichero) ya no puede repetirse: el 2026-12-24 no queda ninguno vivo y todo relay nuevo tiene fichero.
 - **T4, SIGKILL (`rc=137`) al salir** (2026-12-24): era MangoHud. Con él cargado, 4 de 6 salidas acabaron en 137. Bash decía `Terminado (killed)` y no hubo OOM. La traza `WINEDEBUG=+timestamp,+seh,+process` del cierre de Windows era idéntica línea por línea en las salidas limpias y en las de 137. El perfil plus (3 de 3 con 137) salió limpio sin capas y también con solo vkBasalt. Mitigación: MangoHud opt-in (`--mangohud` / `L2_MANGOHUD=1`; test `test_launcher_layers`). Falta la prueba inversa (plus con solo MangoHud → 137): si vuelve a aparecer un 137 sin MangoHud, reabrir. Mecanismo probable, sin comprobar en el código de Wine: wineserver mata con SIGKILL un proceso que tarda en salir, con el hilo NVML de MangoHud colgado al cerrar.
 - **Texel de la pirámide en `l2bloom`** (2026-12-24, `fc7f0cb`): `L2B_TEXEL` desde el tamaño entero real del nivel (Down5 a 1008 px: 1/7, no 1/7.875), tests que evalúan las macros a 5 resoluciones (`tests/hlsl_expr.py`). `l2_gi.fx` no cambia (ya usaba `L2G_TSIZE`; ajustar el tap a la esquina desplazaría hasta 1 texel). Los modelos offline usaban otra rejilla (PIL `reduce` redondea hacia arriba) y `resize(BOX)` en float borraba una luz aislada: ahora `pyramid()`/`box_resize` con los tamaños del shader. Diferencia del modelo en capturas reales: bloom máx. 8/255 junto a luces, HUD bit-exacto. Sin A/B in-game (arreglo de corrección; mirar antorchas en la próxima partida).
 - **Bugs del review externo** (2026-12-23, `69d39ca`…`ef0f8f6`), cada uno con su test primero:

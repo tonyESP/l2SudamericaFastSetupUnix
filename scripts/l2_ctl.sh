@@ -464,6 +464,7 @@ cmd_run() {
     _L2_NETLOG_PID=""
     _L2_NETLOG_FILE="${L2_PROJECT_ROOT}/net_telemetry.log"
     _L2_SLOT_PID_FILE=""
+    _L2_RUN_LOG=""
     _L2_CLEANUP_DONE=0
     local _dualbox_dir _prefix_name
     _dualbox_dir="$(dualbox_dir)"
@@ -724,6 +725,7 @@ cmd_run() {
     run_setup_vulkan_layers
 
     local run_log="${L2_LOGS_DIR}/last_run_${s_id}.log"
+    _L2_RUN_LOG="${run_log}"  # cleanup_run records the session from it
     local prev_log="${L2_LOGS_DIR}/prev_run_${s_id}.log"
     [[ -f "${run_log}" ]] && mv -f "${run_log}" "${prev_log}" 2>/dev/null || true
     {
@@ -969,7 +971,7 @@ else:
 }
 
 usage() {
-    echo "Uso: $0 {list|doctor|prewarm [server_id]|download <args>|update [id|all] [--check]|setup <server_id>|run <server_id> [--asedio|--wined3d|--mode M] [--lsfg] [--no-vkbasalt] [--mangohud] [--reflex] [--msn] [--ab]|stop [server_id|all]}"
+    echo "Uso: $0 {list|doctor|prewarm [server_id]|download <args>|update [id|all] [--check]|setup <server_id>|run <server_id> [--asedio|--wined3d|--mode M] [--lsfg] [--no-vkbasalt] [--mangohud] [--reflex] [--msn] [--ab]|stop [server_id|all]|stats [--limit N]}"
     echo ""
     echo "Comandos:"
     echo "  list                     Lista los servidores y el estado de clientes y prefijos"
@@ -981,6 +983,7 @@ usage() {
     echo "  run <server_id> [--lsfg] Lanza el juego con aceleración NVIDIA y DXVK (opcional: --lsfg [--lsfg-mult N] [--no-vkbasalt] [--mangohud] [--reflex] [--msn] [--ab])"
     echo "                           Modos: --asedio (máximos FPS, Option.ini propio), --wined3d (sin Vulkan)"
     echo "  stop [server_id|all]     Detiene limpiamente las instancias de L2 y libera bloqueos dual-box"
+    echo "  stats [--limit N]        Sesiones registradas al cerrar el juego: duración, RTT, salidas con fallo"
     echo ""
 }
 
@@ -993,5 +996,6 @@ case "${1:-}" in
     setup)     shift; cmd_setup "$@" ;;
     run)       shift; cmd_run "$@" ;;
     stop|kill) shift; cmd_stop "$@" ;;
+    stats)     shift; l2py "${SCRIPT_DIR}/l2_stats.py" summary "$@" ;;
     *)         usage ;;
 esac

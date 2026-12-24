@@ -71,3 +71,6 @@ tools/patches/*
 !tools/patches/*.patch
 tools/shims/*.so
 tools/shims/**/*.so
+
+# Session statistics (scripts/l2_stats.py)
+data/

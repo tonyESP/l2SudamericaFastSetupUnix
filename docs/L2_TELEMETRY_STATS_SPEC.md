@@ -1,6 +1,6 @@
 # Especificación de Ingeniería: L2 Fair-Play Telemetry & Stats Engine (PvE + PvP)
 
-> **NO IMPLEMENTADO.** Documento de diseño: ninguno de los componentes descritos aquí existe todavía en `scripts/`. Lo único en marcha es la telemetría técnica del lanzador (HUD de DXVK, MangoHud, log de red por sesión).
+> **Estado (2026-12-24): fase 1 en parte.** Existe `scripts/l2_stats.py` (tablas `sessions`, `net_samples`, `crash_traces`; ingesta en `cleanup_run` antes del recorte de `net_telemetry.log`; `./scripts/l2_ctl.sh stats`; `tests/test_stats_core.py`). Falta: CSV de MangoHud, inventario `iwo`/Ver413 (pendiente de decisión ban-safe) y las fases 2–4. `sessions` lleva además un índice único `(profile, started_at)` para que reingerir sea idempotente.
 
 Documento de diseño técnico y hoja de ruta para el sistema de estadísticas y telemetría **100% fair-play y ban-safe** de **L2 Linux Core** (`l2SudamericaFastSetupUnix`).
 

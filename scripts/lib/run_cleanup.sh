@@ -55,9 +55,27 @@ cleanup_run() {
     if [[ -n "${_L2_NETLOG_FILE:-}" && -f "${_L2_NETLOG_FILE}" ]]; then
         (
             if command -v flock >/dev/null 2>&1; then
-                flock -w 2 9 || exit 0
+                flock -w 2 9 || { _record_session; exit 0; }
             fi
+            _record_session  # before the trim, under the lock the sampler writes with
             tail -n 200 "${_L2_NETLOG_FILE}" > "${_L2_NETLOG_FILE}.tmp" 2>/dev/null && mv -f "${_L2_NETLOG_FILE}.tmp" "${_L2_NETLOG_FILE}" || true
         ) 9>"${_L2_NETLOG_FILE}.lock"
+    else
+        _record_session
+    fi
+}
+
+# _record_session: the finished session (its run log + its network samples) into data/l2_stats.db
+# (scripts/l2_stats.py, docs/L2_TELEMETRY_STATS_SPEC.md phase 1). Never fails the cleanup; opt-out L2_STATS=0.
+_record_session() {
+    [[ "${L2_STATS:-1}" == "1" && -n "${_L2_RUN_LOG:-}" && -f "${_L2_RUN_LOG}" ]] || return 0
+    local out=""
+    if out="$(timeout 30 env -u LD_PRELOAD python3 "${SCRIPT_DIR}/l2_stats.py" ingest --run-log "${_L2_RUN_LOG}" \
+            --netlog "${_L2_NETLOG_FILE:-/dev/null}" 2>&1)"; then
+        if [[ "${out}" == "ingested" ]]; then
+            log_info "Sesión registrada en data/l2_stats.db (resumen: ./scripts/l2_ctl.sh stats)."
+        fi
+    else
+        log_warn "No se pudo registrar la sesión en data/l2_stats.db: ${out##*$'\n'}"
     fi
 }

@@ -35,6 +35,7 @@ Full procedure (launcher harness, ShellCheck vs HEAD, reading CI failures withou
 - Audit Official Updates:    `./scripts/l2_ctl.sh update --check`
 - Sync Official Updates:     `./scripts/l2_ctl.sh update`
 - Modern Stack Setup:        `./scripts/setup_dxvk.sh --force` | `./scripts/enable_ntsync_hwe.sh` | `./scripts/setup_scx.sh --dry-run` | `./scripts/setup_sys_tuning.sh --dry-run` | `./scripts/setup_mangohud.sh` | `./scripts/setup_vkbasalt.sh` | `./scripts/setup_lsfg.sh [--v1|--v2]` | `./scripts/adapt_display.py --detect-only` (see `docs/MODERN_STACK_GUIDE.md`)
+- Session stats (auto at exit): `./scripts/l2_ctl.sh stats` *(data/l2_stats.db; opt-out `L2_STATS=0`)*
 - Stop all instances:        `./scripts/l2_ctl.sh stop all`
 
 ## Strict Invariants
