@@ -18,7 +18,7 @@ Dos perfiles declarativos en [`config/servers.json`](../config/servers.json) y [
 Modos (`"modes"` en `servers.json`, `scripts/run_modes.py`):
 
 - **`--asedio` (Asedio / Mass PvP Ultra-FPS)**: DXVK puro (`vkbasalt: false`, `dxvk.siege.conf.template`: `samplerAnisotropy = 4`, `samplerLodBias = 0.0`) y su propio `Option.ini` (`Option.siege.ini.template`: `ModelDetail=1`, `SkipAnim=1`, `PawnShadow=False`, `RenderDeco=False`, `WeatherEffect=0`, `RenderActorLimited=2`, `L2WaterEffect.IsUseEffect=False`, `Pawn=3.0`, música/voz `.ogg` a `0.0`, sin textos flotantes `HP+/MP+/CP+/EXP+`). Al cambiar de modo, el `Option.ini` activo se guarda como `system/Option.<modo>.ini`.
-- **`--wined3d` (Respaldo sin Vulkan)**: WineD3D clásico; fuerza `d3d9=b;dxgi=b`. El parche [`tools/patches/D3DDrv.dll.noagp`](../tools/patches/D3DDrv.dll.noagp) suprime el modal bloqueante de AGP desactivado.
+- **`--wined3d` (Respaldo sin Vulkan)**: WineD3D clásico; fuerza `d3d9=b;dxgi=b`. El parche no-AGP de `D3DDrv.dll` (`l2_updater.patch_noagp`, aplicado en setup y en cada `update`) suprime el modal bloqueante de AGP desactivado.
 
 ### Hallazgos Críticos de Estabilidad (Verificados)
 - `PostProc=3` (HDR nativo UE2.5) provoca GPF en `FD3DRenderInterface::SetPixelShaderConstant <- UHDREffect::PostRender`.

@@ -36,7 +36,7 @@ Skill de referencia para diagnosticar y resolver bloqueos reales de clientes pri
 
 ### Causa raíz y solución
 - `D3DDrv.dll` comprueba capacidades hardware DirectDraw (`test DWORD PTR [ebx+0x41c4], 0x1000`) antes de consultar `Option.ini`.
-- Aplicar el binario parcheado `tools/patches/D3DDrv.dll.noagp` (conservando `D3DDrv.dll.orig`), que salta la comprobación (`1001c437`: `eb 6f`) y anula `MessageBoxW` (`1001c4a2`: `31 c0 90 90 90 90`).
+- Lo aplica el código, no un binario: `l2_updater.patch_noagp` (en setup y en cada `update`; conserva `D3DDrv.dll.orig`). Salta la comprobación (`1001c437`: `eb 6f`) y anula `MessageBoxW` (`1001c4a2`: `31 c0 90 90 90 90`).
 
 ## 3. Proxies `system/d3d9.dll` y elección WineD3D vs DXVK
 

@@ -90,6 +90,22 @@ def _markdown_files_to_check() -> list[str]:
     return sorted(set(targets))
 
 
+def _git_known_paths() -> set[str]:
+    """Tracked files and their folders, as a fresh clone has them; empty outside a git checkout."""
+    import subprocess
+    res = subprocess.run(["git", "ls-files"], cwd=ROOT, capture_output=True, text=True)
+    if res.returncode != 0:
+        return set()
+    known: set[str] = set()
+    for f in res.stdout.splitlines():
+        known.add(f)
+        d = os.path.dirname(f)
+        while d:
+            known.add(d)
+            d = os.path.dirname(d)
+    return known
+
+
 def _skill_and_arch_md_files() -> list[str]:
     targets: list[str] = []
     for base in (os.path.join(ROOT, ".agents", "skills"), os.path.join(ROOT, "docs", "architecture")):
@@ -245,6 +261,7 @@ class TestArchitectureDocs(unittest.TestCase):
                 docs.append(rel)
         docs += _skill_and_arch_md_files()
         prefixes = ("scripts/", "tests/", "docs/", "config/", "tools/shims/", "tools/patches/", ".agents/", ".github/")
+        known = _git_known_paths()  # what a fresh clone has: local leftovers must not hide a stale reference
         dead = []
         for rel in sorted(set(docs)):
             with open(os.path.join(ROOT, rel), encoding="utf-8") as f:
@@ -254,9 +271,10 @@ class TestArchitectureDocs(unittest.TestCase):
                         path = re.sub(r":\d+(-\d+)?$", "", words[0].rstrip(".,;:)")) if words else ""
                         if not path.startswith(prefixes) or any(c in path for c in "*<>@{$…|"):
                             continue
-                        if not os.path.exists(os.path.join(ROOT, path)):
+                        exists = path.rstrip("/") in known if known else os.path.exists(os.path.join(ROOT, path))
+                        if not exists:
                             dead.append(f"{rel}:{n}: {path}")
-        self.assertEqual(dead, [], "rutas que ya no existen en documentos para agentes")
+        self.assertEqual(dead, [], "rutas que no existen (o no están en git) en documentos para agentes")
 
 
 if __name__ == "__main__":
