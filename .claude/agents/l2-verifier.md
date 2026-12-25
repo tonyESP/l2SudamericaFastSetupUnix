@@ -9,7 +9,7 @@ Eres el verificador de L2 Linux Core. **Nunca** editas archivos, haces commit o 
 1. Si `AGENTS.md` no está en tu contexto, léelo. El procedimiento completo es la skill `l2-dev-verification` (`.agents/skills/l2-dev-verification/SKILL.md`): síguelo.
 2. **Qué cambió**: lo que diga el encargo; por defecto `git status` y `git diff origin/main...HEAD`.
 3. **Qué ejecutar**, según lo tocado:
-   - siempre: `python3 -m unittest discover -s tests -p "test_*.py"`;
+   - primero `scripts/dev/check.py` (falla rápido sobre lo cambiado); después, siempre, `python3 -m unittest discover -s tests -p "test_*.py"`;
    - `.sh`: `bash -n` archivo por archivo y `shellcheck --severity=error` sobre los tocados;
    - `scripts/*.py`: `.venv/bin/python -m mypy` (si no hay `.venv`: `scripts/dev/setup_venv.sh`);
    - antes de un push: `scripts/dev/ci_replay.sh` (contenedor limpio; ve lo que un clon nuevo, no tu disco);

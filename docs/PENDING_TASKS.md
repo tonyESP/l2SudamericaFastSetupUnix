@@ -7,8 +7,8 @@ Al cerrar una tarea, en el mismo commit: una línea en "Hechas" (fecha + commit)
 
 ## ▶ Estado y siguiente (2026-12-25)
 
-- Lote 4 del review completo, con prueba en partida real. T1, T4, T4b y T5 cerrados (ver Hechas y `DECISIONS.md`). T9 pasos 1–3 hechos: guardas de documentación, hooks de git compartidos (activos en este checkout) y guarda de Claude Code (`.claude/settings.json`, activa tras reiniciar la sesión).
-- **Siguiente sin juego**: T9 pasos 4–5 (subagentes del proyecto, `check.sh --changed`) y después T8 (seguridad y deuda). **Con juego**: T2 (tirones en campo) y el pop-in en campo abierto (T3).
+- Lote 4 del review completo, con prueba en partida real. T1, T4, T4b y T5 cerrados (ver Hechas y `DECISIONS.md`). T9 completo (pasos 1–5): guardas de documentación, hooks de git, guarda de Claude Code (comprobada en vivo tras reiniciar), `.venv` con el mypy del CI, subagentes `l2-reviewer`/`l2-verifier` y `scripts/dev/check.py`.
+- **Siguiente sin juego**: T8 (seguridad y deuda); T9 sigue como mantenimiento continuo (skill `l2-context-maintenance`). **Con juego**: T2 (tirones en campo) y el pop-in en campo abierto (T3).
 - **Esperan decisión del usuario**: T6 (¿descifrar `.dat` Ver413 en solo lectura entra en ban-safe?) y T7 (backend de IA, Discord o Telegram).
 
 ---
@@ -24,7 +24,7 @@ Al cerrar una tarea, en el mismo commit: una línea en "Hechas" (fecha + commit)
   2. ~~Hook de pre-commit en git~~ **hecho 2026-12-25**, común a todos los agentes: rutas prohibidas, estilo del mensaje, chequeos rápidos de lo cambiado y guardas de documentación.
   3. ~~Barreras de Claude Code~~ **hechas 2026-12-25** (`.claude/settings.json`): escritura en `clients/`/`prefixes/` bloqueada; edición en sitio del lanzador bloqueada con `L2.exe` abierto.
   4. ~~Subagentes del proyecto~~ **hecho 2026-12-25** (`.claude/agents/`): revisor de solo lectura (`REVIEW.md`) y verificador (`l2-dev-verification`).
-  5. Un `check.sh --changed` nuevo en `scripts/dev/`: tests elegidos según los archivos tocados.
+  5. ~~Bucle rápido sobre lo cambiado~~ **hecho 2026-12-25**: `scripts/dev/check.py`; elige los tests por su propio código (no por `INDEX.md`, que podría desfasarse).
 
 ---
 
@@ -94,6 +94,7 @@ Al cerrar una tarea, en el mismo commit: una línea en "Hechas" (fecha + commit)
 
 ## Hechas
 
+- 2026-12-25 · T9 pasos 2–5: hooks de git, guarda de Claude Code, `.venv` con el mypy del CI, subagentes `l2-reviewer`/`l2-verifier`, `scripts/dev/check.py`.
 - 2026-12-24 · T9 primera pasada: backlog solo con lo abierto, evidencia a `DECISIONS.md`, encargo de subagentes en `REVIEW.md`, presupuestos de tamaño con test.
 - 2026-12-24 · `7531294` · T5: relay de São Paulo eliminado; el servidor de juego ya está en São Paulo (`DECISIONS.md` §Red).
 - 2026-12-24 · `441fdf8` · T1: FPS en Giran, compromiso aceptado; límite del hilo principal, no de la GPU (`DECISIONS.md` §Rendimiento).
