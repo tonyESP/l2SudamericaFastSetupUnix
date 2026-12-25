@@ -43,11 +43,10 @@ Al cerrar una tarea, en el mismo commit: una línea en "Hechas" (fecha + commit)
 ### T8. Hallazgos de la revisión SDD (2026-12-24)
 - **Descargas sin fijar / sin SHA-256**: fijar versión o commit y verificar SHA-256 en `provision_prefix.sh`, `setup_runner.sh`, `setup_mangohud.sh`, `setup_lsfg.sh`, `setup_scx.sh` y `setup_vkbasalt.sh` (ramas móviles `slim` / `master`); rellenar `sha256` en `config/downloads.json` (vacío en las 4 entradas).
 - **Directorio dual-box en `/tmp`**: default de `L2_DUALBOX_DIR` a `${XDG_RUNTIME_DIR}` (fallback `/tmp` con `0700`, propietario verificado y sin symlink).
-- **Lecturas directas de `servers.json`**: las 2 `json.load()` de `scripts/l2_ctl.sh` (`cmd_list`, `cmd_stop`) a `scripts/l2config.py`.
 - **Escritura atómica (CWE-377)**: sustituir los temporales predecibles `.tmp.<pid>` (`gen_color_lut.py`, `l2_msn_bridge.py`, `run_modes.py`, `adapt_display.py`, inline en `setup_lsfg.sh`) por `l2paths.atomic_write_bytes` / `render_template.write_atomic`.
 - **`LD_PRELOAD` y empaquetado**: limitar el shim a la invocación de Wine en vez de exportarlo; quitar `sys.path.insert` dentro de funciones (`visual_guard.py`, `_lut_issue`); planificar un layout de `scripts/` sin *split-brain*.
 - **`scripts/l2_msn_bridge.py`** (módulo dios): modularizar cuando se retome T7.
-- **Primer paso**: las tres primeras viñetas (pequeñas, con test cada una). **Hecho cuando**: no quedan viñetas.
+- **Primer paso**: las dos primeras viñetas (pequeñas, con test cada una). **Hecho cuando**: no quedan viñetas.
 
 ---
 
@@ -104,6 +103,7 @@ Hueco detectado el 2026-12-25 al cerrar T9. Cada paso termina con test o evidenc
 
 ## Hechas
 
+- 2026-12-25 · T8: `list`/`stop` de `l2_ctl.sh` leen `servers.json` con `l2config.py rows`; sin `json.load` propio (`DECISIONS.md` §Perfiles).
 - 2026-12-25 · T9 pasos 2–5: hooks de git, guarda de Claude Code, `.venv` con el mypy del CI, subagentes `l2-reviewer`/`l2-verifier`, `scripts/dev/check.py`.
 - 2026-12-24 · T9 primera pasada: backlog solo con lo abierto, evidencia a `DECISIONS.md`, encargo de subagentes en `REVIEW.md`, presupuestos de tamaño con test.
 - 2026-12-24 · `7531294` · T5: relay de São Paulo eliminado; el servidor de juego ya está en São Paulo (`DECISIONS.md` §Red).

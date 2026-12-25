@@ -64,7 +64,7 @@ Este archivo es el **Tier 0** (siempre cargado): contiene solo reglas no negocia
    - Cadena `vkBasalt`: `mxao:smaa:l2gi:l2bloom:deband:lut:dls` (toggle `Right`; LUT 64³ asegurada antes de arrancar; qUINT nunca en Git; con `depthCapture = on` se desactivan `enableUnifiedImageLayouts` y `enableMemoryDefrag`).
    - Todo cambio visual de producción exige medición offline + coste (`ab_cost.py`) + A/B in-game aprobado (`--ab`). Callejones cerrados: HDR/Glow nativo, texturas HD/IA, supersampling, god rays, `l2atmos`, DoF/CA/grano/SSR.
 6. **Perfiles, dual-box, plantillas y Windows**:
-   - `config/servers.json` se lee mediante `scripts/l2config.py` (protocolo `CLAVE=VALOR` hacia el lanzador; deuda pendiente: 2 `json.load()` en `l2_ctl.sh`).
+   - `config/servers.json` se lee mediante `scripts/l2config.py` (protocolo `CLAVE=VALOR` hacia el lanzador; `rows` para recorrer todos los perfiles). Ningún otro `json.load()` de ese archivo.
    - `--asedio` tiene `Option.ini` propio por slot (`.l2_option_mode`); `--wined3d` comparte el diario con carga moderada.
    - Relay de login compartido por prefijo Wine; `launch.lock` nunca se borra y los helpers lo cierran (`9>&-`). Helpers Python síncronos corren sin el shim (`l2py`; daemons `&` usan `env -u LD_PRELOAD python3 ... 9>&- &`).
    - Plantillas con `@L2_ROOT@` vía `scripts/render_template.py`. `setup_windows.ps1` mantiene paridad de slots con Linux (`l2suda-optimizado` y `--asedio`).

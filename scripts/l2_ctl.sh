@@ -73,30 +73,30 @@ wait_port_file() {
 
 cmd_list() {
     echo -e "${C_CYAN}=== SERVIDORES CONFIGURADOS EN EL BANCO DE PRUEBAS ===${C_RESET}\n"
-    python3 -c '
-import json, os, sys
-
-config_path, project_root = sys.argv[1:3]
-with open(config_path, "r", encoding="utf-8") as f:
-    data = json.load(f)
-
-h_id, h_chronicle, h_rates, h_client, h_prefix = "ID", "CRONICA", "RATES", "CLIENTE", "PREFIJO"
-print(f"{h_id:<24} {h_chronicle:<14} {h_rates:<10} {h_client:<10} {h_prefix:<10}")
-print("-" * 74)
-
-for s_id, s in data["servers"].items():
-    prefix_path = os.path.join(project_root, s["prefix_dir"])
-    exe_rel = s.get("executable", "system/L2.exe")
-    exe_path = os.path.join(project_root, s["client_dir"], exe_rel)
-    exe_alt = os.path.join(project_root, s["client_dir"], "system", "l2.exe")
-
-    client_status = "✅ OK" if (os.path.isfile(exe_path) or os.path.isfile(exe_alt)) else "❌ Falta"
-    prefix_status = "✅ Listo" if os.path.isdir(prefix_path) and os.path.isfile(os.path.join(prefix_path, "system.reg")) else "❌ No inic."
-    rates = s["rates"].get("exp", "N/A")
-    chronicle = s.get("chronicle", "N/A")
-
-    print(f"{s_id:<24} {chronicle:<14} {rates:<10} {client_status:<10} {prefix_status:<10}")
-' "${L2_CONFIG_DIR}/servers.json" "${L2_PROJECT_ROOT}"
+    local rows _rc=0
+    rows=$(l2py "${SCRIPT_DIR}/l2config.py" --servers-json "${L2_CONFIG_DIR}/servers.json" \
+        rows chronicle rates.exp client_dir executable prefix_dir) || _rc=$?
+    if (( _rc != 0 )); then
+        log_error "config/servers.json no es válido (errores arriba; ./scripts/l2config.py validate)."
+        return 1
+    fi
+    printf '%-24s %-14s %-10s %-11s %s\n' "ID" "CRONICA" "RATES" "CLIENTE" "PREFIJO"
+    printf '%s\n' "--------------------------------------------------------------------------"
+    # icon and text apart: printf pads by bytes, and an emoji is 3 bytes but 2 columns
+    local s_id chronicle rates client_dir exe prefix_dir c_icon c_text p_icon p_text
+    while IFS=$'\x1f' read -r s_id chronicle rates client_dir exe prefix_dir; do
+        [[ -n "${s_id}" ]] || continue
+        c_icon="❌" c_text="Falta"
+        if [[ -f "${L2_PROJECT_ROOT}/${client_dir}/${exe}" || -f "${L2_PROJECT_ROOT}/${client_dir}/system/l2.exe" ]]; then
+            c_icon="✅" c_text="OK"
+        fi
+        p_icon="❌" p_text="No inic."
+        if [[ -n "${prefix_dir}" && -f "${L2_PROJECT_ROOT}/${prefix_dir}/system.reg" ]]; then
+            p_icon="✅" p_text="Listo"
+        fi
+        printf '%-24s %-14s %-10s %s %-8s %s %s\n' "${s_id}" "${chronicle:-N/A}" "${rates:-N/A}" \
+            "${c_icon}" "${c_text}" "${p_icon}" "${p_text}"
+    done <<< "${rows}"
     echo ""
 }
 
@@ -898,11 +898,19 @@ cmd_stop() {
     done
 
     # Shutdown only L2-managed wineservers scoped strictly by WINEPREFIX (never global pkill), each with the
-    # wineserver of its own runner. Lines: "PREFIX_DIR RUNNER" (runner may be empty).
-    local p_dir p_runner ws_bin
-    while read -r p_dir p_runner; do
-        [[ -n "${p_dir}" ]] || continue
-        for p_dir in "${p_dir}" "${p_dir}-wow64"; do
+    # wineserver of its own runner (the profile's, else default_runner, as the launcher resolves it).
+    # A broken servers.json must not stop `stop` from closing the games: it only skips this step.
+    local cfg_rows=""
+    if ! cfg_rows=$(l2py "${SCRIPT_DIR}/l2config.py" --servers-json "${L2_CONFIG_DIR}/servers.json" \
+            rows prefix_dir runner); then
+        log_warn "servers.json no es válido: no se detienen los wineserver de sus prefijos (./scripts/l2config.py validate)."
+        cfg_rows=""
+    fi
+    local s_id p_rel p_dir p_runner ws_bin
+    while IFS=$'\x1f' read -r s_id p_rel p_runner; do
+        [[ -n "${s_id}" && -n "${p_rel}" ]] || continue
+        [[ "${target}" == "all" || "${target}" == "${s_id}" ]] || continue
+        for p_dir in "${L2_PROJECT_ROOT}/${p_rel}" "${L2_PROJECT_ROOT}/${p_rel}-wow64"; do
             [[ -d "${p_dir}" && -f "${p_dir}/system.reg" ]] || continue
             if ! ws_bin=$(prefix_wineserver "${p_dir}" "${p_runner}"); then
                 log_warn "No hay wineserver para el prefijo $(basename "${p_dir}") (runner '${p_runner:-current}')."
@@ -914,18 +922,7 @@ cmd_stop() {
                 killed_any=true
             fi
         done
-    done < <(python3 -c '
-import json, os, sys
-cfg_path, root, prefixes, target = sys.argv[1:5]
-with open(cfg_path, "r", encoding="utf-8") as f:
-    servers = json.load(f).get("servers", {})
-if target == "all":
-    for s in servers.values():
-        if s.get("prefix_dir"):
-            print(os.path.join(root, s["prefix_dir"]), s.get("runner", ""))
-else:
-    print(os.path.join(prefixes, target), servers.get(target, {}).get("runner", ""))
-' "${L2_CONFIG_DIR}/servers.json" "${L2_PROJECT_ROOT}" "${L2_PREFIXES_DIR}" "${target}" 2>/dev/null || true)
+    done <<< "${cfg_rows}"
 
     local i
     for i in "${!launchers[@]}"; do

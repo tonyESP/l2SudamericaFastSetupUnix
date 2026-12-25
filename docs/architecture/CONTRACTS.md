@@ -8,7 +8,7 @@ Ante un cambio en cualquiera de estos contratos, actualiza primero esta especifi
 ## 1. Esquema `config/servers.json` (`scripts/l2config.py`)
 
 - **Único lector/validador (regla vs deuda)**: `l2config.load()` valida claves conocidas, tipos y rutas (`TOP_SCHEMA`, `PROFILE_SCHEMA`, `MODE_SCHEMA`). Una clave desconocida o mal tipada lanza `ConfigError`. **Validaciones adicionales**: `id == key`, `option_template` y `dxvk_template` deben ser nombres simples que existan en `config/`, `client_dir` debe quedar bajo `clients/` y `prefix_dir` bajo `prefixes/`.
-  - *Deuda actual*: `scripts/l2_ctl.sh` aún conserva 2 lecturas directas con `json.load()` (`cmd_list` y `cmd_stop`, registradas en `docs/PENDING_TASKS.md`).
+  - Sin excepciones: `l2_ctl.sh` recorre los perfiles (`list`, `stop`) con `l2config.py rows <campo>...` (una línea por perfil: id + campos resueltos separados por `\x1f`, que `read` no colapsa; un campo del esquema ausente sale vacío, uno fuera del esquema es rc 4). `tests/test_ctl_small_commands.py` falla si vuelve un `json.load` a `l2_ctl.sh`.
 - **Única resolución**: `l2config.resolve(data, profile, mode)` aplica en orden: `DEFAULTS` → perfil → `modes[mode]`, y deriva:
   - `option_slot`: el nombre del modo si declara `option_template`; en caso contrario `"diario"`.
   - `mode_dxvk_template`: `dxvk_template` del modo (o del perfil si el modo no lo declara) cuando hay modo; `""` sin modo.

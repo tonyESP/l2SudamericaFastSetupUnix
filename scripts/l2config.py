@@ -9,6 +9,7 @@ Python: tests/test_windows_setup.py checks its own merge against this one.
   l2config.py [--servers-json F] validate                       rc 1 and one line per error
   l2config.py [--servers-json F] check <profile>                rc 2 if the profile is unknown
   l2config.py [--servers-json F] get <profile> <field> [--mode M]   lists print one item per line
+  l2config.py [--servers-json F] rows <field>...                one line per profile: id + fields, US-separated
 """
 import argparse
 import copy
@@ -176,6 +177,40 @@ def profiles(data: Mapping[str, Any]) -> List[str]:
     return list(data.get("servers", {}))
 
 
+FIELD_SEP = "\x1f"  # US, not TAB: bash's read collapses consecutive whitespace separators and loses empty fields
+
+
+def field(cfg: Mapping[str, Any], name: str) -> Any:
+    """A resolved field; "a.b" reads key b of dict a. A schema key the profile leaves out (chronicle, rates.exp,
+    prefix_dir...) is ""; a name outside the schema is a typo: KeyError."""
+    top = name.split(".")[0]
+    if top not in PROFILE_SCHEMA and top not in cfg:
+        raise KeyError(name)
+    value: Any = cfg
+    for part in name.split("."):
+        if not isinstance(value, Mapping) or part not in value:
+            return ""
+        value = value[part]
+    return value
+
+
+def _scalar(value: Any) -> str:
+    if isinstance(value, bool):
+        return "1" if value else "0"
+    if isinstance(value, (dict, list)):
+        return json.dumps(value, ensure_ascii=False)
+    return str(value)
+
+
+def rows(data: Mapping[str, Any], fields: List[str]) -> List[str]:
+    """One line per profile: its id and the resolved fields, joined by FIELD_SEP (KeyError on an unknown field)."""
+    out = []
+    for sid in profiles(data):
+        cfg = resolve(data, sid)
+        out.append(FIELD_SEP.join([sid] + [_scalar(field(cfg, name)) for name in fields]))
+    return out
+
+
 def _load_or_exit(path: str) -> Tuple[Optional[Dict[str, Any]], int]:
     try:
         return load(path), 0
@@ -199,12 +234,23 @@ def main(argv: List[str]) -> int:
     g.add_argument("profile")
     g.add_argument("field")
     g.add_argument("--mode", default="")
+    r = sub.add_parser("rows")
+    r.add_argument("fields", nargs="+")
     args = parser.parse_args(argv[1:])
 
     data, rc = _load_or_exit(args.servers_json)
     if data is None:
         return rc
     if args.cmd == "validate":
+        return 0
+    if args.cmd == "rows":
+        try:
+            lines = rows(data, args.fields)
+        except KeyError as exc:
+            print(f"[l2config] campo desconocido: {exc.args[0]}", file=sys.stderr)
+            return 4
+        if lines:
+            print("\n".join(lines))
         return 0
     try:
         cfg = resolve(data, args.profile, getattr(args, "mode", ""))
@@ -220,14 +266,7 @@ def main(argv: List[str]) -> int:
         print(f"[l2config] campo desconocido: {args.field}", file=sys.stderr)
         return 4
     value = cfg[args.field]
-    if isinstance(value, list):
-        print("\n".join(value))
-    elif isinstance(value, bool):
-        print("1" if value else "0")
-    elif isinstance(value, (dict,)):
-        print(json.dumps(value, ensure_ascii=False))
-    else:
-        print(value)
+    print("\n".join(value) if isinstance(value, list) else _scalar(value))
     return 0
 
 

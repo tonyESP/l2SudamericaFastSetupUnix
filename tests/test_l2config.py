@@ -141,6 +141,18 @@ class TestCli(unittest.TestCase):
         return subprocess.run([sys.executable, os.path.join(ROOT, "scripts", "l2config.py"), "--servers-json",
                                servers, *args], capture_output=True, text=True)
 
+    @staticmethod
+    def write_config(tmp, data):
+        """servers.json in tmp/config, next to links to the repo's templates (validate checks they exist)."""
+        os.mkdir(os.path.join(tmp, "config"))
+        for name in os.listdir(os.path.join(ROOT, "config")):
+            if name.endswith(".template"):
+                os.symlink(os.path.join(ROOT, "config", name), os.path.join(tmp, "config", name))
+        path = os.path.join(tmp, "config", "servers.json")
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(data, f)
+        return path
+
     def test_validate_ok(self):
         res = self.cli("validate")
         self.assertEqual(res.returncode, 0, res.stderr)
@@ -150,14 +162,7 @@ class TestCli(unittest.TestCase):
         d["servers"]["l2suda-optimizado"]["vkbsalt"] = True
         d["modes"]["asedio"]["runner"] = "x"
         with tempfile.TemporaryDirectory() as tmp:
-            os.mkdir(os.path.join(tmp, "config"))
-            for name in os.listdir(os.path.join(ROOT, "config")):
-                if name.endswith(".template"):
-                    os.symlink(os.path.join(ROOT, "config", name), os.path.join(tmp, "config", name))
-            path = os.path.join(tmp, "config", "servers.json")
-            with open(path, "w", encoding="utf-8") as f:
-                json.dump(d, f)
-            res = self.cli("validate", servers=path)
+            res = self.cli("validate", servers=self.write_config(tmp, d))
         self.assertEqual(res.returncode, 1)
         self.assertIn("vkbsalt", res.stderr)
         self.assertIn("runner", res.stderr)
@@ -168,6 +173,25 @@ class TestCli(unittest.TestCase):
                          real()["servers"]["l2suda-optimizado"]["runner"] + "\n")
         self.assertEqual(self.cli("get", "l2suda-optimizado", "winetricks").stdout.split(),
                          real()["servers"]["l2suda-optimizado"]["winetricks"])
+
+    def test_rows(self):
+        # one line per profile, resolved (defaults + default_runner), fields joined by US (\x1f) so empty ones survive
+        d = real()
+        del d["servers"]["l2suda-optimizado"]["runner"]
+        del d["servers"]["l2suda-optimizado"]["chronicle"]  # optional schema keys come out empty
+        with tempfile.TemporaryDirectory() as tmp:
+            res = self.cli("rows", "chronicle", "runner", "rates.exp", "dxvk", servers=self.write_config(tmp, d))
+        self.assertEqual(res.returncode, 0, res.stderr)
+        lines = res.stdout.splitlines()
+        self.assertEqual([ln.split("\x1f")[0] for ln in lines], list(d["servers"]))
+        self.assertEqual(lines[0].split("\x1f"), ["l2suda-optimizado", "", d["default_runner"],
+                                                   d["servers"]["l2suda-optimizado"]["rates"]["exp"], "1"])
+
+    def test_rows_unknown_field(self):
+        res = self.cli("rows", "runner", "nope")
+        self.assertEqual(res.returncode, 4)
+        self.assertIn("nope", res.stderr)
+        self.assertEqual(res.stdout, "")
 
     def test_errors_exit_codes(self):
         self.assertEqual(self.cli("get", "nope", "runner").returncode, 2)
