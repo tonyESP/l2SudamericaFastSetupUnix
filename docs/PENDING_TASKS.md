@@ -81,7 +81,7 @@ Hueco detectado el 2026-12-25 al cerrar T9. Cada paso termina con test o evidenc
 - **Spec**: [`L2_TELEMETRY_STATS_SPEC.md`](L2_TELEMETRY_STATS_SPEC.md). Contrato de lo hecho: [`architecture/CONTRACTS.md`](architecture/CONTRACTS.md) §8.
 - **Hecho**: fase 1 de sesiones, red y fallos (`scripts/l2_stats.py`, `./scripts/l2_ctl.sh stats`), probada con una partida real.
 - **Decisión (2026-12-25)**: 100 % ban-safe, ningún `.dat` Ver413 se descifra. Objetivo nuevo del usuario: lista de objetos por personaje, también del almacén, como base de proyectos de progresión del personaje.
-- **Falta**: diseño del inventario: IDs de `iwo/*.dat` (sin cifrar, `DECISIONS.md` §Estadísticas) + nombres de un catálogo Interlude público; cantidades y almacén por otra vía (por decidir). CSV de MangoHud (poco valor, opt-in).
+- **Falta**: utilidad de inventario y recetas (propuesta en [`research/GS_NET_CAPTURE.md`](research/GS_NET_CAPTURE.md)) + catálogo Interlude público. CSV de MangoHud (opt-in).
 - **Límite conocido**: dos clientes del **mismo** perfil a la vez comparten `last_run_<id>.log` y sus muestras de red se cuentan en ambas sesiones.
 
 ### T7. Plugins del puente MSN
@@ -105,6 +105,7 @@ Hueco detectado el 2026-12-25 al cerrar T9. Cada paso termina con test o evidenc
 
 ## Hechas
 
+- 2026-12-25 · T6: lectura pasiva de inventario y almacén propios del GameServer en `main`, tercera excepción ban-safe (`DECISIONS.md` §Estadísticas).
 - 2026-12-25 · T8: `list`/`stop` de `l2_ctl.sh` leen `servers.json` con `l2config.py rows`; sin `json.load` propio (`DECISIONS.md` §Perfiles).
 - 2026-12-25 · T9 pasos 2–5: hooks de git, guarda de Claude Code, `.venv` con el mypy del CI, subagentes `l2-reviewer`/`l2-verifier`, `scripts/dev/check.py`.
 - 2026-12-24 · T9 primera pasada: backlog solo con lo abierto, evidencia a `DECISIONS.md`, encargo de subagentes en `REVIEW.md`, presupuestos de tamaño con test.

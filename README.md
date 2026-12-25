@@ -16,6 +16,8 @@ capas Vulkan (vkBasalt) y una librería de red precargada. No se automatiza el l
 Dos excepciones conscientes, declaradas y reversibles: el mapa de catacumbas y necrópolis (`L2Font-e.utx` y
 `zonename-e.dat` del QoL pack, con MD5 fijado; el original queda como `.official`) y el parche de `D3DDrv.dll` que
 quita el aviso "AGP desactivado" (original en `.orig`). Un control de integridad del cliente las detectaría.
+Además, una lectura pasiva (solo lectura, fuera de Wine) del inventario y almacén propios en el tráfico del servidor;
+no toca el cliente ni envía nada ([`docs/research/GS_NET_CAPTURE.md`](docs/research/GS_NET_CAPTURE.md)).
 
 ## Qué hace
 

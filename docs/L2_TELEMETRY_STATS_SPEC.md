@@ -14,7 +14,7 @@ Construir un motor de análisis de sesiones, rendimiento técnico, farmeo **PvE*
 
 1. **100% Ban-Safe / Fair-Play**:
    - **Prohibido** modificar `L2.exe`, `Engine.dll`, `dsetup.dll`, `Interface.u`, `.utx` o `.dat` del cliente.
-   - **Prohibido** leer memoria del proceso (`ptrace`, `/proc/<pid>/mem`), interceptar/inyectar paquetes en el puerto de juego (`:7777`) o hacer ingeniería inversa de `dsetup.dll`.
+   - **Prohibido** leer memoria del proceso (`ptrace`, `/proc/<pid>/mem`), inyectar, modificar o reenviar paquetes en el puerto de juego (`:7777`) o hacer ingeniería inversa de `dsetup.dll`. Única lectura de `:7777` permitida: la pasiva de inventario y almacén propios de `AGENTS.md` §4.1 ([`research/GS_NET_CAPTURE.md`](research/GS_NET_CAPTURE.md)).
    - **Prohibido** cualquier tipo de automatización (macros externas, auto-potions, auto-target) o exposición de información no visible en la interfaz oficial.
 2. **Arquitectura 100% Pasiva y Externa**:
    - Solo consume telemetría del sistema Linux (`ss -tin`, MangoHud CSV, `logs/last_run_*.log`), ficheros de caché locales de solo lectura (`iwo/*.dat`, `itemname-e.dat` en memoria) y —en la fase de combate— **captura visual pasiva** del rectángulo de *System Messages* en X11.

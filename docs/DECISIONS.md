@@ -56,6 +56,7 @@ consultarlo antes de reabrir una decisión. Cada viñeta es una decisión autón
 
 - **Ban-safe al 100 % (decisión del usuario, 2026-12-25)**: no se descifra ningún `.dat` Ver413 del cliente, ni en solo lectura. Nombres de objetos y NPC: de un catálogo Interlude público.
 - `clients/<id>/iwo/<nombre>_<n>.dat` **no está cifrado** (mirado 2026-12-25): un archivo por personaje, lista de IDs de objeto `int32` little-endian en el orden de la ventana de inventario (IDs del catálogo de Interlude, p. ej. `57` es Adena). Hay archivos de personajes viejos o ajenos. Sin cantidades, encantamiento ni almacén. El nombre de archivo codifica el personaje (sin descifrar aún). Varios son enlaces duros entre clientes (deduplicación del updater).
+- **Cantidades y almacén por captura pasiva del GameServer (decisión del usuario, 2026-12-25)**: handshake y cifrado estándar de Interlude, sin capa de `CliExt.dll` (resultados en [`research/GS_NET_CAPTURE.md`](research/GS_NET_CAPTURE.md) §Resultados). Entra en `main` como tercera excepción de `AGENTS.md` §4.1: solo lectura, lista blanca `0x1B`/`0x42`/`0x27` comprobada por test, nada del personaje en git. Riesgo asumido: términos de servicio (ingeniería inversa del protocolo), no detección (la captura corre en el host, fuera de Wine).
 
 ## Rendimiento
 

@@ -93,7 +93,7 @@ Clean Architecture en este CLI de sistemas se traduce en separar:
 - **Rutas en `/tmp` y estado runtime**: preferir `${XDG_RUNTIME_DIR}` (modo `0700` del usuario); en fallback `/tmp`, crear con `0700` y validar propietario y que no sea symlink. Claves privadas en `0600` y directorios de CA en `0700`.
 - **Shim C (`tools/shims/l2_auth_redir.c`)**: compilar con `-shared -fPIC -O2 -Wall -Wextra -Werror -fstack-protector-strong -D_FORTIFY_SOURCE=2 -Wl,-z,relro,-z,now -Wl,--strip-all -ldl` (más `-m32` para 32-bit; sin `-O2`, `-D_FORTIFY_SOURCE=2 -Werror` falla en glibc). Comportamiento *fail-closed* para hosts MSN/Passport y ABI versionada (`L2_SHIM_ABI=2`).
 - **Secretos e higiene Git**: credenciales únicamente en `.env` (ignorado). Nunca commitear `clients/`, `prefixes/`, `downloads/`, `tools/lsfg_vk/`, `data/`, ni archivos comprimidos o `.log`.
-- **Ban-Safe**: nunca tocar `L2.exe`, `l2.ini`, `CliExt.dll` ni paquetes UI. Nunca automatizar login, movimiento o input de juego. Las únicas 2 excepciones declaradas viven en [`CONTRACTS.md`](CONTRACTS.md) y [`../DECISIONS.md`](../DECISIONS.md).
+- **Ban-Safe**: nunca tocar `L2.exe`, `l2.ini`, `CliExt.dll` ni paquetes UI. Nunca automatizar login, movimiento o input de juego. Las únicas 3 excepciones declaradas viven en [`AGENTS.md`](../../AGENTS.md) §4.1, con su evidencia en [`../DECISIONS.md`](../DECISIONS.md).
 
 ---
 

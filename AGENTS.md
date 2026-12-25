@@ -48,9 +48,10 @@ Este archivo es el **Tier 0** (siempre cargado): contiene solo reglas no negocia
 
 ## 4. Invariantes inviolables
 
-1. **Ban-Safe (externo)**: nunca modificar `L2.exe`, `l2.ini`, `CliExt.dll` ni paquetes UI/scripts. Nunca automatizar login, movimiento o input de juego. Dos únicas excepciones declaradas (decisión del usuario, 2026-12-23):
+1. **Ban-Safe (externo)**: nunca modificar `L2.exe`, `l2.ini`, `CliExt.dll` ni paquetes UI/scripts. Nunca automatizar login, movimiento o input de juego. Excepciones declaradas (decisiones del usuario, 2026-12-23 y 2026-12-25):
    - Mapa de catacumbas: `qol_overlay` en `config/servers.json` (`L2Font-e.utx` + `zonename-e.dat`, MD5 fijado, respaldo `.official`; `scripts/qol_overlay.py`).
    - Parche no-AGP de `D3DDrv.dll` (`l2_updater.patch_noagp`, respaldo `.orig`).
+   - Lectura pasiva del tráfico propio del GameServer (`scripts/research/gs_*_probe.py`): solo lectura, nunca se envía ni reenvía nada; solo inventario y almacén propios (lista blanca cerrada con test, ampliarla lo decide el usuario); capturas y datos del personaje (nombre, cantidades, inventario) nunca en git. Ver [`docs/research/GS_NET_CAPTURE.md`](docs/research/GS_NET_CAPTURE.md).
    - El perfil `l2suda-optimizado-plus` preserva además su interfaz (`updater.preserve_files`).
 2. **Crash-guards UE2.5**: `StartupFullScreen=False`, `UseAGP=False`, `GPUAnimation=False`, `PostProc=0`, `d3d9.deviceLossOnFocusLoss = False` y `UseTakeFocus=N` en registro Wine. No sobreescribibles.
 3. **Stack moderno y capas Vulkan**:

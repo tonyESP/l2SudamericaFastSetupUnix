@@ -69,6 +69,8 @@ Mapa único del repositorio para cargar **solo el contexto necesario** en cada t
 | `scripts/listen_port.py` | Enlace de puerto libre sin carrera TOCTOU y escritura atómica del fichero `.port`. |
 | `scripts/l2_msn_bridge.py` | Puente MSNP8/Passport local con Switchboard cerrado (privacidad Opcode `0xCE`). *Deuda: ~1693 LOC tipo God Module (ver §3.1 y `docs/PENDING_TASKS.md`).* |
 | `scripts/l2_leak_probe.py` | Verificador empírico de correlación para auditar fugas del puente MSN. |
+| `scripts/research/gs_handshake_probe.py` | Diagnóstico (excepción de `AGENTS.md` §4.1): ¿el handshake del GameServer es el estándar de Interlude? Ver [`docs/research/GS_NET_CAPTURE.md`](../research/GS_NET_CAPTURE.md). |
+| `scripts/research/gs_inventory_probe.py` | Diagnóstico (misma excepción): descifrado estándar de Interlude del lado servidor; solo lee inventario (`0x1B`, `0x27`) y almacén privado (`0x42`), del resto cuenta los opcodes. |
 
 ### 2.4 Gráficos, shaders, telemetría y A/B
 

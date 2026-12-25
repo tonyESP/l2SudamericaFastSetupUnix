@@ -37,7 +37,7 @@ Un subagente nace con `CLAUDE.md` + `AGENTS.md` y nada más: el encargo le da lo
 ## 3. Checklist ejecutable de revisión
 
 ### A. Contratos e invariantes
-- [ ] Respeta Ban-Safe (sin tocar `L2.exe`, `l2.ini`, `CliExt.dll` ni añadir excepciones fuera de `qol_overlay` y `D3DDrv.dll` no-AGP).
+- [ ] Respeta Ban-Safe (sin tocar `L2.exe`, `l2.ini`, `CliExt.dll` ni añadir excepciones fuera de `qol_overlay`, `D3DDrv.dll` no-AGP y la lectura pasiva de inventario/almacén propios; ningún opcode nuevo en su lista blanca sin decisión del usuario).
 - [ ] Mantiene crash-guards UE2.5, orden `XDG_DATA_DIRS` Vulkan, `lsfg-vk` implícito, MangoHud opt-in y privacidad MSN (`0xCE`).
 - [ ] Si cambia un contrato de [`CONTRACTS.md`](CONTRACTS.md), actualiza spec y tests diferenciales en el mismo commit.
 - [ ] Si se crea o borra un script, actualiza [`INDEX.md`](INDEX.md) (`tests/test_architecture_index.py`).

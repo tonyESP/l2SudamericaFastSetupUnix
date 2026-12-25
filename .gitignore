@@ -75,3 +75,7 @@ data/
 
 # Project dev venv (scripts/dev/setup_venv.sh)
 .venv/
+
+# Research captures (game traffic: session keys, names, whispers)
+*.pcap
+*.pcapng
