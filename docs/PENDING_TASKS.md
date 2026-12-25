@@ -8,7 +8,7 @@ Al cerrar una tarea, en el mismo commit: una línea en "Hechas" (fecha + commit)
 ## ▶ Estado y siguiente (2026-12-25)
 
 - Lote 4 del review completo, con prueba en partida real. T1, T4, T4b y T5 cerrados (ver Hechas y `DECISIONS.md`). T9 completo (pasos 1–5): guardas de documentación, hooks de git, guarda de Claude Code (comprobada en vivo tras reiniciar), `.venv` con el mypy del CI, subagentes `l2-reviewer`/`l2-verifier` y `scripts/dev/check.py`.
-- **Siguiente sin juego**: T8 (seguridad y deuda); T9 sigue como mantenimiento continuo (skill `l2-context-maintenance`). **Con juego**: T2 (tirones en campo) y el pop-in en campo abierto (T3).
+- **Siguiente sin juego**: T8 (seguridad y deuda), revisada con los subagentes nuevos; después T10 (repo para IA al estado del arte). T9 sigue como mantenimiento continuo (skill `l2-context-maintenance`). **Con juego**: T2 (tirones en campo) y el pop-in en campo abierto (T3).
 - **Esperan decisión del usuario**: T6 (¿descifrar `.dat` Ver413 en solo lectura entra en ban-safe?) y T7 (backend de IA, Discord o Telegram).
 
 ---
@@ -48,6 +48,16 @@ Al cerrar una tarea, en el mismo commit: una línea en "Hechas" (fecha + commit)
 - **`LD_PRELOAD` y empaquetado**: limitar el shim a la invocación de Wine en vez de exportarlo; quitar `sys.path.insert` dentro de funciones (`visual_guard.py`, `_lut_issue`); planificar un layout de `scripts/` sin *split-brain*.
 - **`scripts/l2_msn_bridge.py`** (módulo dios): modularizar cuando se retome T7.
 - **Primer paso**: las tres primeras viñetas (pequeñas, con test cada una). **Hecho cuando**: no quedan viñetas.
+
+---
+
+### T10. Repo para IA: del "bien configurado" al estado del arte (tras T8)
+Hueco detectado el 2026-12-25 al cerrar T9. Cada paso termina con test o evidencia, como el resto.
+1. **Una sola memoria**: Engram es la fuente de verdad; `MEMORY.md` de Claude Code queda solo con preferencias de estilo que remiten a Engram. Hecho cuando AGENTS.md lo diga y no haya datos duplicados entre ambas.
+2. **Respuesta al editar**: hook `PostToolUse` (`Edit|Write`) que pase `bash -n` + ShellCheck al `.sh` recién editado y avise sin bloquear. Hecho con test del script y prueba en vivo.
+3. **Permisos preaprobados**: lectura y verificación habituales (`git status/diff/log`, `check.py`, suite, `grep`) en `.claude/settings.json`; nada que escriba fuera del repo. Hecho con la lista revisada contra el historial (`/fewer-permission-prompts`).
+4. **Estrenar los subagentes** en T8: `l2-reviewer` revisa los commits de T8 y `l2-verifier` los verifica; ajustar sus definiciones con lo que falle o sobre.
+5. **Evals de agentes**: 5–10 tareas típicas del repo (añadir flag al lanzador, perfil en `servers.json`, fallo de ShellCheck, cambio de contrato...) con criterio de éxito comprobable, ejecutables por un subagente limpio. Medir antes/después de cada cambio de documentación de contexto. Hecho cuando haya línea base registrada en `DECISIONS.md`.
 
 ---
 
