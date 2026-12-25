@@ -113,10 +113,11 @@ Inspección en solo lectura realizada sobre `nwindow.dll` y `engine.dll`:
 
 ---
 
-## 6. Decisiones pendientes del usuario (para el chat nuevo)
+## 6. Decisiones del usuario (2026-12-25)
 
-1. **Backend de IA (Plugin #1)**: ¿**Gemini API**, **Ollama local** o API compatible con OpenAI?
-2. **Mensajería (Plugin #2)**: ¿**Bot oficial de Discord** (en servidor propio o con permiso de admin del clan), **Bot de Telegram** (`@BotFather`), o **ambos**?
+1. **Solo notificaciones**: el puente sirve avisos que genera nuestro backend por `MsnTree`/`AlarmWnd` (sin `0xCE`). No hay chat con contactos ni reenvío de mensajes de Discord/Telegram a `ChatWnd`: lo que pasa por `ChatWnd` llega al GameServer, también lo de terceros. El Plugin #2 bidireccional y el chat del Plugin #1 quedan descartados.
+2. **Backend de IA**: Gemini API (clave en `.env`). Sin IA local: competiría con el juego por la GPU. Lo que diga debe salir de datos (catálogo de objetos/NPC de T6), no de la memoria del modelo, que se inventa drops de un servidor x10.
+3. **Abierto**: qué avisos se envían y si Discord/Telegram entran solo como fuente de avisos.
 
 ---
 

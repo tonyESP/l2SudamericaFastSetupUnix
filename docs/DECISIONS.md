@@ -52,6 +52,11 @@ consultarlo antes de reabrir una decisión. Cada viñeta es una decisión autón
 - Lo que pesa es el tramo Europa → Fortaleza (172 ms, probablemente vía EE. UU.). Solo otra ruta (un puente en Europa con cable directo a Brasil, o un servicio de "VPN para juegos") podría ahorrar decenas de ms; no está medido y no se reabre sin una medición desde ese puente hasta `172.233.14.135`. Cable en vez de wifi: unos pocos ms (primer salto 1.7–3.9 ms).
 - El RTT de cada sesión queda en `data/l2_stats.db` (`./scripts/l2_ctl.sh stats`): si el servidor cambia de sitio, se verá ahí.
 
+## Estadísticas e inventario (T6)
+
+- **Ban-safe al 100 % (decisión del usuario, 2026-12-25)**: no se descifra ningún `.dat` Ver413 del cliente, ni en solo lectura. Nombres de objetos y NPC: de un catálogo Interlude público.
+- `clients/<id>/iwo/<nombre>_<n>.dat` **no está cifrado** (mirado 2026-12-25): un archivo por personaje, lista de IDs de objeto `int32` little-endian en el orden de la ventana de inventario (IDs del catálogo de Interlude, p. ej. `57` es Adena). Hay archivos de personajes viejos o ajenos. Sin cantidades, encantamiento ni almacén. El nombre de archivo codifica el personaje (sin descifrar aún). Varios son enlaces duros entre clientes (deduplicación del updater).
+
 ## Rendimiento
 
 - **T1, FPS por debajo de 60 en Giran: compromiso aceptado** (2026-12-24, decisión del usuario: "no va mal, es la limitación del multinúcleo"). Medido con `perf_probe` + MangoHud en la plaza de Giran, en el peor caso (entrando y saliendo de la plaza, cámara al tope): 211 s con foco, FPS mediana 56. 49 % del tiempo a 60 (GPU 39 %, hilo 64 %); 46 % limitado por el hilo principal de `L2.exe` (99 % de un núcleo, mediana 38 FPS, GPU 36 %); 2 % tirones, todos en los 15 s de carga y con 0 MB de disco. La GPU no es el límite: la cadena vkBasalt no cuesta FPS en Giran, y hay ~60 % de GPU libre para efectos futuros. Palanca opcional, no aplicada: `RenderActorLimited=5` (menos actores lejanos), candidata para asedios. Evidencia previa (CSV 2026-12-21: medianas 42–53 FPS, no es *thermal throttling*) en el historial de git de este archivo.

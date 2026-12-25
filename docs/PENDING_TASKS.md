@@ -9,7 +9,7 @@ Al cerrar una tarea, en el mismo commit: una línea en "Hechas" (fecha + commit)
 
 - Lote 4 del review completo, con prueba en partida real. T1, T4, T4b y T5 cerrados (ver Hechas y `DECISIONS.md`). T9 completo (pasos 1–5): guardas de documentación, hooks de git, guarda de Claude Code (comprobada en vivo tras reiniciar), `.venv` con el mypy del CI, subagentes `l2-reviewer`/`l2-verifier` y `scripts/dev/check.py`.
 - **Siguiente sin juego**: T8 (seguridad y deuda), revisada con los subagentes nuevos; después T10 (repo para IA al estado del arte). T9 sigue como mantenimiento continuo (skill `l2-context-maintenance`). **Con juego**: T2 (tirones en campo) y el pop-in en campo abierto (T3).
-- **Esperan decisión del usuario**: T6 (¿descifrar `.dat` Ver413 en solo lectura entra en ban-safe?) y T7 (backend de IA, Discord o Telegram).
+- **Decidido 2026-12-25**: T6 sin descifrar nada del cliente (inventario por `iwo/` + catálogo público); T7 solo notificaciones desde nuestro backend, con Gemini por `.env`. Falta diseñar ambos.
 
 ---
 
@@ -80,11 +80,13 @@ Hueco detectado el 2026-12-25 al cerrar T9. Cada paso termina con test o evidenc
 ### T6. Motor de estadísticas PvE/PvP (fair-play)
 - **Spec**: [`L2_TELEMETRY_STATS_SPEC.md`](L2_TELEMETRY_STATS_SPEC.md). Contrato de lo hecho: [`architecture/CONTRACTS.md`](architecture/CONTRACTS.md) §8.
 - **Hecho**: fase 1 de sesiones, red y fallos (`scripts/l2_stats.py`, `./scripts/l2_ctl.sh stats`), probada con una partida real.
-- **Falta**: CSV de MangoHud con la sesión (poco valor: MangoHud es opt-in) y diff de inventario `iwo/*.dat`. **Decisión del usuario** antes del inventario y de las fases PvE/PvP: ¿descifrar en solo lectura los `.dat` Ver413 (`itemname-e`, `npcname-e`, `iwo`) entra en ban-safe?
+- **Decisión (2026-12-25)**: 100 % ban-safe, ningún `.dat` Ver413 se descifra. Objetivo nuevo del usuario: lista de objetos por personaje, también del almacén, como base de proyectos de progresión del personaje.
+- **Falta**: diseño del inventario: IDs de `iwo/*.dat` (sin cifrar, `DECISIONS.md` §Estadísticas) + nombres de un catálogo Interlude público; cantidades y almacén por otra vía (por decidir). CSV de MangoHud (poco valor, opt-in).
 - **Límite conocido**: dos clientes del **mismo** perfil a la vez comparten `last_run_<id>.log` y sus muestras de red se cuentan en ambas sesiones.
 
 ### T7. Plugins del puente MSN
-- **Spec**: [`MSN_BRIDGE_SPEC.md`](MSN_BRIDGE_SPEC.md) §6–7. **Bloqueada** por dos decisiones del usuario: backend de IA (Gemini API, Ollama local u OpenAI-compatible) y mensajería (Discord, Telegram o ambos).
+- **Spec**: [`MSN_BRIDGE_SPEC.md`](MSN_BRIDGE_SPEC.md) §6. **Decisión (2026-12-25)**: el MSN del juego queda solo para notificaciones y avisos que manda nuestro backend (canales sin `0xCE`); nada de chat ni de reenviar mensajes de terceros. IA: Gemini (clave en `.env`), sin IA local; sus respuestas, ancladas en datos (catálogo de T6), no de memoria del modelo.
+- **Falta**: lista de notificaciones que valen la pena y si Discord/Telegram entran como fuente de avisos.
 - Pendiente técnico: certificado Passport de CA raíz a hoja `CA:FALSE` (verificar antes que wininet de Wine lo acepta). Privacidad: todo texto de `ChatWnd` viaja en claro al GameServer (`0xCE`).
 
 ### Restos menores
