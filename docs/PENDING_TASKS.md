@@ -23,7 +23,7 @@ Al cerrar una tarea, en el mismo commit: una línea en "Hechas" (fecha + commit)
   1. ~~Mantenimiento automático~~ **hecho 2026-12-25**: test que falle ante rutas muertas (`scripts/…`, `tests/…`, `docs/…`) en cualquier documento para agentes; skill `l2-context-maintenance` con la auditoría periódica (tamaños, duplicados, datos caducados).
   2. ~~Hook de pre-commit en git~~ **hecho 2026-12-25**, común a todos los agentes: rutas prohibidas, estilo del mensaje, chequeos rápidos de lo cambiado y guardas de documentación.
   3. ~~Barreras de Claude Code~~ **hechas 2026-12-25** (`.claude/settings.json`): escritura en `clients/`/`prefixes/` bloqueada; edición en sitio del lanzador bloqueada con `L2.exe` abierto.
-  4. Subagentes del proyecto (`.claude/agents/`): revisor de solo lectura (`REVIEW.md`) y verificador (`l2-dev-verification`).
+  4. ~~Subagentes del proyecto~~ **hecho 2026-12-25** (`.claude/agents/`): revisor de solo lectura (`REVIEW.md`) y verificador (`l2-dev-verification`).
   5. Un `check.sh --changed` nuevo en `scripts/dev/`: tests elegidos según los archivos tocados.
 
 ---

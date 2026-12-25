@@ -260,7 +260,7 @@ class TestArchitectureDocs(unittest.TestCase):
             if name.endswith(".md") and rel not in exempt and not name.endswith("_SPEC.md"):
                 docs.append(rel)
         docs += _skill_and_arch_md_files()
-        prefixes = ("scripts/", "tests/", "docs/", "config/", "tools/shims/", "tools/patches/", ".agents/", ".github/")
+        prefixes = ("scripts/", "tests/", "docs/", "config/", "tools/shims/", "tools/patches/", ".agents/", ".claude/", ".github/")
         known = _git_known_paths()  # what a fresh clone has: local leftovers must not hide a stale reference
         dead = []
         for rel in sorted(set(docs)):

@@ -17,7 +17,7 @@ Mapa único del repositorio para cargar **solo el contexto necesario** en cada t
 | Actualizador oficial, `qol_overlay` o descargas | [`STANDARDS.md`](STANDARDS.md) §4, [`../DECISIONS.md`](../DECISIONS.md) | `test_updater.py`, `test_qol_overlay.py`, `test_downloader.py` |
 | Instalador Windows (`setup_windows.ps1`) | [`CONTRACTS.md`](CONTRACTS.md) §1, §3, [`STANDARDS.md`](STANDARDS.md) §3 | `test_windows_setup.py` |
 | CI, verificación, `mypy` o compilación offline `fxc` | [`STANDARDS.md`](STANDARDS.md) §5, skill `l2-dev-verification` | `test_dependencies.py`, `test_dev_scripts.py`, `test_fxc_support.py` |
-| Code review / auditoría multi-agente | [`REVIEW.md`](REVIEW.md), [`STANDARDS.md`](STANDARDS.md), [`CONTRACTS.md`](CONTRACTS.md) | `test_architecture_index.py` |
+| Code review / auditoría multi-agente | [`REVIEW.md`](REVIEW.md), [`STANDARDS.md`](STANDARDS.md), [`CONTRACTS.md`](CONTRACTS.md); subagentes `l2-reviewer` y `l2-verifier` (`.claude/agents/`) | `test_architecture_index.py` |
 | Documentación para agentes, backlog, decisiones o encargo a subagentes | `AGENTS.md` §2 (flujo de una tarea), [`REVIEW.md`](REVIEW.md) §1 (encargo), [`../PENDING_TASKS.md`](../PENDING_TASKS.md) (T9), skill `l2-context-maintenance` | `test_architecture_index.py` |
 | Nueva feature o refactor no trivial | [`STANDARDS.md`](STANDARDS.md), [`specs/TEMPLATE.md`](specs/TEMPLATE.md) | `test_architecture_index.py` |
 

@@ -13,6 +13,8 @@ Basado en *Google Engineering Practices — Code Review Guidelines*: el revisor 
 4. **Cero *rubber-stamp***: si todo está bien, decir exactamente qué se verificó y qué quedó sin probar (p. ej. Windows PS 5.1 o juego real).
 
 ### Encargo a un subagente
+Subagentes del proyecto, ya definidos con su rol y herramientas: `l2-reviewer` (revisión de solo lectura con esta guía, `.claude/agents/l2-reviewer.md`) y `l2-verifier` (verificación con la skill `l2-dev-verification`, `.claude/agents/l2-verifier.md`). Para otros encargos, un subagente genérico con esta plantilla.
+
 Un subagente nace con `CLAUDE.md` + `AGENTS.md` y nada más: el encargo le da lo que no puede deducir, y nada que ya esté en esos dos archivos. Plantilla:
 - **Objetivo y "hecho cuando"**: una frase cada uno (si viene del backlog, el id: `T8, viñeta 3`).
 - **Dónde mirar**: la fila de `INDEX.md` §1 y los archivos exactos. Lo ya investigado en la sesión (rutas, causas descartadas, comandos que fallan) se le pasa: no debe re-descubrirlo.
