@@ -1488,7 +1488,7 @@ class TestMsnBridge(unittest.TestCase):
 
         class _Lines:
             def __init__(self):
-                self.value = ["8 Mineral", "1 Gemstone B"]
+                self.value = ["8 Mineral", "1 Madera"]
 
             def lines(self):
                 return self.value
@@ -1496,7 +1496,7 @@ class TestMsnBridge(unittest.TestCase):
         src = _Lines()
         slots = mod.loot_slots(src, 3)
         self.assertEqual([p.contact.email for p in slots], ["botin1@l2.local", "botin2@l2.local", "botin3@l2.local"])
-        self.assertEqual([p.presence_label() for p in slots], ["8 Mineral", "1 Gemstone B", None])
+        self.assertEqual([p.presence_label() for p in slots], ["8 Mineral", "1 Madera", None])
         self.assertEqual([p.presence_visible() for p in slots], [True, True, False])
         src.value = ["a", "b", "c", "d", "e"]
         self.assertEqual([p.presence_label() for p in slots], ["a", "b", "+3 mas"])  # last slot sums the rest
