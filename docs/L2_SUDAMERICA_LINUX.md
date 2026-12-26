@@ -23,7 +23,7 @@ Modos (`"modes"` en `servers.json`, `scripts/run_modes.py`):
 ### Hallazgos Críticos de Estabilidad (Verificados)
 - `PostProc=3` (HDR nativo UE2.5) provoca GPF en `FD3DRenderInterface::SetPixelShaderConstant <- UHDREffect::PostRender`.
 - `GPUAnimation=True` provoca crashes al cambiar de zona/ciudad.
-- `DisplayDepth.fx` con `depthCapture=on` confirmó buffer de profundidad vacío antes de presentar (`purple/white` sólido), descartando efectos dependientes de profundidad (MXAO).
+- **Profundidad**: las primeras pruebas con `DisplayDepth.fx` daban un buffer vacío, pero desde el 2026-12-21 `depthCapture = on` captura el Z correcto (verificado in-game) y MXAO y `l2gi` dependen de él ([`DECISIONS.md`](DECISIONS.md), Fase C2).
 - `FakeHDR.fx` + `casSharpness=0.72` + `LOD bias -0.5` + `deband` posterior generan trama/moiré sobre DXT 2006.
 - **`l2_ctl.sh` Crash-Guard**: antes de cada lanzamiento fuerza `UseAGP=False`, `GPUAnimation=False`, `PostProc=0` y `StartupFullScreen=False` preservando saltos CRLF en `Option.ini`.
 

@@ -276,6 +276,24 @@ class TestArchitectureDocs(unittest.TestCase):
                             dead.append(f"{rel}:{n}: {path}")
         self.assertEqual(dead, [], "rutas que no existen (o no están en git) en documentos para agentes")
 
+    def test_index_carries_no_line_counts(self) -> None:
+        # a line count is stale at the next commit (l2_msn_bridge.py: "~1693 LOC" while it had 1850)
+        text = _read(os.path.join(ROOT, "docs", "architecture", "INDEX.md"))
+        self.assertEqual(re.findall(r"~?\d+ (?:LOC|líneas)\b", text), [])
+
+    def test_l2items_whitelist_in_the_spec_matches_the_code(self) -> None:
+        # the ban-safe whitelist is written out in one document only, and it must be the one the code applies
+        code = _read(os.path.join(ROOT, "scripts", "l2items", "protocol.py"))
+        values = dict(re.findall(r"^(OP_\w+)\s*=\s*(0x[0-9A-Fa-f]+)", code, re.M))
+        used = re.search(r"^PARSED_OPCODES = frozenset\(\{([^}]*)\}\)", code, re.M)
+        spec = re.search(r"PARSED_OPCODES = \{([^}]*)\}",
+                         _read(os.path.join(ROOT, "docs", "architecture", "specs", "l2items.md")))
+        assert used is not None and spec is not None
+        self.assertEqual({int(x, 16) for x in spec.group(1).split(",")},
+                         {int(values[name.strip()], 16) for name in used.group(1).split(",")})
+        index = _read(os.path.join(ROOT, "docs", "architecture", "INDEX.md"))
+        self.assertFalse("`0x1B`" in index, "la lista blanca vive en specs/l2items.md §4; el índice solo enlaza")
+
 
 if __name__ == "__main__":
     unittest.main()

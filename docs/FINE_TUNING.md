@@ -3,7 +3,7 @@
 Este documento detalla las optimizaciones **100% externas y ban-safe** recomendadas para maximizar la estabilidad, el *frame pacing* y la legibilidad de Lineage 2 Interlude (UE2.5) en Linux.
 
 > [!IMPORTANT]
-> **Política Ban-Safe**: NUNCA modifiques `L2.ini`, `L2.exe`, `CliExt.dll` ni paquetes `.utx` (salvo las dos excepciones declaradas en `AGENTS.md` §4.1: mapa de catacumbas y parche no-AGP de `D3DDrv.dll`). Toda optimización gráfica se aplica desde fuera mediante `dxvk.conf`, `Option.ini`, `vkBasalt.conf` y el stack moderno documentado en [`MODERN_STACK_GUIDE.md`](MODERN_STACK_GUIDE.md).
+> **Política Ban-Safe**: NUNCA modifiques `L2.ini`, `L2.exe`, `CliExt.dll` ni paquetes `.utx` (salvo las excepciones declaradas en [`AGENTS.md`](../AGENTS.md) §4.1). Toda optimización gráfica se aplica desde fuera mediante `dxvk.conf`, `Option.ini`, `vkBasalt.conf` y el stack moderno documentado en [`MODERN_STACK_GUIDE.md`](MODERN_STACK_GUIDE.md).
 
 ---
 
@@ -23,7 +23,7 @@ d3d9.samplerLodBias = -0.375
 
 # Estabilidad de buffers y Alt-Tab en Wine/X11
 d3d9.deferSurfaceCreation = True
-d3d9.allowFse = False
+dxvk.allowFse = False
 d3d9.deviceLossOnFocusLoss = False
 
 # Compilación paralela de pipelines (Graphics Pipeline Library en DXVK v3.2.1)
