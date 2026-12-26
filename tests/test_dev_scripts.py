@@ -37,7 +37,7 @@ class TestDevScripts(unittest.TestCase):
             verify = f.read()
         self.assertIn("scripts/dev/ci_verify.sh", ci)
         self.assertIn("scripts/dev/ci_verify.sh", replay)
-        for step in ("bash -n", "shellcheck --severity=error", "l2_auth_redir.c", "unittest discover"):
+        for step in ("bash -n", "shellcheck --severity=error", "l2_auth_redir.c", "scripts/dev/coverage.sh"):
             self.assertIn(step, verify)
             self.assertNotIn(step, ci, "the job steps live in ci_verify.sh only")
 

@@ -10,10 +10,14 @@ is never printed.
   gs_handshake_probe.py capture.pcap [--port 7777]
 """
 import argparse
+import os
 import struct
 import sys
 from dataclasses import dataclass
 from typing import Dict, Iterator, List, Optional, Tuple
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))  # scripts/: the l2items package
+from l2items.pcap import read_segments  # noqa: E402
 
 STANDARD = "estándar"
 NOT_STANDARD = "no estándar"
@@ -32,56 +36,11 @@ class Result:
     detail: str = ""
 
 
-def _ip_offset(linktype: int, data: bytes) -> Optional[int]:
-    if linktype == 1:  # Ethernet
-        return 14 if data[12:14] == b"\x08\x00" else None
-    if linktype == 113:  # Linux cooked v1
-        return 16 if data[14:16] == b"\x08\x00" else None
-    if linktype == 276:  # Linux cooked v2
-        return 20 if data[0:2] == b"\x08\x00" else None
-    if linktype in (101, 228):  # raw IPv4
-        return 0
-    return None
-
-
 def _segments(path: str) -> Iterator[Tuple[Endpoint, Endpoint, int, bytes]]:
-    """(src, dst, seq, payload) of every IPv4 TCP segment with data."""
+    """(src, dst, seq, payload) of every IPv4 TCP segment with data (the reader is shared with l2items)."""
     with open(path, "rb") as f:
-        head = f.read(24)
-        magic = head[:4]
-        if magic in (b"\xd4\xc3\xb2\xa1", b"\x4d\x3c\xb2\xa1"):
-            endian = "<"
-        elif magic in (b"\xa1\xb2\xc3\xd4", b"\xa1\xb2\x3c\x4d"):
-            endian = ">"
-        else:
-            raise ValueError("no es un pcap clásico (usa tcpdump -w, no pcapng)")
-        linktype = struct.unpack(endian + "I", head[20:24])[0] & 0x0FFFFFFF
-        while True:
-            rec = f.read(16)
-            if len(rec) < 16:
-                return
-            caplen = struct.unpack(endian + "IIII", rec)[2]
-            data = f.read(caplen)
-            if len(data) < caplen:
-                return  # last record cut short: tcpdump still writing or killed
-            off = _ip_offset(linktype, data)
-            if off is None or len(data) < off + 20 or data[off] >> 4 != 4 or data[off + 9] != 6:
-                continue
-            ihl = (data[off] & 0x0F) * 4
-            total = struct.unpack("!H", data[off + 2:off + 4])[0]
-            t = off + ihl
-            end = min(off + total, len(data))
-            if ihl < 20 or end < t + 20:
-                continue
-            doff = (data[t + 12] >> 4) * 4
-            if doff < 20 or t + doff > end:
-                continue
-            src_ip = ".".join(map(str, data[off + 12:off + 16]))
-            dst_ip = ".".join(map(str, data[off + 16:off + 20]))
-            sport, dport, seq = struct.unpack("!HHI", data[t:t + 8])
-            payload = data[t + doff:end]
-            if payload:
-                yield (src_ip, sport), (dst_ip, dport), seq, payload
+        for seg in read_segments(f):
+            yield seg.src, seg.dst, seg.seq, seg.payload
 
 
 def reassemble(parts: List[Tuple[int, bytes]]) -> Tuple[bytes, bool]:

@@ -1,0 +1,18 @@
+# Coverage of scripts/ by the unit tests (scripts/dev/coverage.sh; the CI runs the suite through it once).
+# Branches count, files no test imports count as 0 % (source_dirs), and the scripts the tests start as python3
+# subprocesses are measured too (patch = subprocess; needs coverage in that python3: the CI's, or the venv's
+# first in PATH, which coverage.sh arranges). fail_under is the floor measured on 2026-12-25 (81 %), rounded
+# down: raise it as tests grow, never lower it to make a change pass.
+[run]
+branch = True
+source_dirs =
+    scripts
+    scripts/dev
+    scripts/research
+patch = subprocess
+parallel = True
+
+[report]
+fail_under = 80
+skip_empty = True
+sort = Cover

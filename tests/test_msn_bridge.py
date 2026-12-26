@@ -344,6 +344,36 @@ class TestMsnBridge(unittest.TestCase):
         finally:
             srv.stop()
 
+    def test_online_toast_mode_reconnects_the_contact_with_the_text_as_its_name(self):
+        # the client draws no e-mail toast in the user's setup; a contact coming online is the visible native alert
+        mod = self._import_bridge()
+        spy = self._spy_plugin(mod, toasts=["Mineral x19: faltan 2"])
+        srv = self._start_dash_server(
+            [spy], toast_min_interval=0.0, dashboard_interval=0.05, toast_mode="online"
+        )
+        try:
+            ns, nr = self._ns_online(srv, 1)
+            with ns:
+                time.sleep(0.4)
+                ns.sendall(b"PNG\r\n")
+                lines = [l for l, _ in self._read_ns_until(nr, "QNG 60")]
+                email = spy.contact.email
+                off = lines.index(f"FLN {email}")
+                self.assertEqual(lines[off + 1], f"NLN NLN {email} Mineral%20x19%3A%20faltan%202 0")
+                self.assertFalse(any(l.startswith("MSG Hotmail") for l in lines), lines)
+                self.assertFalse(any(l.startswith("RNG ") for l in lines), lines)
+        finally:
+            srv.stop()
+
+    def test_toast_mode_comes_from_the_environment(self):
+        mod = self._import_bridge()
+        with mock.patch.dict(os.environ, {}, clear=True):
+            self.assertEqual(mod.toast_mode_from_env(), "online")
+        with mock.patch.dict(os.environ, {"L2_MSN_TOAST_MODE": "email"}):
+            self.assertEqual(mod.toast_mode_from_env(), "email")
+        with mock.patch.dict(os.environ, {"L2_MSN_TOAST_MODE": "bogus"}):
+            self.assertEqual(mod.toast_mode_from_env(), "online")
+
     def test_format_email_toast_is_zero_0xce_alarmwnd_frame(self):
         mod = self._import_bridge()
         frame = mod.format_email_toast("Ñandú\r\nInbox-Unread: 9\r\n" + "x" * 200)
@@ -1411,10 +1441,113 @@ class TestMsnBridge(unittest.TestCase):
         self.assertEqual(client2.model_name, "gemini-3.5-flash-lite")
         self.assertTrue(called_urls2[1].endswith("/models/gemini-3.5-flash-lite:generateContent"))
 
+    def test_profile_email_flag_is_off_unless_asked(self):
+        # AlarmWnd toasts travel as e-mail notifications; whether the client shows them with e-mail disabled
+        # is unverified, so L2_MSN_EMAIL_ENABLED=1 turns it on for a live check
+        mod = self._import_bridge()
+        self.assertIn(b"EmailEnabled: 0\r\n", mod.format_profile_msg("a@b"))
+        self.assertIn(b"EmailEnabled: 1\r\n", mod.format_profile_msg("a@b", email_enabled=True))
+        with mock.patch.dict(os.environ, {"L2_MSN_EMAIL_ENABLED": "1"}):
+            self.assertTrue(mod.email_enabled_from_env())
+        with mock.patch.dict(os.environ, {}, clear=True):
+            self.assertFalse(mod.email_enabled_from_env())
+
+    def test_loot_contact_toasts_each_watched_drop_once(self):
+        mod = self._import_bridge()
+
+        class _Watcher:
+            def __init__(self):
+                self.drops = []
+
+            def label(self):
+                return "Botin: 2 objetos"
+
+            def poll(self):
+                out, self.drops = self.drops, []
+                return out
+
+        class _Drop:
+            def __init__(self, text):
+                self.text = text
+
+            def toast(self):
+                return self.text
+
+        w = _Watcher()
+        plugin = mod.LootAlertPlugin(w)
+        self.assertEqual(plugin.contact.email, "botin@l2.local")
+        self.assertEqual(plugin.presence_label(), "Botin: 2 objetos")
+        self.assertEqual(plugin.poll_toasts(), [])
+        w.drops = [_Drop("Botin: Gema de prueba x2"), _Drop("Botin: Mineral de prueba")]
+        self.assertEqual(plugin.poll_toasts(), ["Botin: Gema de prueba x2", "Botin: Mineral de prueba"])
+        self.assertEqual(plugin.poll_toasts(), [])
+        self.assertIsNone(plugin.handle_message("x@y", "hola"))  # Switchboard closed: never answers
+
+    def test_loot_slots_show_one_countdown_line_each_and_hide_when_empty(self):
+        mod = self._import_bridge()
+
+        class _Lines:
+            def __init__(self):
+                self.value = ["8 Mineral", "1 Gemstone B"]
+
+            def lines(self):
+                return self.value
+
+        src = _Lines()
+        slots = mod.loot_slots(src, 3)
+        self.assertEqual([p.contact.email for p in slots], ["botin1@l2.local", "botin2@l2.local", "botin3@l2.local"])
+        self.assertEqual([p.presence_label() for p in slots], ["8 Mineral", "1 Gemstone B", None])
+        self.assertEqual([p.presence_visible() for p in slots], [True, True, False])
+        src.value = ["a", "b", "c", "d", "e"]
+        self.assertEqual([p.presence_label() for p in slots], ["a", "b", "+3 mas"])  # last slot sums the rest
+        self.assertIsNone(slots[0].handle_message("x@y", "hola"))
+
+    def test_hidden_contacts_go_offline_and_come_back_with_their_label(self):
+        mod = self._import_bridge()
+        spy = self._spy_plugin(mod, labels=["8 Mineral"] * 50)
+        visible = [False]
+        spy.presence_visible = lambda: visible[0]
+        srv = self._start_dash_server([spy], toast_min_interval=0.0, dashboard_interval=0.05)
+        try:
+            ns, nr = self._ns_online(srv, 1)
+            with ns:
+                time.sleep(0.3)
+                visible[0] = True
+                time.sleep(0.3)
+                ns.sendall(b"PNG\r\n")
+                lines = [l for l, _ in self._read_ns_until(nr, "QNG 60")]
+                email = spy.contact.email
+                self.assertEqual(lines.count(f"FLN {email}"), 1, lines)  # hidden once, not every tick
+                # an offline contact keeps its last name in the client: it gets its neutral name back first
+                self.assertEqual(lines[lines.index(f"FLN {email}") - 1], f"NLN NLN {email} Spy 0")
+                back = lines.index(f"FLN {email}") + 1
+                self.assertEqual(lines[back], f"NLN NLN {email} 8%20Mineral 0")
+                self.assertEqual(len([l for l in lines if l.startswith(f"NLN NLN {email} 8%20Mineral")]), 1, lines)
+        finally:
+            srv.stop()
+
+    def test_loot_slot_count_comes_from_the_environment(self):
+        mod = self._import_bridge()
+        with mock.patch.dict(os.environ, {}, clear=True):
+            self.assertEqual(mod.loot_slot_count_from_env(), 8)
+        with mock.patch.dict(os.environ, {"L2_MSN_LOOT_SLOTS": "3"}):
+            self.assertEqual(mod.loot_slot_count_from_env(), 3)
+        for bad in ("-1", "99", "x"):
+            with mock.patch.dict(os.environ, {"L2_MSN_LOOT_SLOTS": bad}):
+                self.assertEqual(mod.loot_slot_count_from_env(), 8)
+
+    def test_loot_contact_reads_the_real_l2items_paths(self):
+        mod = self._import_bridge()
+        plugin = mod.loot_alert_from_project(PROJECT_ROOT)
+        w = plugin._watcher
+        self.assertEqual(w._db, os.path.join(PROJECT_ROOT, "data", "l2items.db"))
+        self.assertEqual(w._watch, os.path.join(PROJECT_ROOT, "data", "l2items", "watch.json"))
+
     def test_default_plugins_register_both_contacts_but_switchboard_stays_closed(self):
         mod = self._import_bridge()
         defaults = mod.build_default_plugins(PROJECT_ROOT)
-        self.assertEqual([p.contact.email for p in defaults], ["sistema@l2.local", "wiki@l2.local"])
+        self.assertEqual([p.contact.email for p in defaults][:3], ["sistema@l2.local", "wiki@l2.local", "botin@l2.local"])
+        self.assertEqual([p.contact.email for p in defaults][3:], [f"botin{i}@l2.local" for i in range(1, 9)])
         self.assertTrue(all(p.contact.group_id == 0 for p in defaults))
 
         class _StubWiki(mod.AiChatClient):

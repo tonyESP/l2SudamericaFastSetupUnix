@@ -51,14 +51,14 @@ Este archivo es el **Tier 0** (siempre cargado): contiene solo reglas no negocia
 1. **Ban-Safe (externo)**: nunca modificar `L2.exe`, `l2.ini`, `CliExt.dll` ni paquetes UI/scripts. Nunca automatizar login, movimiento o input de juego. Excepciones declaradas (decisiones del usuario, 2026-12-23 y 2026-12-25):
    - Mapa de catacumbas: `qol_overlay` en `config/servers.json` (`L2Font-e.utx` + `zonename-e.dat`, MD5 fijado, respaldo `.official`; `scripts/qol_overlay.py`).
    - Parche no-AGP de `D3DDrv.dll` (`l2_updater.patch_noagp`, respaldo `.orig`).
-   - Lectura pasiva del tráfico propio del GameServer (`scripts/research/gs_*_probe.py`): solo lectura, nunca se envía ni reenvía nada; solo inventario y almacén propios (lista blanca cerrada con test, ampliarla lo decide el usuario); capturas y datos del personaje (nombre, cantidades, inventario) nunca en git. Ver [`docs/research/GS_NET_CAPTURE.md`](docs/research/GS_NET_CAPTURE.md).
+   - Lectura pasiva del tráfico propio del GameServer (`scripts/l2items/`, `scripts/research/gs_*_probe.py`): solo lectura, nunca se envía ni reenvía nada; solo inventario, almacén y libro de recetas propios y el nombre del personaje propio (lista blanca cerrada con test en `l2items/protocol.py`, ampliarla lo decide el usuario); capturas y datos del personaje (nombre, cantidades, inventario) nunca en git. Ver [`docs/research/GS_NET_CAPTURE.md`](docs/research/GS_NET_CAPTURE.md).
    - El perfil `l2suda-optimizado-plus` preserva además su interfaz (`updater.preserve_files`).
 2. **Crash-guards UE2.5**: `StartupFullScreen=False`, `UseAGP=False`, `GPUAnimation=False`, `PostProc=0`, `d3d9.deviceLossOnFocusLoss = False` y `UseTakeFocus=N` en registro Wine. No sobreescribibles.
 3. **Stack moderno y capas Vulkan**:
    - Sincronización NT elegida según soporte real del runner (`scripts/lib/wine_sync.sh`: Wine 11.22 staging usa `/dev/ntsync`; GE mantiene `fsync`/`esync`).
    - `lsfg-vk` exige runner `wine-11.22-staging-amd64-wow64`, prefijo `<id>-wow64` y carga **implícita** vía `XDG_DATA_DIRS` (nunca `VK_INSTANCE_LAYERS`: rompe `DISABLE_LSFG=1`). `LSFG_EXPERIMENTAL_PRESENT_MODE=fifo` por defecto.
    - Orden obligatorio en `XDG_DATA_DIRS`: `vkbasalt/xdg64:lsfg_vk/xdg:mangohud/xdg:...` (`DXVK -> vkBasalt -> lsfg-vk -> MangoHud -> ICD`).
-   - MangoHud es **opt-in** (`--mangohud` / `L2_MANGOHUD=1`): cargado provocó `rc=137` en 5 de 7 salidas y gasta ~20–25 % de núcleo en NVML.
+   - MangoHud es **opt-in** (`--mangohud` / `L2_MANGOHUD=1`): cargado, la mayoría de las salidas acaban en `rc=137` y gasta ~20–25 % de núcleo en NVML (`DECISIONS.md` §Estabilidad).
 4. **Higiene Git y secretos**: nunca commitear `clients/`, `prefixes/`, `downloads/`, `tools/lsfg_vk/`, `data/`, `.env`, archivos comprimidos ni `.log`. Credenciales solo en `.env`. Commits cortos, sin prefijos `feat:`/`fix:` ni `Co-Authored-By`.
 5. **Baseline visual y shaders**:
    - Re-imposición en cada arranque de `option_overrides` (`[ClippingRange] Terrain <= 8`, `Pawn` libre, quality locks diarios; asedio no los hereda). `tests/test_visual_baseline.py` y `scripts/visual_guard.py` protegen pisos de calidad.

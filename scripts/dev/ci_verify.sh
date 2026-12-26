@@ -37,4 +37,5 @@ echo "::endgroup::"
 
 # the shader tests fail instead of skipping if fxc is missing (tests/fxc_support.py)
 export L2_REQUIRE_FXC=1
-python3 -m unittest discover -s tests -p "test_*.py" -v
+# the suite runs once, under coverage (.coveragerc): it fails on a test failure or below the coverage floor
+scripts/dev/coverage.sh -- -v

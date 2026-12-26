@@ -149,13 +149,62 @@ class TestProbe(unittest.TestCase):
         self.assertNotIn(KEY.hex(), text.replace(" ", "").lower())
 
 
+class TestTimeline(unittest.TestCase):
+    """--timeline: when each server packet came and its opcode and size, never its contents, to find the
+    packet of an action (crafting, a trade) by doing it in the game."""
+
+    def timeline(self, bodies, with_client=False):
+        s2c = server_stream(bodies)
+        segs = [(CLIENT, SERVER, 1, protocol_version())] if with_client else []  # server-side captures too
+        seq = 1
+        for part in [s2c[:28]] + [l2 for l2 in _packets(s2c[28:])]:
+            segs.append((SERVER, CLIENT, seq, part))
+            seq += len(part)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "gs.pcap")
+            write_pcap(path, 1, segs)
+            return inv.timeline(path, 7777)
+
+    def test_each_packet_with_its_time_opcode_and_size(self):
+        res = self.timeline([b"\x13" + b"\x00" * 40, item_list([item(1463, 15000)]), b"\xd7" + b"\x01" * 20])
+        self.assertTrue(res.decrypted)
+        # one segment per packet, one second apart; the KeyPacket is not a game packet
+        self.assertEqual(res.rows, [(1.0, 0x13, 43), (2.0, 0x1B, 2 + 5 + 36), (3.0, 0xD7, 23)])
+
+    def test_the_report_never_shows_contents(self):
+        res = self.timeline([b"\x13" + b"\x00" * 40, item_list([item(1463, 15000)])], with_client=True)
+        out = inv.timeline_report(res)
+        self.assertIn("0x1b", out)
+        for secret in ("1463", "15000"):
+            self.assertNotIn(secret, out)
+
+    def test_a_capture_started_late_says_so(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "gs.pcap")
+            write_pcap(path, 1, [(SERVER, CLIENT, 1, b"\x05\x00\x99\x99\x99")])
+            res = inv.timeline(path, 7777)
+        self.assertFalse(res.decrypted)
+        self.assertEqual(res.rows, [])
+
+
+def _packets(stream):
+    """Split an L2 stream into its packets (2-byte little-endian length first)."""
+    out, i = [], 0
+    while i < len(stream):
+        size = struct.unpack("<H", stream[i:i + 2])[0]
+        out.append(stream[i:i + size])
+        i += size
+    return out
+
+
 class TestOwnItemsOnly(unittest.TestCase):
     """Rule 4 of docs/research/GS_NET_CAPTURE.md: own inventory and warehouse only, nothing is ever sent."""
 
     def test_only_own_item_packets_are_interpreted(self):
         # 0x1B ItemList, 0x42 WareHouseWithdrawalList. Widening this set is the user's decision, not an agent's.
-        # 0x27 InventoryUpdate added by the user on 2026-12-25 (own inventory changes)
-        self.assertEqual(inv.PARSED_OPCODES, frozenset({0x1B, 0x42, 0x27}))
+        # 0x27 InventoryUpdate added by the user on 2026-12-25 (own inventory changes); 0xD6 own recipe book; 0x15 CharSelected, own
+        # character name only, added by the user on 2026-12-25 (l2items keys its data per character)
+        self.assertEqual(inv.PARSED_OPCODES, frozenset({0x1B, 0x42, 0x27, 0x15, 0xD6}))
 
     def test_no_other_opcode_is_interpreted_at_run_time(self):
         items = struct.pack("<hh", 0, 2) + item(57, 5) + item(728, 3)

@@ -22,7 +22,7 @@ Cada lenguaje se usa donde aporta más fiabilidad, con **Python 3.12** como opci
 ## 1. Python (Especificación, Clean Code y Clean Architecture)
 
 ### Dependencias por nivel (regla vs estado real)
-- **Runtime `3.12` — núcleo stdlib-only**: `l2config.py`, `run_modes.py`, `render_template.py`, `patch_option_ini.py`, `adapt_display.py`, `l2paths.py`, `qol_overlay.py`, `l2_updater.py`, `l2_auth_proxy.py`, `listen_port.py`, `l2_msn_bridge.py`, `l2_stats.py`, `visual_guard.py`, `lsfg_conf.py`, `build_l2fx.py`, `vkbasalt_conf.py`, `perf_probe.py`, `ab_cost.py`, `l2_leak_probe.py`.
+- **Runtime `3.12` — núcleo stdlib-only**: `l2config.py`, `run_modes.py`, `render_template.py`, `patch_option_ini.py`, `adapt_display.py`, `l2paths.py`, `qol_overlay.py`, `l2_updater.py`, `l2_auth_proxy.py`, `listen_port.py`, `l2_msn_bridge.py`, `l2_stats.py`, `visual_guard.py`, `lsfg_conf.py`, `build_l2fx.py`, `vkbasalt_conf.py`, `perf_probe.py`, `ab_cost.py`, `l2_leak_probe.py`, paquete `l2items/` (incluido su frontend: JS sin build ni dependencias).
 - **Scripts que hoy usan Pillow (`PIL.Image`)**:
   - Import de módulo (herramientas offline de imagen): `bloom_model.py`, `gi_model.py`, `atmos_model.py`, `depth_probe.py`.
   - Import local (solo en subcomandos de imagen): `ab_capture.py` (capturas PNG) y `gen_color_lut.py` (`render_png`/`ab-pngs`; **sí se invoca en runtime `--ab`** desde `scripts/lib/run_layers.sh`).
@@ -102,6 +102,10 @@ Clean Architecture en este CLI de sistemas se traduce en separar:
 - **TDD estricto**: ciclo RED → GREEN → REFACTOR para toda corrección o funcionalidad nueva.
 - **Preferir tests de comportamiento**: probar el núcleo puro en Python y el lanzador real con `tests/launcher_tree.py` (entorno aislado con `wine`, `wineserver`, `pgrep` y `gamemoderun` falsos). No añadir tests que hagan `grep` sobre código fuente (`tests/launcher_source.py` existe solo para tests heredados).
 - **Tests herméticos**: sin red externa, sin GPU obligatoria y sin depender de D-Bus ni de una partida abierta del usuario.
+- **Cobertura y mutación (decisión del usuario, 2026-12-25: las dos, sí o sí)**:
+  - **Cobertura**: el CI ejecuta la suite una sola vez bajo `coverage` (`scripts/dev/coverage.sh`, `.coveragerc`: ramas, todo `scripts/`, también los scripts que los tests lanzan como subprocesos) y falla por debajo de `fail_under`. El suelo solo sube; nunca se baja para que pase un cambio.
+  - **Mutación**: `scripts/dev/mutation.py` (cosmic-ray, en una copia temporal) sobre la lógica pura. Se ejecuta bajo demanda al tocar un módulo de `DEFAULT_MODULES`, no en el CI (cuesta minutos por módulo). Cada mutante vivo es un test que falta o un mutante equivalente: el primero se mata con un test de comportamiento; el segundo se deja y no se fuerza con tests frágiles.
+  - Cobertura alta no basta: `craft.py` tenía el 100 % de líneas y sobrevivían el 32 % de sus mutantes.
 - **CI unificado**: `scripts/dev/ci_verify.sh` es la única definición del job Linux (ejecutado por `.github/workflows/ci.yml` y `scripts/dev/ci_replay.sh`), con `L2_REQUIRE_FXC=1` para que un salto en tests de shaders falle el build.
 - **Higiene de commits**: asuntos cortos e imperativos, sin prefijos `feat:`/`fix:` ni líneas `Co-Authored-By`.
 

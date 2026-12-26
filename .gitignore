@@ -79,3 +79,8 @@ data/
 # Research captures (game traffic: session keys, names, whispers)
 *.pcap
 *.pcapng
+
+# coverage data (scripts/dev/coverage.sh)
+.coverage*
+!.coveragerc
+htmlcov/

@@ -9,7 +9,7 @@ Al cerrar una tarea, en el mismo commit: una línea en "Hechas" (fecha + commit)
 
 - Lote 4 del review completo, con prueba en partida real. T1, T4, T4b y T5 cerrados (ver Hechas y `DECISIONS.md`). T9 completo (pasos 1–5): guardas de documentación, hooks de git, guarda de Claude Code (comprobada en vivo tras reiniciar), `.venv` con el mypy del CI, subagentes `l2-reviewer`/`l2-verifier` y `scripts/dev/check.py`.
 - **Siguiente sin juego**: T8 (seguridad y deuda), revisada con los subagentes nuevos; después T10 (repo para IA al estado del arte). T9 sigue como mantenimiento continuo (skill `l2-context-maintenance`). **Con juego**: T2 (tirones en campo) y el pop-in en campo abierto (T3).
-- **Decidido 2026-12-25**: T6 sin descifrar nada del cliente (inventario por `iwo/` + catálogo público); T7 solo notificaciones desde nuestro backend, con Gemini por `.env`. Falta diseñar ambos.
+- **T6**: `l2items` hecho; probado en vivo inventario, almacén y botín. Siguiente: paquetes propios de fabricar y trade terminado (aprobado 2026-12-26; verificar opcodes en vivo). **T7**: solo notificaciones desde nuestro backend, Gemini por `.env`; primer aviso hecho: «Botín».
 
 ---
 
@@ -19,12 +19,7 @@ Al cerrar una tarea, en el mismo commit: una línea en "Hechas" (fecha + commit)
 - **Objetivo**: que cualquier agente o subagente, que nace solo con `CLAUDE.md` + `AGENTS.md` + su encargo, llegue al archivo justo sin cargar de más (evitar *context rot*).
 - **Reglas** (comprobadas por `tests/test_architecture_index.py`): `AGENTS.md` < 9 KB y `CLAUDE.md` < 4 KB (Tier 0); este archivo < 12 KB y "Hechas" de una línea por entrada; un dato vive en un solo sitio y los demás enlazan.
 - **Al terminar cualquier tarea**: si un agente tuvo que buscar algo que el índice no le dio, añadir la fila o el enlace que faltaba.
-- **Plan (2026-12-25), en orden**:
-  1. ~~Mantenimiento automático~~ **hecho 2026-12-25**: test que falle ante rutas muertas (`scripts/…`, `tests/…`, `docs/…`) en cualquier documento para agentes; skill `l2-context-maintenance` con la auditoría periódica (tamaños, duplicados, datos caducados).
-  2. ~~Hook de pre-commit en git~~ **hecho 2026-12-25**, común a todos los agentes: rutas prohibidas, estilo del mensaje, chequeos rápidos de lo cambiado y guardas de documentación.
-  3. ~~Barreras de Claude Code~~ **hechas 2026-12-25** (`.claude/settings.json`): escritura en `clients/`/`prefixes/` bloqueada; edición en sitio del lanzador bloqueada con `L2.exe` abierto.
-  4. ~~Subagentes del proyecto~~ **hecho 2026-12-25** (`.claude/agents/`): revisor de solo lectura (`REVIEW.md`) y verificador (`l2-dev-verification`).
-  5. ~~Bucle rápido sobre lo cambiado~~ **hecho 2026-12-25**: `scripts/dev/check.py`; elige los tests por su propio código (no por `INDEX.md`, que podría desfasarse).
+- **Auditoría periódica**: skill `l2-context-maintenance`, tras cada bloque grande de trabajo (última: 2026-12-26).
 
 ---
 
@@ -57,6 +52,7 @@ Hueco detectado el 2026-12-25 al cerrar T9. Cada paso termina con test o evidenc
 3. **Permisos preaprobados**: lectura y verificación habituales (`git status/diff/log`, `check.py`, suite, `grep`) en `.claude/settings.json`; nada que escriba fuera del repo. Hecho con la lista revisada contra el historial (`/fewer-permission-prompts`).
 4. **Estrenar los subagentes** en T8: `l2-reviewer` revisa los commits de T8 y `l2-verifier` los verifica; ajustar sus definiciones con lo que falle o sobre.
 5. **Evals de agentes**: 5–10 tareas típicas del repo (añadir flag al lanzador, perfil en `servers.json`, fallo de ShellCheck, cambio de contrato...) con criterio de éxito comprobable, ejecutables por un subagente limpio. Medir antes/después de cada cambio de documentación de contexto. Hecho cuando haya línea base registrada en `DECISIONS.md`.
+6. **Cuándo ejecutar las mutaciones** (hablarlo con el usuario): ¿cada N commits, al tocar el núcleo, en ramas grandes? Propuesta: hash por módulo con aviso en pre-push/`check.py`, post-commit opcional, pasada semanal en Actions.
 
 ---
 
@@ -80,13 +76,12 @@ Hueco detectado el 2026-12-25 al cerrar T9. Cada paso termina con test o evidenc
 ### T6. Motor de estadísticas PvE/PvP (fair-play)
 - **Spec**: [`L2_TELEMETRY_STATS_SPEC.md`](L2_TELEMETRY_STATS_SPEC.md). Contrato de lo hecho: [`architecture/CONTRACTS.md`](architecture/CONTRACTS.md) §8.
 - **Hecho**: fase 1 de sesiones, red y fallos (`scripts/l2_stats.py`, `./scripts/l2_ctl.sh stats`), probada con una partida real.
-- **Decisión (2026-12-25)**: 100 % ban-safe, ningún `.dat` Ver413 se descifra. Objetivo nuevo del usuario: lista de objetos por personaje, también del almacén, como base de proyectos de progresión del personaje.
-- **Falta**: utilidad de inventario y recetas (propuesta en [`research/GS_NET_CAPTURE.md`](research/GS_NET_CAPTURE.md)) + catálogo Interlude público. CSV de MangoHud (opt-in).
+- **Inventario y recetas**: `l2items` ([`architecture/specs/l2items.md`](architecture/specs/l2items.md)). **Falta**: paquetes propios de fabricar y trade ([`research/GS_NET_CAPTURE.md`](research/GS_NET_CAPTURE.md) paso 3); cotejar con el juego el libro de recetas ya capturado (`0xD6`). CSV de MangoHud (opt-in).
 - **Límite conocido**: dos clientes del **mismo** perfil a la vez comparten `last_run_<id>.log` y sus muestras de red se cuentan en ambas sesiones.
 
 ### T7. Plugins del puente MSN
 - **Spec**: [`MSN_BRIDGE_SPEC.md`](MSN_BRIDGE_SPEC.md) §6. **Decisión (2026-12-25)**: el MSN del juego queda solo para notificaciones y avisos que manda nuestro backend (canales sin `0xCE`); nada de chat ni de reenviar mensajes de terceros. IA: Gemini (clave en `.env`), sin IA local; sus respuestas, ancladas en datos (catálogo de T6), no de memoria del modelo.
-- **Falta**: lista de notificaciones que valen la pena y si Discord/Telegram entran como fuente de avisos.
+- **Falta**: ver en vivo el toast `online` («Botin 1…N» ya visto); CA perdida en el primer `--msn` (SPEC §3 C); más avisos; Discord/Telegram.
 - Pendiente técnico: certificado Passport de CA raíz a hoja `CA:FALSE` (verificar antes que wininet de Wine lo acepta). Privacidad: todo texto de `ChatWnd` viaja en claro al GameServer (`0xCE`).
 
 ### Restos menores
@@ -105,14 +100,15 @@ Hueco detectado el 2026-12-25 al cerrar T9. Cada paso termina con test o evidenc
 
 ## Hechas
 
+- 2026-12-26 · T9 auditoría: datos caducados y contradicciones entre documentos; dos guardas nuevas.
+- 2026-12-26 · T6: corrección manual, solo recetas aprendidas, `--timeline`; cobertura de `scripts/`.
+- 2026-12-25 · Cobertura en el CI (`coverage.sh`, suelo 80 %) y mutación bajo demanda (`mutation.py`, cosmic-ray) (`STANDARDS.md` §5).
+- 2026-12-25 · T6: `l2items` (captura en vivo, web local, calculadora, `browser_check.py`).
 - 2026-12-25 · T6: lectura pasiva de inventario y almacén propios del GameServer en `main`, tercera excepción ban-safe (`DECISIONS.md` §Estadísticas).
 - 2026-12-25 · T8: `list`/`stop` de `l2_ctl.sh` leen `servers.json` con `l2config.py rows`; sin `json.load` propio (`DECISIONS.md` §Perfiles).
 - 2026-12-25 · T9 pasos 2–5: hooks de git, guarda de Claude Code, `.venv` con el mypy del CI, subagentes `l2-reviewer`/`l2-verifier`, `scripts/dev/check.py`.
-- 2026-12-24 · T9 primera pasada: backlog solo con lo abierto, evidencia a `DECISIONS.md`, encargo de subagentes en `REVIEW.md`, presupuestos de tamaño con test.
-- 2026-12-24 · `7531294` · T5: relay de São Paulo eliminado; el servidor de juego ya está en São Paulo (`DECISIONS.md` §Red).
+- 2026-12-24 · T9 primera pasada: backlog solo con lo abierto, presupuestos de tamaño con test.
 - 2026-12-24 · `441fdf8` · T1: FPS en Giran, compromiso aceptado; límite del hilo principal, no de la GPU (`DECISIONS.md` §Rendimiento).
-- 2026-12-24 · `bc5044a` · T6 fase 1 (sesiones, red, fallos) y T4b (relays huérfanos) cerrada.
-- 2026-12-24 · `6b04784`…`1427412` · Lote 4 del review: `l2config.py`, protocolo `CLAVE=VALOR`, `cmd_run` partido en `scripts/lib/run_*.sh`, `render_template.py`/`lsfg_conf.py`, `fxc` y mypy en CI, AGENTS.md reducido; probado en partida real.
 - 2026-12-24 · `fb52ebd` · T4: `rc=137` al salir era MangoHud; ahora opt-in (`DECISIONS.md` §Estabilidad).
 - 2026-12-24 · `fc7f0cb` · Texel de la pirámide de `l2bloom` (`DECISIONS.md` §Anti-regresión visual).
 - 2026-12-24 · `3d72c23` · Harness del lanzador con capas Vulkan reales.

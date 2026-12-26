@@ -36,6 +36,9 @@ run_parse_args() {
             --msn)
                 cli_msn=1
                 ;;
+            --no-items)
+                cli_no_items=1
+                ;;
             --lsfg)
                 cli_lsfg=1
                 ;;

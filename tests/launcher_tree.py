@@ -140,6 +140,11 @@ class LauncherTree:
     def env(self, **extra):
         env = {k: v for k, v in os.environ.items() if not k.startswith(("L2_", "WINE", "DXVK_", "LSFG", "VK_"))}
         env["L2_VKBASALT"] = "0"
+        env["L2_ITEMS"] = "0"  # no l2items service from launcher tests unless a test asks (tests/test_l2items_launcher.py)
+        # private runtime dir: `stop all` must never find (and SIGTERM) the user's live l2items service
+        run = os.path.join(self.root, "run")
+        os.makedirs(run, mode=0o700, exist_ok=True)
+        env["XDG_RUNTIME_DIR"] = run
         env["L2_DUALBOX_DIR"] = self.dualbox
         env["L2_PREWARM_DELAY"] = "0"
         env.update(extra)

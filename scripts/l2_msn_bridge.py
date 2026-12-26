@@ -34,7 +34,7 @@ import sys
 import threading
 import time
 from types import FrameType
-from typing import Mapping, Optional
+from typing import Any, Mapping, Optional, Protocol
 import unicodedata
 import urllib.error
 from urllib.parse import quote
@@ -111,10 +111,11 @@ class _SurfaceState:
     """Per-NS-connection state for zero-0xCE output surfaces."""
 
     labels: dict[str, str] = field(default_factory=dict)
-    toasts: deque[str] = field(default_factory=lambda: deque(maxlen=16))
+    toasts: deque[tuple[str, str]] = field(default_factory=lambda: deque(maxlen=16))  # (email, text)
     last_dashboard: float = float("-inf")
     last_toast: float = float("-inf")
     flush_gen: int = 0
+    hidden: set[str] = field(default_factory=set)
 
 
 def encode_friendly(name: str) -> str:
@@ -206,13 +207,32 @@ def format_email_toast(text: str) -> bytes:
     return f"MSG Hotmail Hotmail {len(payload)}\r\n".encode("ascii") + payload
 
 
-def format_profile_msg(email: str) -> bytes:
+TOAST_MODES = ("online", "email")
+
+
+def toast_mode_from_env() -> str:
+    """L2_MSN_TOAST_MODE: ``online`` (default) or ``email``.
+
+    ``email`` is the AlarmWnd e-mail notice; live on 2026-12-25 the client drew none (with
+    EmailEnabled 0 or 1). ``online`` takes the contact offline and back online with the toast
+    text as its name: the native "contact signed in" alert, also zero-0xCE.
+    """
+    mode = os.environ.get("L2_MSN_TOAST_MODE", "online")
+    return mode if mode in TOAST_MODES else "online"
+
+
+def email_enabled_from_env() -> bool:
+    """L2_MSN_EMAIL_ENABLED=1: announce e-mail as enabled in the profile (AlarmWnd toasts are e-mail notices)."""
+    return os.environ.get("L2_MSN_EMAIL_ENABLED", "0") == "1"
+
+
+def format_profile_msg(email: str, email_enabled: bool = False) -> bytes:
     """Format the initial MSNP8 Hotmail profile MSG required by some clients."""
     payload = (
         "MIME-Version: 1.0\r\n"
         "Content-Type: text/x-msmsgsprofile; charset=UTF-8\r\n"
         f"LoginTime: {int(time.time())}\r\n"
-        "EmailEnabled: 0\r\n"
+        f"EmailEnabled: {1 if email_enabled else 0}\r\n"
         "MemberIdHigh: 1\r\n"
         "MemberIdLow: 1\r\n"
         "lang_preference: 1033\r\n"
@@ -542,6 +562,10 @@ class MsnContactPlugin(ABC):
 
     def poll_toasts(self) -> list[str]:
         return []
+
+    def presence_visible(self) -> bool:
+        """False takes the contact offline (silent ``FLN``); back to True brings it online with its label."""
+        return True
 
 
 class SystemLinuxPlugin(MsnContactPlugin):
@@ -1040,6 +1064,7 @@ class MsnBridgeServer:
         poll_interval: float = 0.25,
         dashboard_interval: float = 5.0,
         toast_min_interval: float = 4.0,
+        toast_mode: str = "email",
         port_tries: int = 1,
     ) -> None:
         if max_connections < 1:
@@ -1060,6 +1085,7 @@ class MsnBridgeServer:
         self._poll_interval = poll_interval
         self._dashboard_interval = dashboard_interval
         self._toast_min_interval = toast_min_interval
+        self._toast_mode = toast_mode
         self._flush_gen = 0
         self._groups = groups if groups is not None else [MsnGroup(group_id=0, name="L2 Linux Core")]
         self._plugins: dict[str, MsnContactPlugin] = {}
@@ -1370,7 +1396,7 @@ class MsnBridgeServer:
                             "NS",
                             f"USR {trid} OK {account} {encode_friendly(friendly)} 1 0",
                         )
-                        profile_frame = format_profile_msg(account)
+                        profile_frame = format_profile_msg(account, email_enabled_from_env())
                         self._send_raw(sock, "NS", profile_frame, "MSG Hotmail Hotmail (profile)")
                 else:
                     self._send_line(
@@ -1378,7 +1404,7 @@ class MsnBridgeServer:
                         "NS",
                         f"USR {trid} OK {account} {encode_friendly(friendly)} 1 0",
                     )
-                    profile_frame = format_profile_msg(account)
+                    profile_frame = format_profile_msg(account, email_enabled_from_env())
                     self._send_raw(sock, "NS", profile_frame, "MSG Hotmail Hotmail (profile)")
             elif cmd == "SYN":
                 num_contacts = len(self._plugins)
@@ -1450,11 +1476,24 @@ class MsnBridgeServer:
             for plugin in list(self._plugins.values()):
                 c = plugin.contact
                 try:
+                    visible = plugin.presence_visible()
                     label = plugin.presence_label()
                     toasts = plugin.poll_toasts()
                 except Exception as exc:  # pragma: no cover - defensive isolation
                     self._logger.log("NS", "!", f"plugin surface error ({c.email}): {exc}")
                     continue
+                if not visible:
+                    if c.email not in state.hidden:
+                        state.hidden.add(c.email)
+                        state.labels.pop(c.email, None)
+                        # an offline contact keeps its last name in the client: put the neutral one back first
+                        # (a silent rename while still online), then take it offline
+                        self._send_line(
+                            ns_sock, "NS", f"NLN {c.status} {c.email} {encode_friendly(c.friendly_name)} 0"
+                        )
+                        self._send_line(ns_sock, "NS", f"FLN {c.email}")
+                    continue
+                state.hidden.discard(c.email)
                 if label:
                     clean = sanitize_surface_text(label, DASHBOARD_MAX_CHARS)
                     if clean and clean != state.labels.get(c.email):
@@ -1465,10 +1504,21 @@ class MsnBridgeServer:
                 for toast in toasts:
                     if len(state.toasts) == state.toasts.maxlen:
                         self._logger.log("NS", "!", "toast queue full: dropping oldest")
-                    state.toasts.append(toast)
+                    state.toasts.append((c.email, toast))
         if state.toasts and now - state.last_toast >= self._toast_min_interval:
             state.last_toast = now
-            self._send_raw(ns_sock, "NS", format_email_toast(state.toasts.popleft()), "MSG Hotmail (toast)")
+            email, text = state.toasts.popleft()
+            self._send_toast(ns_sock, state, email, text)
+
+    def _send_toast(self, ns_sock: socket.socket, state: "_SurfaceState", email: str, text: str) -> None:
+        plugin = self._plugins.get(email.lower())
+        if self._toast_mode != "online" or plugin is None or plugin.contact.status == "FLN":
+            self._send_raw(ns_sock, "NS", format_email_toast(text), "MSG Hotmail (toast)")
+            return
+        clean = sanitize_surface_text(text, TOAST_MAX_CHARS)
+        self._send_line(ns_sock, "NS", f"FLN {email}")
+        self._send_line(ns_sock, "NS", f"NLN {plugin.contact.status} {email} {encode_friendly(clean)} 0")
+        state.labels.pop(email, None)  # the next dashboard tick puts the live label back, silently
 
     def _handle_switchboard(self, sock: socket.socket) -> None:
         """Privacy-closed Switchboard plane.
@@ -1530,6 +1580,109 @@ class MsnBridgeServer:
                     self._send_line(sock, "SB", f"ACK {trid}")
             elif cmd == "OUT":
                 return
+
+
+class CountdownSource(Protocol):
+    """What the countdown contacts need from l2items.watch.DropWatcher."""
+
+    def lines(self) -> list[str]: ...
+
+
+class LootSlotPlugin(MsnContactPlugin):
+    """Contact "Botin N": line N of the countdown ("8 Mineral") as its name; offline when there is no line N.
+
+    The client draws no AlarmWnd toast in the user's setup (live, 2026-12-25), but contact names are seen,
+    so what a recipe goal still lacks is shown as one contact per missing material, counting down.
+    """
+
+    def __init__(self, source: CountdownSource, index: int, total: int) -> None:
+        self._source, self._index, self._total = source, index, total
+        self._contact = MsnContact(email=f"botin{index + 1}@l2.local", friendly_name=f"Botin {index + 1}",
+                                   group_id=0, status="NLN", lists_mask=11)
+
+    @property
+    def contact(self) -> MsnContact:
+        return self._contact
+
+    def handle_message(self, sender: str, text: str) -> Optional[str]:
+        return None
+
+    def presence_label(self) -> Optional[str]:
+        lines = self._source.lines()
+        if self._index >= len(lines):
+            return None
+        if self._index == self._total - 1 and len(lines) > self._total:
+            return f"+{len(lines) - self._index} mas"
+        return lines[self._index]
+
+    def presence_visible(self) -> bool:
+        return self._index < len(self._source.lines())
+
+
+def loot_slots(source: CountdownSource, count: int) -> list[MsnContactPlugin]:
+    return [LootSlotPlugin(source, i, count) for i in range(count)]
+
+
+def loot_slot_count_from_env(default: int = 8) -> int:
+    """L2_MSN_LOOT_SLOTS: how many countdown contacts (0-20, default 8)."""
+    raw = os.environ.get("L2_MSN_LOOT_SLOTS", "")
+    return int(raw) if raw.isdigit() and int(raw) <= 20 else default
+
+
+class DropSource(Protocol):
+    """What LootAlertPlugin needs from l2items.watch.DropWatcher (kept as a protocol: no import at load time)."""
+
+    def label(self) -> str: ...
+
+    def poll(self) -> list[Any]: ...  # items with .toast() -> str
+
+    def lines(self) -> list[str]: ...
+
+
+class LootAlertPlugin(MsnContactPlugin):
+    """Contact "Botin": an AlarmWnd toast when a watched item comes into the inventory (l2items, T7).
+
+    Reads only the local l2items database (own inventory gains); the watch list is edited with
+    `l2_ctl.sh items watch`. Zero-0xCE surfaces only, like every contact.
+    """
+
+    def __init__(self, watcher: DropSource) -> None:
+        self._watcher = watcher
+        self.countdown: CountdownSource = watcher
+        self._contact = MsnContact(email="botin@l2.local", friendly_name="Botin", group_id=0, status="NLN",
+                                   lists_mask=11)
+
+    @property
+    def contact(self) -> MsnContact:
+        return self._contact
+
+    def handle_message(self, sender: str, text: str) -> Optional[str]:
+        return None
+
+    def presence_label(self) -> Optional[str]:
+        return self._watcher.label()
+
+    def poll_toasts(self) -> list[str]:
+        return [d.toast() for d in self._watcher.poll()]
+
+
+def loot_alert_from_project(project_root: str) -> LootAlertPlugin:
+    """LootAlertPlugin over data/l2items.db and data/l2items/watch.json (catalog loaded once, for names)."""
+    from l2items import catalog, watch  # noqa: PLC0415  (scripts/ is on sys.path; only needed for this contact)
+
+    base = os.path.join(project_root, "data", "l2items")
+    cache: list[Any] = []
+
+    def load_catalog() -> Any:
+        if not cache:
+            try:
+                cache.append(catalog.load(os.path.join(base, "catalog.json"), os.path.join(base, "overrides.json")))
+            except (catalog.CatalogError, catalog.CatalogMissing):
+                return None  # names fall back to #id; retried on the next poll
+        return cache[0]
+
+    return LootAlertPlugin(watch.DropWatcher(os.path.join(project_root, "data", "l2items.db"),
+                                             os.path.join(base, "watch.json"), catalog=load_catalog))
 
 
 class ProbePlugin(MsnContactPlugin):
@@ -1595,10 +1748,13 @@ def system_linux_from_env(
 
 
 def build_default_plugins(project_root: str, probe: bool = False) -> list[MsnContactPlugin]:
-    """Instantiate the default MSNP8 plugin list (Sistema Linux + IA / L2 Wiki [+ Probe])."""
+    """Instantiate the default MSNP8 plugin list (Sistema Linux + IA / L2 Wiki + Botin [+ Probe])."""
+    loot = loot_alert_from_project(project_root)
     plugins: list[MsnContactPlugin] = [
         system_linux_from_env(HostTelemetryProvider(project_root), project_root),
         AiWikiPlugin(client=GeminiAiClient.from_env(project_root)),
+        loot,
+        *loot_slots(loot.countdown, loot_slot_count_from_env()),
     ]
     if probe:
         plugins.append(ProbePlugin())
@@ -1650,6 +1806,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         plugins=plugins,
         log_file=args.log_file,
         port_tries=args.port_tries,
+        toast_mode=toast_mode_from_env(),
     )
     stop_event = threading.Event()
 

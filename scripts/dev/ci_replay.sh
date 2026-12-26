@@ -25,7 +25,7 @@ docker run --rm -v "${work}":/src -w /src python:3.12 bash -c "
   exit \$rc" || rc=$?
 
 if grep -qE '^Ran ' "${work}/.ci_out" 2>/dev/null; then
-    grep -E '^(FAIL|ERROR):|^Ran |^OK|^FAILED' "${work}/.ci_out" || true
+    grep -E '^(FAIL|ERROR):|^Ran |^OK|^FAILED|^TOTAL|Coverage failure' "${work}/.ci_out" || true
 else
     echo "El job terminó antes del resumen de unittest (rc=${rc}); final del log:" >&2
     tail -n 40 "${work}/.ci_out" >&2 2>/dev/null || true

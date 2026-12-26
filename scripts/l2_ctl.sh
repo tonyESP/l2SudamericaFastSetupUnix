@@ -18,6 +18,8 @@ source "${SCRIPT_DIR}/lib/run_cleanup.sh"
 source "${SCRIPT_DIR}/lib/run_net.sh"
 # shellcheck source=lib/run_layers.sh
 source "${SCRIPT_DIR}/lib/run_layers.sh"
+# shellcheck source=lib/run_items.sh
+source "${SCRIPT_DIR}/lib/run_items.sh"
 
 # l2py ARGS...: our Python helpers, never under the network shim. LD_PRELOAD is exported for wine half-way
 # through cmd_run: a helper run after that would load the shim, and a shim that cannot be preloaded makes ld.so
@@ -306,6 +308,16 @@ cmd_doctor() {
         echo -e "${C_YELLOW}Ninguno (ejecuta './scripts/setup_runner.sh download')${C_RESET}"
     fi
 
+    # l2items: catálogo y permiso de captura
+    echo -n "Objetos y recetas (l2items): "
+    if [[ ! -f "${L2_PROJECT_ROOT}/data/l2items/catalog.json" ]]; then
+        echo -e "${C_YELLOW}Sin catálogo (./scripts/l2_ctl.sh items catalog)${C_RESET}"
+    elif "${SCRIPT_DIR}/setup_items_capture.sh" --check >/dev/null 2>&1; then
+        echo -e "${C_GREEN}Catálogo y captura listos${C_RESET}"
+    else
+        echo -e "${C_YELLOW}Catálogo listo; captura sin permiso (./scripts/l2_ctl.sh items setup)${C_RESET}"
+    fi
+
     # Espacio en disco
     echo -n "Espacio disponible en proyecto: "
     df -h "${L2_PROJECT_ROOT}" | awk 'NR==2 {print $4}'
@@ -341,6 +353,7 @@ cmd_run() {
     local cli_no_vkbasalt=0
     local cli_reflex=0
     local cli_msn=0
+    local cli_no_items=0
     local cli_ab=0
     local cli_mangohud=0
     local cli_mode=""
@@ -535,6 +548,8 @@ cmd_run() {
     } 9>"${_dualbox_dir}/launch.lock"
 
     run_start_net_sampler
+
+    run_start_items "${cli_no_items}"
 
     if [[ "${opt_ram_prewarm}" == "1" ]]; then
         if [[ "${has_active_l2}" == "1" ]]; then
@@ -884,6 +899,11 @@ cmd_stop() {
         fi
     done
 
+    # The l2items service ends by itself after the last game; `stop all` ends it now.
+    if [[ "${target}" == "all" ]]; then
+        items_cli stop || true
+    fi
+
     # Stop MSN bridges of THIS project (they can outlive their launcher shell).
     local bridge_pattern="${SCRIPT_DIR}/l2_msn_bridge\\.py"
     if [[ -n "${target}" && "${target}" != "all" ]]; then
@@ -968,7 +988,7 @@ cmd_stop() {
 }
 
 usage() {
-    echo "Uso: $0 {list|doctor|prewarm [server_id]|download <args>|update [id|all] [--check]|setup <server_id>|run <server_id> [--asedio|--wined3d|--mode M] [--lsfg] [--no-vkbasalt] [--mangohud] [--reflex] [--msn] [--ab]|stop [server_id|all]|stats [--limit N]}"
+    echo "Uso: $0 {list|doctor|prewarm [server_id]|download <args>|update [id|all] [--check]|setup <server_id>|run <server_id> [--asedio|--wined3d|--mode M] [--lsfg] [--no-vkbasalt] [--mangohud] [--reflex] [--msn] [--ab] [--no-items]|stop [server_id|all]|stats [--limit N]|items [open|inv|craft|status|catalog|setup|stop]}"
     echo ""
     echo "Comandos:"
     echo "  list                     Lista los servidores y el estado de clientes y prefijos"
@@ -977,10 +997,11 @@ usage() {
     echo "  download <args>          Gestiona la descarga y extracción de clientes (download_clients.sh)"
     echo "  update [id|all] [--check] Sincroniza parches oficiales, espeja perfiles preservando QoL y re-parchea D3DDrv.dll"
     echo "  setup <server_id>        Aprovisiona de forma desatendida el prefijo Wine y aplica el fine-tuning"
-    echo "  run <server_id> [--lsfg] Lanza el juego con aceleración NVIDIA y DXVK (opcional: --lsfg [--lsfg-mult N] [--no-vkbasalt] [--mangohud] [--reflex] [--msn] [--ab])"
+    echo "  run <server_id> [--lsfg] Lanza el juego con aceleración NVIDIA y DXVK (opcional: --lsfg [--lsfg-mult N] [--no-vkbasalt] [--mangohud] [--reflex] [--msn] [--ab] [--no-items])"
     echo "                           Modos: --asedio (máximos FPS, Option.ini propio), --wined3d (sin Vulkan)"
     echo "  stop [server_id|all]     Detiene limpiamente las instancias de L2 y libera bloqueos dual-box"
     echo "  stats [--limit N]        Sesiones registradas al cerrar el juego: duración, RTT, salidas con fallo"
+    echo "  items [comando]          Inventario, almacén y recetas (web local http://127.0.0.1:7781): open | inv [pj] | craft \"receta\" -n N [--exitos] | status | catalog | setup | stop"
     echo ""
 }
 
@@ -994,5 +1015,6 @@ case "${1:-}" in
     run)       shift; cmd_run "$@" ;;
     stop|kill) shift; cmd_stop "$@" ;;
     stats)     shift; l2py "${SCRIPT_DIR}/l2_stats.py" summary "$@" ;;
+    items)     shift; cmd_items "$@" ;;
     *)         usage ;;
 esac

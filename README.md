@@ -42,6 +42,11 @@ separados; comparten el relay de login del prefijo y la 2.ª ventana arranca sin
 **Actualizaciones** — `l2_ctl.sh update` descarga los parches oficiales una vez y los replica a todos los perfiles,
 conservando DXVK y los archivos QoL.
 
+**Objetos y recetas** — mientras juegas, `l2items` guarda en local el inventario y el almacén de cada personaje y
+los muestra en `http://127.0.0.1:7781` (`./scripts/l2_ctl.sh items`): tus recetas, lo que tienes, lo que falta para
+N intentos (o N éxitos) de cualquier receta, fabricando intermedios, y el botín por sesión, día, semana o mes. Una vez: `items setup` (permiso de captura) e
+`items catalog` (nombres y recetas). Nada sale del equipo ni va a git ([spec](docs/architecture/specs/l2items.md)).
+
 **Medición** — `perf_probe.py` dice qué limita los FPS segundo a segundo (hilo del juego, GPU, tirones);
 `ab_capture.py` y `ab_cost.py` comparan variantes gráficas en partida sin enviar teclas al juego.
 

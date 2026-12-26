@@ -1,6 +1,6 @@
 ---
 name: l2-dev-verification
-description: Cómo verificar un cambio en este repo antes de commitear — suite y harness del lanzador, ShellCheck, CI en contenedor limpio, TDD del instalador de Windows con pwsh en Linux, lectura de fallos del CI sin gh, prueba con el juego real sin credenciales y cómo trabajar mientras el usuario juega.
+description: Cómo verificar un cambio en este repo antes de commitear — suite y harness del lanzador, ShellCheck, CI en contenedor limpio, TDD del instalador de Windows con pwsh en Linux, lectura de fallos del CI sin gh, prueba con el juego real sin credenciales, webs locales vistas con Firefox headless (l2items) y cómo trabajar mientras el usuario juega.
 ---
 
 # Verificación de cambios en L2 Linux Core
@@ -18,10 +18,14 @@ Procedimiento que se usó en el review duro del 2026-12-23 (lotes 1–3). Orden:
 
 ```bash
 python3 -m mypy
-python3 -m unittest discover -s tests -p "test_*.py"        # ~100 s, ~590+ tests
+python3 -m unittest discover -s tests -p "test_*.py"        # un par de minutos
 python3 -m unittest tests.test_launcher_lifecycle -v         # uno concreto
 L2_REQUIRE_FXC=1 python3 -m unittest tests.test_l2fx -v      # sin saltos silenciosos de shaders
+scripts/dev/coverage.sh [--html]                             # la suite bajo cobertura, como el CI (~3,5 min)
+.venv/bin/python scripts/dev/mutation.py [-j 6] [módulo…]    # mutación bajo demanda (copia temporal)
 ```
+
+- **Mutación** al tocar un módulo de `mutation.DEFAULT_MODULES`: `--list` muestra qué tests usa cada módulo; `--diffs` enseña cada mutante vivo. Mata con tests los que revelen un hueco real y deja los equivalentes (`frozen=True`, cantidades que nunca son negativas…). Se puede ejecutar mientras el usuario juega: nunca toca el árbol.
 
 - **Módulo nuevo sin registrar**: `tests/test_dependencies.py` falla con archivos sin seguimiento y `tests/test_architecture_index.py` exige indexarlo en `docs/architecture/INDEX.md`. Hay que hacer `git add -N <archivo>` antes de pasar la suite.
 - **Harness del lanzador** (`tests/launcher_tree.py`). Monta un árbol desechable del proyecto con:
@@ -112,6 +116,21 @@ Comprobaciones:
 - **Mapa de catacumbas:** `python3 scripts/qol_overlay.py check l2suda-optimizado`.
 - **Captura:** `ab_capture.X11().find_window()` + `capture(w).save(...)`. Debe verse la pantalla de login a 60 FPS.
 - **Cierre:** `./scripts/l2_ctl.sh stop l2suda-optimizado` debe tardar menos de 1 s, el lanzador salir solo y no quedar relay, slot ni proceso; `launch.lock` se conserva.
+
+## 6b. Webs locales: verlas, no solo testearlas (`l2items`)
+
+El usuario quiere que los agentes **vean** la web además de testear la API (2026-12-25). Todo en loopback, con datos inventados y sin tocar `data/`:
+
+```bash
+scripts/dev/l2items_ui_check.py <scratch>/ui        # demo + web + Firefox headless: recorrido con aserciones y capturas PNG
+# leer las PNG con la herramienta de imágenes; --keep-serving deja la demo abierta para explorar
+PYTHONPATH=scripts python3 -m l2items demo --dir <scratch>/demo && PYTHONPATH=scripts python3 -m l2items serve --dir <scratch>/demo --port 7790
+scripts/dev/browser_check.py http://127.0.0.1:7790/ --steps pasos.json   # go/click/type/wait/wait_ready/assert/eval/shot
+```
+
+- Esperar a `body[data-ready]` (`wait_ready`), nunca a que exista un selector: el render anterior ya lo tiene.
+- Cualquier `console.error` o excepción JS hace fallar el recorrido. Si se cambia la UI, añadir el paso y su captura en `JOURNEY`.
+- La API se prueba sin HTTP con `web.App(db, catalog).handle(path, query)`. Una captura propia se pasa por la misma tubería que la captura en vivo con `l2items replay <pcap> --db <scratch>/x.db`.
 
 ## 7. Trabajar mientras el usuario juega
 

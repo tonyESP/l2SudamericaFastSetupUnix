@@ -15,7 +15,7 @@ Objetivo del usuario (2026-12-25): una lista de los objetos de cada personaje, *
 2. **Nunca desmontar `CliExt.dll`** ni ninguna protección del servidor. Si el tráfico no es el estándar de Interlude, la investigación termina.
 3. **Las capturas son datos sensibles** (clave de sesión, nombres, susurros de terceros): solo en `data/research/` (`data/` y `*.pcap` están en `.gitignore`), nunca en git, borradas al terminar cada paso.
 3b. **Nada del personaje en git (decisión del usuario, 2026-12-25)**: ni nombre, ni cantidades, ni IDs u orden de su inventario o almacén, ni encantamientos, ni lo que le falta para una receta, tampoco en documentos, tests, mensajes de commit ni ejemplos. En el repo solo va el formato del protocolo (opcodes, tamaños, offsets); los resultados de un personaje viven en `data/` (ignorado). Los tests usan objetos inventados.
-4. **Solo lo propio, nunca ventaja (decisión del usuario, 2026-12-25)**: nunca se interpretan paquetes de otros jugadores, del mundo (posiciones, mobs, HP, equipo ajeno) ni del chat; solo inventario y almacén propios y las actualizaciones del inventario propio (`0x27`, añadidas por decisión del usuario el 2026-12-25 al ver que la foto del login se quedaba vieja). Nunca se envía, modifica ni reenvía nada. Mismo criterio que rechazar la cámara libre y ver a través de paredes: nada que el juego no enseñe ya. Lo comprueba `tests/test_gs_inventory_probe.py` (lista blanca de opcodes y sin red); ampliarla exige una decisión explícita del usuario, nunca la de un agente.
+4. **Solo lo propio, nunca ventaja (decisión del usuario, 2026-12-25)**: nunca se interpretan paquetes de otros jugadores, del mundo (posiciones, mobs, HP, equipo ajeno) ni del chat; solo inventario y almacén propios y las actualizaciones del inventario propio (`0x27`, añadidas por decisión del usuario el 2026-12-25 al ver que la foto del login se quedaba vieja) el nombre del personaje propio elegido (`0x15`, decisión del usuario del 2026-12-25, para separar personajes) y el libro de recetas propio al abrirlo (`0xD6` `RecipeBookItemList`, decisión del usuario del 2026-12-25: tipo de libro e ids de receta, para saber cuáles tiene aprendidas). Nunca se envía, modifica ni reenvía nada. Mismo criterio que rechazar la cámara libre y ver a través de paredes: nada que el juego no enseñe ya. Lo comprueban `tests/test_l2items_protocol.py` y `tests/test_gs_inventory_probe.py` (lista blanca de opcodes y sin red); ampliarla exige una decisión explícita del usuario, nunca la de un agente.
 5. **Paso a paso**: cada paso tiene una pregunta y un criterio de parada; el siguiente no empieza sin el resultado del anterior.
 
 ## Paso 1: ¿el handshake es el estándar?
@@ -52,6 +52,22 @@ Salida: rc 0 descifrado, 1 no descifrado, 2 captura ilegible, 3 descifrado pero 
 
 **Criterio**: primeros opcodes con sentido y el inventario coincide con lo que se ve en el juego → la vía funciona (paso 3: nombres, cantidades de verdad, almacén). Ruido → `CliExt.dll` cifra por encima: fin.
 
+## Paso 3: paquetes propios de fabricar y de trade terminado (pendiente)
+
+**Decisión del usuario (2026-12-26)**: ampliar la lista blanca con el resultado de fabricar propio y el trade terminado propio, para contar intentos y éxitos sin deducirlos del inventario (la firma de ingredientes confunde dar un kit entero por trade con un intento). Lo que ofrece el otro jugador sigue fuera. Se esperan `RecipeItemMakeInfo` (¿`0xD7`?: receta, libro, MP, éxito) y `TradeDone` (¿`0x22`?: completado o cancelado), pero el servidor no es un L2J estándar: **se verifican antes de ampliar nada**.
+
+**Procedimiento** (captura solo del servidor, sin sudo con el grupo `wireshark`; nada del contenido sale del analizador):
+
+```bash
+dumpcap -i any -f "tcp src port 7777" -q -w data/research/gs_craft.pcap   # antes de entrar con el personaje
+# en el juego, diciendo la hora de cada cosa: fabricar 2-3 veces (mejor con algún fallo), abrir la ventana de una
+# receta sin fabricar, un trade pequeño completado y otro cancelado; luego Ctrl+C
+scripts/research/gs_inventory_probe.py --timeline data/research/gs_craft.pcap > data/research/craft_timeline.txt
+rm data/research/gs_craft.pcap
+```
+
+`--timeline` imprime hora, opcode y tamaño de cada paquete, nunca su contenido. **Criterio**: un opcode que aparece una vez por intento (y no al solo abrir la receta, o con un campo que lo distinga) y otro al cerrar el trade, con tamaño fijo. Solo entonces se amplía `PARSED_OPCODES` con test, y se actualizan la regla 4 y [`AGENTS.md`](../../AGENTS.md) §4.1.
+
 ## Resultados
 
 Solo formato del protocolo (regla 3b); ningún dato del personaje.
@@ -60,19 +76,6 @@ Solo formato del protocolo (regla 3b); ningún dato del personaje.
 - **2026-12-25, paso 2: cifrado estándar, sin capa de `CliExt.dll`.** Captura desde el juego cerrado hasta dentro del mundo: primeros paquetes con sentido (`0x13` lista de personajes, `0x15` personaje elegido, `0x04` `UserInfo`). `ItemList` en entradas de **36 bytes**, el formato de Interlude; el orden de los objetos coincide con el de `iwo/*.dat`, que se escribe por otra vía. Cantidades reales, sin el tope `99+`.
 - **2026-12-25, paso 2, almacén.** La misma captura, con el almacén abierto, siguió sin desincronizarse durante una sesión larga (decenas de miles de paquetes, cientos de `InventoryUpdate` `0x27`). `WareHouseWithdrawalList` (`0x42`) en entradas de **40 bytes**: el layout de Interlude más dos int32 finales (aumento), encantamiento en el offset 22; los no apilables repiten ID. El int32 de la cabecera es la Adena que lleva el personaje, no la del almacén.
 
-## Propuesta: utilidad propia, autónoma y sin IA (2026-12-25, pendiente de hablar)
+## Utilidad: implementada como `l2items` (2026-12-25)
 
-Caso de uso que la motiva: "¿cuánto me falta para N unidades de un objeto?", resuelto a mano el 2026-12-25 cruzando la receta con el inventario y el almacén. El usuario lo quiere automático, transparente y **sin IA**: una utilidad exacta.
-
-1. **Captura**: opt-in `l2_ctl.sh run <id> --inventory`. El lanzador arranca la captura antes de Wine y la para al salir. **Nada de tráfico a disco**: `dumpcap` → tubería → proceso que descifra en memoria, se queda solo con la lista blanca de la regla 4 y descarta el resto.
-2. **Permisos**: `dumpcap` con `cap_net_raw` en el grupo `wireshark` (una sola instalación con `sudo`). Nunca capacidades a Python ni a `tcpdump`.
-3. **Almacenamiento**: `data/l2_stats.db`, foto del inventario por personaje al salir y del almacén al abrirlo, con historial para ver la diferencia entre sesiones.
-4. **Catálogo**: nombres y árbol de recetas desde un datapack público de Interlude (XML de código abierto, licencia clara) a JSON. Mejor que copiar webs.
-5. **Utilidad**: `l2_ctl.sh inv [personaje]` y `l2_ctl.sh craft "<objeto>" -n N` (falta en material base, gastando primero los intermedios propios). Después, informe HTML (spec de T6 §4.5) y avisos por el MSN (T7).
-
-**Decisiones del usuario pendientes**:
-- ¿`dumpcap` con el grupo `wireshark`?
-- ¿Ampliar la lista blanca con el paquete "personaje elegido" (propio), para separar personajes?
-- ~~¿Entra en `main`?~~ Sí (2026-12-25): tercera excepción de `AGENTS.md` §4.1.
-
-El catálogo y la calculadora no dependen de la captura: se pueden empezar antes.
+La propuesta de esta sección se convirtió en [`architecture/specs/l2items.md`](../architecture/specs/l2items.md), con las decisiones del usuario: `dumpcap` + grupo `wireshark`, `0x15` solo por el nombre, Python stdlib + JS sin build y catálogo público fijado. Los probes de esta investigación son ahora una CLI fina sobre `scripts/l2items/protocol.py`, el mismo código que la captura en vivo.

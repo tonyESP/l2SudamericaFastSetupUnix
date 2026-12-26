@@ -4,3 +4,5 @@
 pillow==13.0.0
 # Static types of scripts/ (mypy.ini), checked by the CI job before the unit tests.
 mypy==2.5.0
+# Coverage of scripts/ in CI (scripts/dev/coverage.sh, .coveragerc).
+coverage==7.18.0

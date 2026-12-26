@@ -11,36 +11,22 @@ Exit: 0 decrypted, 1 not decrypted, 2 unreadable capture, 3 decrypted but the ca
   gs_inventory_probe.py capture.pcap [--port 7777]
 """
 import argparse
+import os
 import struct
 import sys
 from collections import Counter
 from dataclasses import dataclass, field
 from typing import Counter as CounterT, Dict, List, Optional, Tuple
 
-from gs_handshake_probe import _first_packet, _segments, reassemble
+from gs_handshake_probe import _segments, reassemble
 
-STATIC_KEY = bytes((0xC8, 0x27, 0x93, 0x01, 0xA1, 0x6C, 0x31, 0x97))  # second half of the Interlude game key
-OP_CHAR_SELECT_INFO = 0x13
-OP_ITEM_LIST = 0x1B
-OP_WAREHOUSE = 0x42
-WAREHOUSE_PRIVATE = 1  # whType: 1 private, 2 clan, 3 castle; only the player's own is read (rule 4)
-OP_INVENTORY_UPDATE = 0x27  # added 2026-12-25 by the user's decision: own inventory changes during the session
-# The ONLY packets this tool interprets: the player's own items (docs/research/GS_NET_CAPTURE.md, rule 4).
-# Other players, the world and chat are never parsed. Widening this set is the user's decision, never an agent's.
-PARSED_OPCODES = frozenset({OP_ITEM_LIST, OP_WAREHOUSE, OP_INVENTORY_UPDATE})
-FULL_ITEM = 36  # Interlude ItemList entry: type1 obj id count type2 ctype1 equipped bodypart enchant ctype2 aug mana
-# Warehouse entry of this server (measured 2026-12-25): type1 obj id count type2 ctype1 bodypart enchant ctype2 0
-# obj aug aug2; the header's int32 is the player's carried Adena, not the warehouse's
-WAREHOUSE_ITEM = 40
-
-
-@dataclass
-class Item:
-    item_id: int
-    count: int
-    enchant: int = 0
-    equipped: bool = False
-    object_id: int = 0
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))  # scripts/: the l2items package
+# The crypt, the framing and the closed whitelist live in one place, shared with the live capture
+# (docs/architecture/specs/l2items.md); this probe is only the diagnostic CLI over a saved capture.
+from l2items import protocol  # noqa: E402
+from l2items.protocol import (PARSED_OPCODES, Item, advance, decrypt, initial_key)  # noqa: E402,F401
+from l2items.pcap import read_segments  # noqa: E402
+from l2items.tracker import apply_update  # noqa: E402
 
 
 @dataclass
@@ -56,94 +42,6 @@ class Result:
     gap: bool = False  # the capture lost segments: everything after the gap is missing
 
 
-def initial_key(key8: bytes) -> bytearray:
-    return bytearray(key8[:8] + STATIC_KEY)
-
-
-def advance(state: bytearray, size: int) -> None:
-    """After each packet bytes 8..11 of the key, as a little-endian int, grow by the packet's size."""
-    old = struct.unpack("<I", state[8:12])[0]
-    state[8:12] = struct.pack("<I", (old + size) & 0xFFFFFFFF)
-
-
-def decrypt(state: bytearray, body: bytes) -> bytes:
-    out = bytearray(body)
-    temp = 0
-    for i in range(len(out)):
-        cipher = out[i]
-        out[i] = cipher ^ state[i & 15] ^ temp
-        temp = cipher
-    advance(state, len(out))
-    return bytes(out)
-
-
-def _packets(stream: bytes) -> List[bytes]:
-    out = []
-    pos = 0
-    while pos + 2 <= len(stream):
-        size = struct.unpack("<H", stream[pos:pos + 2])[0]
-        if size < 3 or pos + size > len(stream):
-            break
-        out.append(stream[pos + 2:pos + size])
-        pos += size
-    return out
-
-
-def _entries(body: bytes, header: int, count_at: int) -> Tuple[List[bytes], int]:
-    """The fixed-size entries after a header; their size comes from the length (servers add fields)."""
-    if len(body) < count_at + 2:
-        return [], 0
-    n = struct.unpack("<h", body[count_at:count_at + 2])[0]
-    rest = len(body) - header
-    if n <= 0 or rest % n or rest // n < 14:
-        return [], 0
-    size = rest // n
-    return [body[header + k * size:header + (k + 1) * size] for k in range(n)], size
-
-
-def _item(e: bytes, size: int) -> Item:
-    """One ItemList/warehouse entry: type1 h, object id, item id, count, then layout-specific fields."""
-    object_id, item_id, count = struct.unpack("<iii", e[2:14])
-    enchant, equipped = 0, False
-    if size == FULL_ITEM:
-        equipped = struct.unpack("<h", e[18:20])[0] == 1
-        enchant = struct.unpack("<h", e[24:26])[0]
-    elif size == WAREHOUSE_ITEM:
-        enchant = struct.unpack("<h", e[22:24])[0]
-    return Item(item_id, count, enchant, equipped, object_id)
-
-
-def _items(body: bytes, header: int, count_at: int) -> Tuple[List[Item], int]:
-    entries, size = _entries(body, header, count_at)
-    return [_item(e, size) for e in entries], size
-
-
-UPDATE_ADD, UPDATE_MODIFY, UPDATE_REMOVE = 1, 2, 3
-
-
-def _apply_update(inventory: List[Item], body: bytes) -> int:
-    """InventoryUpdate: entries are a change type (h) followed by an ItemList entry, matched by object id."""
-    entries, size = _entries(body, 3, 1)
-    if not entries or size - 2 < 14:
-        return 0
-    by_object = {it.object_id: k for k, it in enumerate(inventory)}
-    removed = set()
-    for e in entries:
-        change = struct.unpack("<h", e[0:2])[0]
-        it = _item(e[2:], size - 2)
-        k = by_object.get(it.object_id)
-        if change == UPDATE_REMOVE:
-            if k is not None:
-                removed.add(k)
-        elif k is None:
-            by_object[it.object_id] = len(inventory)
-            inventory.append(it)
-        else:
-            inventory[k] = it
-    inventory[:] = [it for k, it in enumerate(inventory) if k not in removed]
-    return len(entries)
-
-
 def analyse(path: str, port: int = 7777) -> Result:
     res = Result()
     flows: Dict[str, List[Tuple[int, bytes]]] = {"s2c": []}
@@ -157,32 +55,22 @@ def analyse(path: str, port: int = 7777) -> Result:
         res.detail = f"no hay tráfico del servidor en el puerto {port}"
         return res
     stream, res.gap = reassemble(flows["s2c"])
-    key_packet = _first_packet(stream)
-    if key_packet is None or len(key_packet) < 10 or key_packet[0] != 0x00:
-        res.detail = "la captura no empieza en el KeyPacket: arranca tcpdump antes de entrar al servidor"
-        return res
-    state = initial_key(key_packet[2:10])
-    for enc in _packets(stream)[1:]:
-        body = decrypt(state, enc)
-        op = body[0]
+    decoder = protocol.Decoder()
+    for op, event in decoder.feed(stream):
         res.opcodes[op] += 1
         if len(res.first_opcodes) < 8:
             res.first_opcodes.append(op)
-        if op not in PARSED_OPCODES:
-            continue  # only its opcode is kept, to validate the decryption
-        if op == OP_ITEM_LIST:
-            items, size = _items(body, 5, 3)
-            if items:
-                res.inventory, res.item_sizes["inventario"] = items, size
-                res.updates = 0
-        elif op == OP_INVENTORY_UPDATE:
-            res.updates += _apply_update(res.inventory, body)
-        elif op == OP_WAREHOUSE and len(body) >= 3 and struct.unpack("<h", body[1:3])[0] == WAREHOUSE_PRIVATE:
-            items, size = _items(body, 9, 7)
-            if items:
-                res.warehouse, res.item_sizes["almacén"] = items, size
-    res.decrypted = bool(res.first_opcodes) and res.first_opcodes[0] == OP_CHAR_SELECT_INFO
-    if not res.decrypted:
+        if isinstance(event, protocol.ItemListEvent):
+            res.inventory, res.item_sizes["inventario"], res.updates = list(event.items), event.entry_size, 0
+        elif isinstance(event, protocol.InventoryUpdateEvent):
+            res.inventory = apply_update(res.inventory, event.changes)
+            res.updates += len(event.changes)
+        elif isinstance(event, protocol.WarehouseEvent):
+            res.warehouse, res.item_sizes["almacén"] = list(event.items), event.entry_size
+    res.decrypted = decoder.state is protocol.State.OK
+    if decoder.state is protocol.State.WAITING_KEY:
+        res.detail = "la captura no empieza en el KeyPacket: arranca tcpdump antes de entrar al servidor"
+    elif not res.decrypted:
         res.detail = "el primer paquete descifrado no es la lista de personajes: cifrado no estándar o clave distinta"
     return res
 
@@ -215,11 +103,58 @@ def report(res: Result) -> str:
     return "\n".join(lines)
 
 
+@dataclass
+class Timeline:
+    decrypted: bool = False
+    rows: List[Tuple[float, int, int]] = field(default_factory=list)  # capture time, opcode, framed size
+
+
+def timeline(path: str, port: int = 7777) -> Timeline:
+    """When each server packet came, with its opcode and size: never its contents (rule 4).
+
+    Works on a server-side-only capture (`tcp src port 7777`): the first client the server talks to is followed.
+    Segments are taken in capture order; one that comes out of order makes the decoder give up (INVALID)."""
+    res = Timeline()
+    client: Optional[Tuple[str, int]] = None
+    decoder = protocol.Decoder()
+    with open(path, "rb") as f:
+        for seg in read_segments(f):
+            if seg.src[1] != port:
+                continue
+            if client is None:
+                client = seg.dst
+            if seg.dst != client:
+                continue
+            packets = decoder.feed(seg.payload)
+            res.rows += [(seg.ts, op, size) for (op, _event), size in zip(packets, decoder.last_sizes)]
+    res.decrypted = decoder.state is protocol.State.OK
+    if not res.decrypted:
+        res.rows = []
+    return res
+
+
+def timeline_report(res: Timeline) -> str:
+    if not res.decrypted:
+        return "[probe] no descifrado: arranca la captura antes de entrar con el personaje"
+    start = res.rows[0][0] if res.rows else 0.0
+    return "\n".join(f"  +{t - start:9.3f} s  0x{op:02x}  {size:5} B" for t, op, size in res.rows)
+
+
 def main(argv: List[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("pcap")
     parser.add_argument("--port", type=int, default=7777)
+    parser.add_argument("--timeline", action="store_true",
+                        help="hora, opcode y tamaño de cada paquete del servidor, sin contenido (para hallar el de una acción)")
     args = parser.parse_args(argv[1:])
+    if args.timeline:
+        try:
+            tl = timeline(args.pcap, args.port)
+        except (OSError, ValueError, struct.error) as exc:
+            print(f"[probe] {exc}", file=sys.stderr)
+            return 2
+        print(timeline_report(tl))
+        return 0 if tl.decrypted else 1
     try:
         res = analyse(args.pcap, args.port)
     except (OSError, ValueError, struct.error) as exc:

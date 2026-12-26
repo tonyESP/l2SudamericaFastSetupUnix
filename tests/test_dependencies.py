@@ -29,7 +29,9 @@ def _python_files():
 
 
 def third_party_imports():
-    local = {os.path.splitext(os.path.basename(p))[0] for p in _python_files()}
+    files = _python_files()
+    local = {os.path.splitext(os.path.basename(p))[0] for p in files}
+    local |= {os.path.basename(os.path.dirname(p)) for p in files if os.path.basename(p) == "__init__.py"}  # packages
     found = {}
     for path in _python_files():
         with open(path, encoding="utf-8") as f:
@@ -66,7 +68,7 @@ class TestDeclaredDependencies(unittest.TestCase):
         with open(os.path.join(PROJECT_ROOT, "scripts", "dev", "ci_verify.sh"), encoding="utf-8") as f:
             job = f.read()
         self.assertIn("python3 -m mypy\n", job)
-        self.assertLess(job.index("python3 -m mypy"), job.index("python3 -m unittest"))
+        self.assertLess(job.index("python3 -m mypy"), job.index("scripts/dev/coverage.sh"))  # the suite runs inside it
         with open(REQS, encoding="utf-8") as f:
             self.assertRegex(f.read(), r"(?m)^mypy==\d")
         self.assertTrue(os.path.isfile(os.path.join(PROJECT_ROOT, "mypy.ini")))

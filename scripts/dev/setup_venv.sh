@@ -4,5 +4,6 @@
 set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 python3 -m venv "${root}/.venv"
-"${root}/.venv/bin/pip" install -q --disable-pip-version-check -r "${root}/requirements-dev.txt"
+"${root}/.venv/bin/pip" install -q --disable-pip-version-check -r "${root}/requirements-dev.txt" \
+    -r "${root}/requirements-mutation.txt"
 "${root}/.venv/bin/python" -m mypy --version

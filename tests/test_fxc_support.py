@@ -117,7 +117,7 @@ class TestCiRequiresFxc(unittest.TestCase):
         with open(os.path.join(root, "scripts", "dev", "ci_verify.sh"), encoding="utf-8") as f:
             src = f.read()
         build = src.index("scripts/dev/ci_fxc.sh")
-        tests = src.index("python3 -m unittest discover")
+        tests = src.index("scripts/dev/coverage.sh")  # runs the unit suite
         self.assertLess(build, tests)
         self.assertRegex(src, r"(?m)^export L2_REQUIRE_FXC=1$")
 

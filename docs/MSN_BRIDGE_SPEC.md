@@ -74,11 +74,14 @@ Inspección en solo lectura realizada sobre `nwindow.dll` y `engine.dll`:
 - La CA local se importa (con `wineserver -w` previo y verificación `reg query` más un reintento) siempre que su SHA-1 no esté en `system.reg`, también en prefijos recién creados. Si falla la generación de la CA, se aborta con un mensaje claro.
 - `l2_ctl.sh stop [perfil]` también termina los `l2_msn_bridge.py` de este proyecto (filtrados por perfil vía `msn_bridge_<id>.log`).
 - Umbrales de alertas de "Sistema Linux": `L2_MSN_GPU_HOT_C` (85) y `L2_MSN_RTT_LAG_MS` (300), en env o `.env`.
+- **Fallo visto (2026-12-25), sin causa aún**: en el primer `--msn` del prefijo `l2suda-optimizado` la CA se generó, se importó y el `reg query` del lanzador no avisó, pero minutos después no estaba ni en el wineserver vivo ni en `system.reg`: el Messenger se quedó tras `USR 3 TWN S` sin abrir Passport. `wine reg import` a mano con el juego abierto lo arregló al instante.
 - **Riesgo aceptado (nit del review)**: el certificado Passport es una CA raíz (`CA:TRUE`) confiada solo dentro del prefijo aislado, con la clave en `l2_msn_ca/` (`0700`/`0600`). Migrar a un certificado hoja `CA:FALSE` requiere verificar en vivo que wininet de Wine lo acepta. Queda pendiente para no romper el inicio de sesión validado.
 
 ---
 
 ## 4. Plan de Implementación por Fases
+
+> **Histórico.** Chat, Ollama/OpenAI y Discord/Telegram bidireccional quedaron descartados: manda §6.
 
 ### Fase 1 — PoC MSNP8 en vivo + Contacto #4 (`Sistema Linux`)
 1. Añadir redirección opt-in del puerto `1863` en `tools/shims/l2_auth_redir.c` y recompilar 32/64-bit.
@@ -117,17 +120,15 @@ Inspección en solo lectura realizada sobre `nwindow.dll` y `engine.dll`:
 
 1. **Solo notificaciones**: el puente sirve avisos que genera nuestro backend por `MsnTree`/`AlarmWnd` (sin `0xCE`). No hay chat con contactos ni reenvío de mensajes de Discord/Telegram a `ChatWnd`: lo que pasa por `ChatWnd` llega al GameServer, también lo de terceros. El Plugin #2 bidireccional y el chat del Plugin #1 quedan descartados.
 2. **Backend de IA**: Gemini API (clave en `.env`). Sin IA local: competiría con el juego por la GPU. Lo que diga debe salir de datos (catálogo de objetos/NPC de T6), no de la memoria del modelo, que se inventa drops de un servidor x10.
-3. **Abierto**: qué avisos se envían y si Discord/Telegram entran solo como fuente de avisos.
+3. **Primer aviso de T7 (petición del usuario, 2026-12-25)**: contacto «Botín» (`LootAlertPlugin`, `botin@l2.local`). Manda un toast cuando cae un objeto vigilado (`l2_ctl.sh items watch add`), a partir de los cambios del inventario propio que guarda `l2items`. Contrato en [`architecture/CONTRACTS.md`](architecture/CONTRACTS.md) §9.
+   - **En vivo (2026-12-25)**: los toasts `AlarmWnd` llegan al cliente (log del puente) pero **no se dibujan**, ni con `EmailEnabled: 0` ni con `1` (`L2_MSN_EMAIL_ENABLED=1`, solo diagnóstico). Los nombres de contacto sí se ven y se renombran en vivo.
+   - Por eso, **cuenta atrás en contactos** (idea del usuario): «Botin 1…N» (`LootSlotPlugin`, `botin<N>@l2.local`, `L2_MSN_LOOT_SLOTS`, por defecto 8, máx. 20). Por receta vigilada del personaje que juega: el producto, el marcador de lo fabricado («1 creado, 2/4 gastados», fallos incluidos; «[X] …» al terminar) y una línea «[ ] 8 Mineral» por material que falte para lo que queda, ordenadas por nombre; lo ya reunido desaparece (diseño con el usuario, 2026-12-26); después los objetos vigilados con lo obtenido («Mineral +3»). Si hay más líneas que contactos, el último dice «+N mas». Un contacto sin línea recupera su nombre neutro y pasa a desconectado (`NLN` + `FLN`, sin sonido): el cliente conserva el último nombre de un contacto desconectado. Vuelve con `NLN` cuando hay una línea nueva. **En vivo (2026-12-25)**: la cuenta atrás se refrescó sola mientras caían materiales.
+   - Toasts: `L2_MSN_TOAST_MODE=online` (por defecto) desconecta y reconecta «Botín» con el texto del aviso por nombre (aviso nativo «se ha conectado»); `email` usa `AlarmWnd`. Que el modo `online` se vea en pantalla está **sin confirmar**.
+4. **Abierto**: qué otros avisos se envían y si Discord/Telegram entran solo como fuente de avisos.
 
 ---
 
-## 7. Prompt recomendado para arrancar el chat nuevo
-
-> `Lee docs/MSN_BRIDGE_SPEC.md y arranca la Fase 1 (PoC MSNP8 opt-in --msn + contacto Sistema Linux) con TDD estricto.`
-
----
-
-## 8. Verificación en vivo del Invariante de Privacidad (`scripts/l2_leak_probe.py`)
+## 7. Verificación en vivo del Invariante de Privacidad (`scripts/l2_leak_probe.py`)
 
 Mide **solo metadatos del kernel** (`ss -tin`: `bytes_sent`, `data_segs_out`) de tu propia conexión a `:7777`. No captura paquetes, no lee payloads, no descifra, no toca la RAM de `L2.exe` y no envía nada al servidor.
 

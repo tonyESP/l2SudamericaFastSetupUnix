@@ -1,0 +1,2 @@
+# Mutation testing on demand (scripts/dev/mutation.py), not in CI: installed into .venv by scripts/dev/setup_venv.sh.
+cosmic-ray==8.9.0
